@@ -7,6 +7,7 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <winioctl.h>
 
 namespace {
 
@@ -182,6 +183,176 @@ int como_freshclam(int cantidad, wchar_t** argumentos) {
   return 0;
 }
 
+void entrada(const char* ruta, const char* tamano, const char* atributos, const char* cifrada) {
+  std::printf(
+      "Path = %s\nSize = %s\nPacked Size = \nModified = 2026-10-31 00:00:00\nAttributes = %s\nCRC = \nEncrypted = "
+      "%s\nMethod = LZMA2:12 7zAES:19\nBlock = 0\n\n",
+      ruta, tamano, atributos, cifrada);
+}
+
+void escribir_archivo(const std::wstring& ruta, std::size_t bytes, char letra) {
+  const HANDLE h = CreateFileW(ruta.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  const std::string datos(bytes, letra);
+  DWORD escritos = 0;
+  WriteFile(h, datos.data(), static_cast<DWORD>(datos.size()), &escritos, nullptr);
+  CloseHandle(h);
+}
+
+void poner16(std::vector<std::uint8_t>& bufer, std::uint16_t valor) {
+  bufer.push_back(static_cast<std::uint8_t>(valor));
+  bufer.push_back(static_cast<std::uint8_t>(valor >> 8));
+}
+
+void poner32(std::vector<std::uint8_t>& bufer, std::uint32_t valor) {
+  bufer.push_back(static_cast<std::uint8_t>(valor));
+  bufer.push_back(static_cast<std::uint8_t>(valor >> 8));
+  bufer.push_back(static_cast<std::uint8_t>(valor >> 16));
+  bufer.push_back(static_cast<std::uint8_t>(valor >> 24));
+}
+
+void hacer_union(const std::wstring& punto, const std::wstring& destino) {
+  const std::wstring sustituto = L"\\??\\" + destino;
+  const std::uint16_t largo_sustituto = static_cast<std::uint16_t>(sustituto.size() * sizeof(wchar_t));
+  const std::uint16_t largo_ruta = static_cast<std::uint16_t>(largo_sustituto + 2 * sizeof(wchar_t));
+  std::vector<std::uint8_t> bufer;
+  poner32(bufer, IO_REPARSE_TAG_MOUNT_POINT);
+  poner16(bufer, static_cast<std::uint16_t>(8 + largo_ruta));
+  poner16(bufer, 0);
+  poner16(bufer, 0);
+  poner16(bufer, largo_sustituto);
+  poner16(bufer, static_cast<std::uint16_t>(largo_sustituto + sizeof(wchar_t)));
+  poner16(bufer, 0);
+  for (const wchar_t letra : sustituto) {
+    poner16(bufer, static_cast<std::uint16_t>(letra));
+  }
+  poner16(bufer, 0);
+  poner16(bufer, 0);
+  const HANDLE h = CreateFileW(punto.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                               FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+  if (h == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  DWORD devueltos = 0;
+  DeviceIoControl(h, FSCTL_SET_REPARSE_POINT, bufer.data(), static_cast<DWORD>(bufer.size()), nullptr, 0, &devueltos,
+                  nullptr);
+  CloseHandle(h);
+}
+
+std::string leer_hasta_salto(bool& hubo_salto) {
+  const HANDLE entrada_estandar = GetStdHandle(STD_INPUT_HANDLE);
+  std::string leida;
+  hubo_salto = false;
+  char letra = 0;
+  DWORD leidos = 0;
+  while (ReadFile(entrada_estandar, &letra, 1, &leidos, nullptr) != 0 && leidos == 1) {
+    if (letra == '\n') {
+      hubo_salto = true;
+      break;
+    }
+    leida.push_back(letra);
+  }
+  if (!leida.empty() && leida.back() == '\r') {
+    leida.pop_back();
+  }
+  return leida;
+}
+
+int como_7z(int cantidad, wchar_t** argumentos) {
+  if (cantidad < 3) {
+    return 7;
+  }
+  const std::wstring comando = argumentos[1];
+  const std::wstring comprimido = argumentos[cantidad - 1];
+  const auto lineas = lineas_de(leer_texto(comprimido));
+  const std::string modo = lineas.size() > 0 ? lineas[0] : "bien";
+  const std::string esperada = lineas.size() > 1 ? lineas[1] : "";
+
+  if (!esperada.empty()) {
+    std::printf("\nEnter password (will not be echoed):\n");
+    std::fflush(stdout);
+    bool hubo_salto = false;
+    const std::string leida = leer_hasta_salto(hubo_salto);
+    if (leida.empty() && !hubo_salto) {
+      std::fprintf(stderr, "\nBreak signaled\n");
+      return 255;
+    }
+    if (leida != esperada) {
+      std::fprintf(stderr, "ERROR: Wrong password : a.txt\n");
+      return 2;
+    }
+  }
+
+  if (comando == L"l") {
+    if (modo == "basura") {
+      std::printf("esto no es una lista\n");
+      return 0;
+    }
+    std::printf(
+        "\n7-Zip 26.05 (x64) : falso\n\nScanning the drive for archives:\n1 file, 100 bytes (1 KiB)\n\nListing archive: "
+        "prueba\n\n--\nPath = prueba\nType = 7z\nPhysical Size = 100\n\n----------\n");
+    if (modo == "bomba_lista") {
+      entrada("a.txt", "5000000000", "A", "+");
+    } else if (modo == "muchos") {
+      for (int i = 0; i <= 10000; ++i) {
+        const std::string nombre = "f" + std::to_string(i) + ".txt";
+        entrada(nombre.c_str(), "1", "A", "+");
+      }
+    } else {
+      entrada("sub", "0", "D", "-");
+      entrada("a.txt", "5", modo == "enlace_lista" ? "AL" : "A", "+");
+      entrada("sub\\b.txt", "3", "A", "+");
+    }
+    return 0;
+  }
+
+  if (comando != L"x") {
+    return 7;
+  }
+  const std::wstring salida = valor_de_argumento(cantidad, argumentos, L"-o");
+  if (salida.empty()) {
+    return 7;
+  }
+  CreateDirectoryW(salida.c_str(), nullptr);
+  if (modo == "tarda") {
+    Sleep(60000);
+    return 0;
+  }
+  if (modo == "pide_si") {
+    std::printf(
+        "Would you like to replace the existing file:\n  Path:     a.txt\n? (Y)es / (N)o / (A)lways / (S)kip all / "
+        "A(u)to rename all / (Q)uit? ");
+    std::fflush(stdout);
+    bool hubo_salto = false;
+    leer_hasta_salto(hubo_salto);
+    std::fprintf(stderr, "\nBreak signaled\n");
+    return 255;
+  }
+  const std::wstring sub = salida + L"\\sub";
+  CreateDirectoryW(sub.c_str(), nullptr);
+  escribir_archivo(salida + L"\\a.txt", modo == "miente" ? 50 : 5, 'a');
+  if (modo == "enlace_duro") {
+    CreateHardLinkW((sub + L"\\b.txt").c_str(), (salida + L"\\a.txt").c_str(), nullptr);
+  } else if (modo != "falta") {
+    escribir_archivo(sub + L"\\b.txt", 3, 'b');
+  }
+  if (modo == "sobra") {
+    escribir_archivo(salida + L"\\c.txt", 1, 'c');
+  }
+  if (modo == "union") {
+    const std::wstring junta = salida + L"\\junta";
+    CreateDirectoryW(junta.c_str(), nullptr);
+    hacer_union(junta, sub);
+  }
+  if (modo == "llena") {
+    Sleep(3000);
+  }
+  std::printf("Everything is Ok\n");
+  return 0;
+}
+
 }
 
 int main() {
@@ -194,8 +365,9 @@ int main() {
   for (auto& c : exe) {
     c = static_cast<wchar_t>(towlower(c));
   }
-  const int codigo =
-      exe.find(L"freshclam") != std::wstring::npos ? como_freshclam(cantidad, argumentos) : como_clamscan(cantidad, argumentos);
+  const int codigo = exe.find(L"freshclam") != std::wstring::npos ? como_freshclam(cantidad, argumentos)
+                     : exe.find(L"7z") != std::wstring::npos      ? como_7z(cantidad, argumentos)
+                                                                  : como_clamscan(cantidad, argumentos);
   LocalFree(argumentos);
   return codigo;
 }

@@ -1,0 +1,32 @@
+
+7-Zip 26.05 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-10-21
+
+Scanning the drive for archives:
+1 file, 361 bytes (1 KiB)
+
+Listing archive: dentro.zip
+
+--
+Path = dentro.zip
+Type = zip
+Physical Size = 361
+
+----------
+Path = enc.zip
+Folder = -
+Size = 432
+Packed Size = 213
+Modified = 2026-10-31 06:55:42.4146239
+Created = 
+Accessed = 
+Attributes = A
+Encrypted = -
+Comment = 
+CRC = F0DCD681
+Method = Deflate
+Characteristics = NTFS
+Host OS = FAT
+Version = 20
+Volume Index = 0
+Offset = 0
+

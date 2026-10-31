@@ -1,0 +1,68 @@
+
+7-Zip 26.05 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-10-21
+
+Scanning the drive for archives:
+1 file, 432 bytes (1 KiB)
+
+Listing archive: enc.zip
+
+--
+Path = enc.zip
+Type = zip
+Physical Size = 432
+
+----------
+Path = a.txt
+Folder = -
+Size = 10
+Packed Size = 22
+Modified = 2026-10-31 06:55:42.2900993
+Created = 
+Accessed = 
+Attributes = A
+Encrypted = +
+Comment = 
+CRC = ACDF4206
+Method = ZipCrypto Store
+Characteristics = NTFS : Encrypt
+Host OS = FAT
+Version = 20
+Volume Index = 0
+Offset = 0
+
+Path = sub
+Folder = +
+Size = 0
+Packed Size = 0
+Modified = 2026-10-31 06:55:42.2834178
+Created = 
+Accessed = 
+Attributes = D
+Encrypted = -
+Comment = 
+CRC = 
+Method = Store
+Characteristics = NTFS
+Host OS = FAT
+Version = 20
+Volume Index = 0
+Offset = 57
+
+Path = sub\b.txt
+Folder = -
+Size = 4
+Packed Size = 16
+Modified = 2026-10-31 06:55:42.2910628
+Created = 
+Accessed = 
+Attributes = A
+Encrypted = +
+Comment = 
+CRC = 129AC23C
+Method = ZipCrypto Store
+Characteristics = NTFS : Encrypt
+Host OS = FAT
+Version = 20
+Volume Index = 0
+Offset = 91
+

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -29,6 +30,7 @@ struct PedidoDeCaja {
   cifrado::Secreto entrada;
   std::size_t maximo_salida = 4 * 1024 * 1024;
   std::size_t maximo_errores = 64 * 1024;
+  std::function<bool()> seguir;
 };
 
 enum class FinDeCaja : std::uint8_t {

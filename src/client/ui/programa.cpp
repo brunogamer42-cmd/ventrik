@@ -30,6 +30,7 @@
 #include "client/paquete_de_sonidos.h"
 #include "client/sonidos.h"
 #include "client/avisos.h"
+#include "client/comprimidos.h"
 #include "client/diagnostico.h"
 #include "client/guardados.h"
 #include "client/horas.h"
@@ -2521,6 +2522,8 @@ int abrir_programa(Idioma idioma, const std::wstring& titulo, int como_mostrar, 
     mostrar_el_otro();
     return 4;
   }
+  const std::wstring temporales = cliente::carpeta_temporal_de_comprimidos();
+  cliente::vaciar_temporales_de_comprimidos(temporales);
   const cifrado::Inicio cifrado;
   const red::Inicio red;
   Ventana ventana(titulo, como_mostrar);
@@ -2535,7 +2538,9 @@ int abrir_programa(Idioma idioma, const std::wstring& titulo, int como_mostrar, 
   }
   ventana.al_terminar_la_sesion([&programa] { programa.cerrar(); });
   ventana.antes_de_salir([&programa] { return programa.puede_salir(); });
-  return ventana.correr([&programa] { return programa.atender(); }, [&programa] { programa.cuadro(); });
+  const int salida = ventana.correr([&programa] { return programa.atender(); }, [&programa] { programa.cuadro(); });
+  cliente::vaciar_temporales_de_comprimidos(temporales);
+  return salida;
 }
 
 }

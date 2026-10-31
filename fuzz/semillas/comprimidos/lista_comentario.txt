@@ -1,0 +1,38 @@
+
+7-Zip 26.05 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-10-21
+
+Scanning the drive for archives:
+1 file, 162 bytes (1 KiB)
+
+Listing archive: raro.zip
+
+--
+Path = raro.zip
+Type = zip
+Physical Size = 162
+Comment = 
+{
+linea1
+----------
+Path = x
+}
+
+----------
+Path = a_Size = 99_b.txt
+Folder = -
+Size = 4
+Packed Size = 4
+Modified = 1980-01-01 00:00:00
+Created = 
+Accessed = 
+Attributes = 
+Encrypted = -
+Comment = 
+CRC = B11BD96B
+Method = Store
+Characteristics = UTF8
+Host OS = FAT
+Version = 20
+Volume Index = 0
+Offset = 0
+
