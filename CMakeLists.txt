@@ -163,8 +163,9 @@ target_include_directories(ventrik_comun PUBLIC src "${VENTRIK_GENERADO}")
 target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl mbedtls argon2 ws2_32 shell32 crypt32 advapi32)
 
 if(VENTRIK_VERSION STREQUAL "fuzzing")
-  foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_clamav fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad fuzz_nombres
-          fuzz_paquete fuzz_protocolo fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_tipos fuzz_utf fuzz_voz fuzz_voz_servidor)
+  foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_clamav fuzz_comprimidos fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad
+          fuzz_nombres fuzz_paquete fuzz_protocolo fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_tipos fuzz_utf
+          fuzz_voz fuzz_voz_servidor)
     add_executable(${fuzzer} fuzz/${fuzzer}.cpp)
     target_link_libraries(${fuzzer} PRIVATE ventrik_comun)
     add_custom_command(TARGET ${fuzzer} POST_BUILD
@@ -177,6 +178,7 @@ if(VENTRIK_VERSION STREQUAL "fuzzing")
   target_link_libraries(fuzz_archivos PRIVATE sqlite)
   target_sources(fuzz_guardados PRIVATE src/client/guardados.cpp src/client/silencios.cpp)
   target_sources(fuzz_identidad PRIVATE src/client/mi_identidad.cpp)
+  target_sources(fuzz_comprimidos PRIVATE src/client/lista_de_7zip.cpp)
   target_sources(fuzz_sala PRIVATE src/client/avisos.cpp src/client/guardados.cpp src/client/horas.cpp src/client/sala.cpp
                                    src/client/silencios.cpp)
   target_sources(fuzz_textos PRIVATE src/client/avisos.cpp src/client/horas.cpp src/client/silencios.cpp
@@ -221,6 +223,7 @@ add_library(ventrik_cliente_base STATIC
   src/client/motor_voz.cpp src/client/paquete_de_sonidos.cpp src/client/sala.cpp src/client/salida_de_windows.cpp
   src/client/sesion.cpp src/client/silencios.cpp src/client/sonidos.cpp src/client/vigia.cpp src/client/webauthn.cpp)
 target_sources(ventrik_cliente_base PRIVATE src/client/voz_primero.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/comprimidos.cpp src/client/lista_de_7zip.cpp)
 target_link_libraries(ventrik_cliente_base PUBLIC ventrik_comun psapi opus miniaudio winmm rnnoise speexdsp ole32 miniz jsmn
                       comdlg32)
 add_library(ventrik_interfaz STATIC
@@ -228,6 +231,7 @@ add_library(ventrik_interfaz STATIC
   src/client/ui/ajustes.cpp src/client/ui/hostear.cpp src/client/ui/menu_avisos.cpp src/client/ui/piezas.cpp
   src/client/ui/programa.cpp src/client/ui/qr.cpp src/client/ui/servidor.cpp src/client/ui/ventana.cpp)
 target_link_libraries(ventrik_interfaz PUBLIC ventrik_cliente_base imgui qrcodegen d3d9 user32 gdi32)
+target_sources(ventrik_interfaz PRIVATE src/client/ui/protegido.cpp)
 
 add_executable(ventrik WIN32 src/client/main.cpp src/client/ventrik.rc)
 target_link_libraries(ventrik PRIVATE ventrik_interfaz)
@@ -311,5 +315,6 @@ target_link_libraries(ventrik_pruebas PRIVATE
   ventrik_servidor_base ventrik_interfaz doctest
   argon2 gsl imgui imgui_null libwebp mbedtls miniaudio miniupnpc opus
   rnnoise speexdsp sqlite stb_image miniz qrcodegen)
+target_sources(ventrik_pruebas PRIVATE tests/prueba_comprimidos.cpp)
 add_dependencies(ventrik_pruebas clamav_falso)
 add_test(NAME pruebas COMMAND ventrik_pruebas)

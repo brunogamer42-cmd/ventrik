@@ -1,0 +1,48 @@
+
+7-Zip 26.05 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-10-21
+
+Scanning the drive for archives:
+1 file, 231 bytes (1 KiB)
+
+Listing archive: enc.7z
+
+--
+Path = enc.7z
+Type = 7z
+Physical Size = 231
+Headers Size = 199
+Method = LZMA2:12 7zAES
+Solid = +
+Blocks = 1
+
+----------
+Path = sub
+Size = 0
+Packed Size = 0
+Modified = 2026-10-31 06:55:42.2910628
+Attributes = D
+CRC = 
+Encrypted = -
+Method = 
+Block = 
+
+Path = a.txt
+Size = 10
+Packed Size = 32
+Modified = 2026-10-31 06:55:42.2900993
+Attributes = A
+CRC = ACDF4206
+Encrypted = +
+Method = LZMA2:12 7zAES:19
+Block = 0
+
+Path = sub\b.txt
+Size = 4
+Packed Size = 
+Modified = 2026-10-31 06:55:42.2910628
+Attributes = A
+CRC = 129AC23C
+Encrypted = +
+Method = LZMA2:12 7zAES:19
+Block = 0
+

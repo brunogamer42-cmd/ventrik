@@ -27,6 +27,7 @@ struct IUnknown;
 #include "client/ui/inicio.h"
 #include "client/ui/menu_avisos.h"
 #include "client/ui/piezas.h"
+#include "client/ui/protegido.h"
 #include "client/ui/servidor.h"
 #include "client/ui/ventana.h"
 
@@ -3047,4 +3048,151 @@ TEST_CASE("La huella del servidor se copia con el botón Copiar, en el formato q
   copiada.paso = ui::Paso::seguridad;
   copiada.huella_copiada = true;
   CHECK(cambios_quieto(sin_pantalla, copiada) == 0);
+}
+
+TEST_CASE("Enviar con contraseña: se ve a todos los tamaños, Enter manda la contraseña y la borra, y un error vuelve a pedirla") {
+  const auto idioma = ventrik::elegir_idioma("es");
+  for (const auto& [escala, tamano] : {std::make_pair(1.0f, ImVec2(800.0f, 600.0f)),
+                                       std::make_pair(1.0f, ImVec2(1376.0f, 768.0f)),
+                                       std::make_pair(1.5f, ImVec2(1650.0f, 960.0f))}) {
+    SinPantalla sin_pantalla(escala, tamano);
+    ui::DialogoProtegido dialogo;
+    std::string recibida;
+    int veces = 0;
+    dialogo.al_analizar = [&](ventrik::cifrado::Secreto secreto) {
+      recibida = std::string(ventrik::cifrado::texto_de(secreto));
+      ++veces;
+    };
+    ui::abrir_protegido(dialogo, "pack_mapas.rar", 48ull * 1024 * 1024, "Partida 1", false, false);
+    const auto cuadro = [&]() {
+      sin_pantalla.cuadro([&] { ui::dibujar_protegido(idioma, dialogo); }, ImVec2(5.0f, 5.0f), false);
+    };
+    cuadro();
+    cuadro();
+    cuadro();
+    REQUIRE(hay_ventana_emergente());
+    sin_pantalla.teclear("clave");
+    cuadro();
+    sin_pantalla.apretar(ImGuiKey_Enter);
+    cuadro();
+    cuadro();
+    CHECK(veces == 1);
+    CHECK(recibida == "clave");
+    CHECK(dialogo.contrasena[0] == '\0');
+    CHECK(dialogo.estado == ui::EstadoProtegido::abriendo);
+    ui::avance_protegido(dialogo, ventrik::cliente::Etapa::analizando);
+    cuadro();
+    CHECK(dialogo.estado == ui::EstadoProtegido::analizando);
+    ui::fin_protegido(idioma, dialogo, ventrik::cliente::Motivo::contrasena_equivocada);
+    cuadro();
+    cuadro();
+    CHECK(dialogo.abierto);
+    CHECK(dialogo.estado == ui::EstadoProtegido::escribiendo);
+    CHECK(dialogo.error == std::string(ventrik::texto(idioma, ventrik::Clave::protegido_contrasena_equivocada)));
+    sin_pantalla.apretar(ImGuiKey_Enter);
+    cuadro();
+    cuadro();
+    CHECK(veces == 1);
+    CHECK(dialogo.error == std::string(ventrik::texto(idioma, ventrik::Clave::protegido_falta_contrasena)));
+    sin_pantalla.teclear("otra");
+    cuadro();
+    sin_pantalla.apretar(ImGuiKey_Enter);
+    cuadro();
+    cuadro();
+    CHECK(veces == 2);
+    CHECK(recibida == "otra");
+    ui::fin_protegido(idioma, dialogo, ventrik::cliente::Motivo::listo);
+    cuadro();
+    cuadro();
+    CHECK_FALSE(dialogo.abierto);
+    CHECK_FALSE(hay_ventana_emergente());
+  }
+}
+
+TEST_CASE("Enviar con contraseña: un servidor que no acepta comprimidos con contraseña no deja analizar") {
+  SinPantalla sin_pantalla(1.0f, ImVec2(1376.0f, 768.0f));
+  const auto idioma = ventrik::elegir_idioma("es");
+  ui::DialogoProtegido dialogo;
+  int analizar = 0;
+  int cancelar = 0;
+  dialogo.al_analizar = [&](ventrik::cifrado::Secreto) { ++analizar; };
+  dialogo.al_cancelar = [&]() { ++cancelar; };
+  ui::abrir_protegido(dialogo, "secreto.zip", 1234ull, "General", true, false);
+  const auto cuadro = [&]() {
+    sin_pantalla.cuadro([&] { ui::dibujar_protegido(idioma, dialogo); }, ImVec2(5.0f, 5.0f), false);
+  };
+  cuadro();
+  cuadro();
+  cuadro();
+  sin_pantalla.teclear("clave");
+  cuadro();
+  sin_pantalla.apretar(ImGuiKey_Enter);
+  cuadro();
+  cuadro();
+  CHECK(analizar == 0);
+  CHECK(dialogo.abierto);
+  sin_pantalla.apretar(ImGuiKey_Escape);
+  cuadro();
+  cuadro();
+  CHECK_FALSE(dialogo.abierto);
+  CHECK(cancelar == 0);
+  CHECK_FALSE(hay_ventana_emergente());
+}
+
+TEST_CASE("Enviar con contraseña: sin base pasa a bajarla y Cancelar mientras trabaja avisa") {
+  SinPantalla sin_pantalla(1.0f, ImVec2(1376.0f, 768.0f));
+  const auto idioma = ventrik::elegir_idioma("es");
+  ui::DialogoProtegido dialogo;
+  int analizar = 0;
+  int cancelar = 0;
+  dialogo.al_analizar = [&](ventrik::cifrado::Secreto) { ++analizar; };
+  dialogo.al_cancelar = [&]() { ++cancelar; };
+  ui::abrir_protegido(dialogo, "mapas.7z", 5000ull, "General", false, true);
+  const auto cuadro = [&]() {
+    sin_pantalla.cuadro([&] { ui::dibujar_protegido(idioma, dialogo); }, ImVec2(5.0f, 5.0f), false);
+  };
+  cuadro();
+  cuadro();
+  cuadro();
+  sin_pantalla.teclear("clave");
+  cuadro();
+  sin_pantalla.apretar(ImGuiKey_Enter);
+  cuadro();
+  cuadro();
+  CHECK(analizar == 1);
+  CHECK(dialogo.estado == ui::EstadoProtegido::bajando_base);
+  sin_pantalla.apretar(ImGuiKey_Escape);
+  cuadro();
+  cuadro();
+  CHECK(cancelar == 1);
+  CHECK_FALSE(dialogo.abierto);
+}
+
+TEST_CASE("El tamaño de un archivo se muestra corto") {
+  const auto idioma = ventrik::elegir_idioma("es");
+  CHECK(ui::texto_de_tamano(idioma, 48ull * 1024 * 1024) == "48 MB");
+  CHECK(ui::texto_de_tamano(idioma, 500ull) == "1 KB");
+  CHECK(ui::texto_de_tamano(idioma, 1536ull) == "2 KB");
+  CHECK(ui::texto_de_tamano(idioma, 5ull * 1024 * 1024 * 1024) == "5120 MB");
+  CHECK(ui::texto_de_tamano(idioma, 20ull * 1024 * 1024 * 1024) == "20 GB");
+}
+
+TEST_CASE("banco del diálogo de enviar con contraseña" * doctest::skip()) {
+  SinPantalla sin_pantalla(1.0f, ImVec2(1376.0f, 768.0f));
+  const auto idioma = ventrik::elegir_idioma("es");
+  ui::DialogoProtegido dialogo;
+  ui::abrir_protegido(dialogo, "pack_mapas.rar", 48ull * 1024 * 1024, "Partida 1", false, false);
+  const auto cuadro = [&]() {
+    sin_pantalla.cuadro([&] { ui::dibujar_protegido(idioma, dialogo); }, ImVec2(700.0f, 400.0f), false);
+  };
+  for (int i = 0; i < 30; ++i) {
+    cuadro();
+  }
+  const auto desde = std::chrono::steady_clock::now();
+  for (int i = 0; i < 1000; ++i) {
+    cuadro();
+  }
+  MESSAGE("diálogo de enviar con contraseña: "
+          << std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - desde).count() / 1000
+          << " us por cuadro, " << ImGui::GetDrawData()->TotalVtxCount << " vertices");
 }

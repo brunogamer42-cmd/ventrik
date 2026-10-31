@@ -619,6 +619,11 @@ ResultadoDeCaja correr_en_caja(const PedidoDeCaja& pedido, const std::atomic<boo
       break;
     }
 
+    if (pedido.seguir && !pedido.seguir()) {
+      fin = FinDeCaja::cancelado;
+      break;
+    }
+
     if (static_cast<std::uint64_t>(GetTickCount() - inicio) >= limite) {
       fin = FinDeCaja::tiempo;
       break;
