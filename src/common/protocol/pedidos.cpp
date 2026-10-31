@@ -9,6 +9,16 @@
 #include "common/texto.h"
 
 namespace ventrik::protocolo {
+bool es_nombre_de_adjunto_valido(std::string_view nombre) {
+  return !nombre.empty() && es_texto_valido(nombre, kMaximoBytesNombreArchivo) &&
+         std::none_of(nombre.begin(), nombre.end(), [](char c) {
+           const auto byte = static_cast<unsigned char>(c);
+           return byte < 0x20 || byte == 0x7F;
+         });
+}
+
+bool es_tamano_de_archivo_valido(std::uint64_t tamano) { return tamano >= 1 && tamano <= kMaximoTamanoArchivo; }
+
 bool es_tipo_valido(TipoCanal tipo, bool solo_admins) {
   return tipo == TipoCanal::texto || (tipo == TipoCanal::voz && !solo_admins);
 }
@@ -286,6 +296,47 @@ void leer_fijos(Lector& lector, std::array<std::uint8_t, N>& destino) {
   std::copy(bytes.begin(), bytes.end(), destino.begin());
 }
 
+bool es_tipo_de_archivo_valido(TipoArchivo tipo) { return tipo <= kUltimoTipoArchivo; }
+
+bool es_adjunto_valido(const Adjunto& adjunto) {
+  return es_nombre_de_adjunto_valido(adjunto.nombre) && es_tamano_de_archivo_valido(adjunto.tamano) &&
+         es_tipo_de_archivo_valido(adjunto.tipo);
+}
+
+void escribir_chat_o_adjunto(Escritor& escritor, const std::string& texto, const std::optional<Adjunto>& adjunto) {
+  if (!es_chat_valido(texto) && !(texto.empty() && adjunto)) {
+    escritor.marcar_error();
+    return;
+  }
+  escritor.escribir_texto(texto, kMaximoBytesChat);
+  escribir_adjunto(escritor, adjunto);
+}
+
+void leer_chat_o_adjunto(Lector& lector, std::string& texto, std::optional<Adjunto>& adjunto) {
+  texto = lector.leer_texto(kMaximoBytesChat);
+  leer_adjunto(lector, adjunto);
+  if (lector.ok() && !es_chat_valido(texto) && !(texto.empty() && adjunto)) {
+    lector.marcar_error();
+  }
+}
+
+bool es_version_de_antivirus_valida(std::string_view version) {
+  return version.size() <= kMaximoBytesVersionAntivirus &&
+         std::all_of(version.begin(), version.end(), [](char c) {
+           return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '.' ||
+                  c == '-' || c == '_';
+         });
+}
+
+bool es_politica_valida(const PoliticaDeArchivos& politica) {
+  return politica.tamano_maximo <= kMaximoTamanoArchivo &&
+         static_cast<std::uint8_t>(politica.si_no_se_puede) <= 1 && politica.retencion < kRetencionesConNoGuardar;
+}
+
+bool es_config_del_servidor_valida(const ConfigDeArchivosDelServidor& config) {
+  return config.antivirus <= kUltimoEstadoAntivirus && es_version_de_antivirus_valida(config.version_antivirus);
+}
+
 }
 
 bool es_pedido(std::uint16_t tipo) {
@@ -293,7 +344,9 @@ bool es_pedido(std::uint16_t tipo) {
           tipo <= static_cast<std::uint16_t>(TipoMensaje::cambiar_contrasena_servidor)) ||
          tipo == static_cast<std::uint16_t>(TipoMensaje::permitir_segundo_paso) ||
          tipo == static_cast<std::uint16_t>(TipoMensaje::pedir_registro) ||
-         tipo == static_cast<std::uint16_t>(TipoMensaje::sacar_admin_guardado);
+         tipo == static_cast<std::uint16_t>(TipoMensaje::sacar_admin_guardado) ||
+         (tipo >= static_cast<std::uint16_t>(TipoMensaje::pedir_pase) &&
+          tipo <= static_cast<std::uint16_t>(TipoMensaje::pedir_config_de_archivos));
 }
 
 void escribir_sin_firma(Escritor& escritor, const Presentarse& mensaje) {
@@ -518,7 +571,7 @@ void escribir(Escritor& escritor, const MensajeChat& mensaje) {
   escritor.escribir_u32(mensaje.autor_id);
   escribir_nombre(escritor, mensaje.autor);
   escritor.escribir_u64(mensaje.hora_ms);
-  escribir_chat(escritor, mensaje.texto);
+  escribir_chat_o_adjunto(escritor, mensaje.texto, mensaje.adjunto);
 }
 
 void leer(Lector& lector, MensajeChat& mensaje) {
@@ -528,7 +581,7 @@ void leer(Lector& lector, MensajeChat& mensaje) {
   mensaje.autor_id = lector.leer_u32();
   leer_nombre(lector, mensaje.autor);
   mensaje.hora_ms = lector.leer_u64();
-  leer_chat(lector, mensaje.texto);
+  leer_chat_o_adjunto(lector, mensaje.texto, mensaje.adjunto);
 }
 
 void escribir(Escritor& escritor, const PedirHistorial& mensaje) {
@@ -567,7 +620,7 @@ void escribir(Escritor& escritor, const Historial& mensaje) {
                    escritor.escribir_u32(guardado.numero);
                    escribir_nombre(escritor, guardado.autor);
                    escritor.escribir_u64(guardado.hora_ms);
-                   escribir_chat(escritor, guardado.texto);
+                   escribir_chat_o_adjunto(escritor, guardado.texto, guardado.adjunto);
                  });
 }
 
@@ -587,7 +640,7 @@ void leer(Lector& lector, Historial& mensaje) {
                guardado.numero = lector.leer_u32();
                leer_nombre(lector, guardado.autor);
                guardado.hora_ms = lector.leer_u64();
-               leer_chat(lector, guardado.texto);
+               leer_chat_o_adjunto(lector, guardado.texto, guardado.adjunto);
              });
 }
 
@@ -711,7 +764,7 @@ void leer(Lector& lector, Negado& mensaje) {
     return;
   }
   if (!es_pedido(pedido) || motivo < static_cast<std::uint8_t>(MotivoNegado::sin_permiso) ||
-      motivo > static_cast<std::uint8_t>(MotivoNegado::falta_segundo_paso)) {
+      motivo > static_cast<std::uint8_t>(kUltimoMotivoNegado)) {
     lector.marcar_error();
     return;
   }
@@ -935,6 +988,163 @@ void escribir(Escritor& escritor, const MedioBajada& mensaje) {
 void leer(Lector& lector, MedioBajada& mensaje) {
   mensaje.origen = lector.leer_u32();
   leer_medio(lector, mensaje.medio);
+}
+
+bool operator==(const Adjunto& a, const Adjunto& b) {
+  return a.id == b.id && a.nombre == b.nombre && a.tamano == b.tamano && a.huella == b.huella && a.tipo == b.tipo &&
+         a.marca == b.marca;
+}
+
+bool operator==(const ConfigDeArchivos& a, const ConfigDeArchivos& b) {
+  return a.tamano == b.tamano && a.retencion == b.retencion && a.si_no_se_puede == b.si_no_se_puede &&
+         a.velocidad == b.velocidad;
+}
+
+std::size_t bytes_de(const Adjunto& adjunto) { return 60 + adjunto.nombre.size(); }
+
+void escribir_adjunto(Escritor& escritor, const std::optional<Adjunto>& adjunto) {
+  escritor.escribir_booleano(adjunto.has_value());
+  if (!adjunto) {
+    return;
+  }
+  if (!es_adjunto_valido(*adjunto)) {
+    escritor.marcar_error();
+    return;
+  }
+  escritor.escribir_bytes(adjunto->id);
+  escritor.escribir_texto(adjunto->nombre, kMaximoBytesNombreArchivo);
+  escritor.escribir_u64(adjunto->tamano);
+  escritor.escribir_bytes(adjunto->huella);
+  escritor.escribir_u8(static_cast<std::uint8_t>(adjunto->tipo));
+  escritor.escribir_u8(adjunto->marca);
+}
+
+void leer_adjunto(Lector& lector, std::optional<Adjunto>& adjunto) {
+  adjunto.reset();
+  if (!lector.leer_booleano() || !lector.ok()) {
+    return;
+  }
+  Adjunto leido;
+  leer_fijos(lector, leido.id);
+  leido.nombre = lector.leer_texto(kMaximoBytesNombreArchivo);
+  leido.tamano = lector.leer_u64();
+  leer_fijos(lector, leido.huella);
+  leido.tipo = static_cast<TipoArchivo>(lector.leer_u8());
+  leido.marca = lector.leer_u8();
+  if (!lector.ok()) {
+    return;
+  }
+  if (!es_adjunto_valido(leido)) {
+    lector.marcar_error();
+    return;
+  }
+  adjunto = std::move(leido);
+}
+
+bool es_valida(const ConfigDeArchivos& config) {
+  return config.tamano < kTamanosMaximos.size() && config.retencion < kRetencionesElegibles &&
+         static_cast<std::uint8_t>(config.si_no_se_puede) <= 1 && config.velocidad < kVelocidades.size();
+}
+
+void escribir_config_de_archivos(Escritor& escritor, const ConfigDeArchivos& config) {
+  if (!es_valida(config)) {
+    escritor.marcar_error();
+    return;
+  }
+  escritor.escribir_u8(config.tamano);
+  escritor.escribir_u8(config.retencion);
+  escritor.escribir_u8(static_cast<std::uint8_t>(config.si_no_se_puede));
+  escritor.escribir_u8(config.velocidad);
+}
+
+void leer_config_de_archivos(Lector& lector, ConfigDeArchivos& config) {
+  config.tamano = lector.leer_u8();
+  config.retencion = lector.leer_u8();
+  config.si_no_se_puede = static_cast<SiNoSePuedeAnalizar>(lector.leer_u8());
+  config.velocidad = lector.leer_u8();
+  if (lector.ok() && !es_valida(config)) {
+    lector.marcar_error();
+  }
+}
+
+void escribir(Escritor&, const PedirPase&) {}
+
+void leer(Lector&, PedirPase&) {}
+
+void escribir(Escritor& escritor, const Pase& mensaje) { escritor.escribir_bytes(mensaje.pase); }
+
+void leer(Lector& lector, Pase& mensaje) { leer_fijos(lector, mensaje.pase); }
+
+void escribir(Escritor& escritor, const PoliticaDeArchivos& mensaje) {
+  if (!es_politica_valida(mensaje)) {
+    escritor.marcar_error();
+    return;
+  }
+  escritor.escribir_u64(mensaje.tamano_maximo);
+  escritor.escribir_booleano(mensaje.antivirus);
+  escritor.escribir_u8(static_cast<std::uint8_t>(mensaje.si_no_se_puede));
+  escritor.escribir_booleano(mensaje.rechaza_comprimidos);
+  escritor.escribir_booleano(mensaje.comparte_base);
+  escritor.escribir_u8(mensaje.retencion);
+}
+
+void leer(Lector& lector, PoliticaDeArchivos& mensaje) {
+  mensaje.tamano_maximo = lector.leer_u64();
+  mensaje.antivirus = lector.leer_booleano();
+  mensaje.si_no_se_puede = static_cast<SiNoSePuedeAnalizar>(lector.leer_u8());
+  mensaje.rechaza_comprimidos = lector.leer_booleano();
+  mensaje.comparte_base = lector.leer_booleano();
+  mensaje.retencion = lector.leer_u8();
+  if (lector.ok() && !es_politica_valida(mensaje)) {
+    lector.marcar_error();
+  }
+}
+
+void escribir(Escritor&, const PedirConfigDeArchivos&) {}
+
+void leer(Lector&, PedirConfigDeArchivos&) {}
+
+void escribir(Escritor& escritor, const CambiarConfigDeArchivos& mensaje) {
+  escribir_config_de_archivos(escritor, mensaje.config);
+}
+
+void leer(Lector& lector, CambiarConfigDeArchivos& mensaje) { leer_config_de_archivos(lector, mensaje.config); }
+
+void escribir(Escritor& escritor, const ConfigDeArchivosDelServidor& mensaje) {
+  if (!es_config_del_servidor_valida(mensaje)) {
+    escritor.marcar_error();
+    return;
+  }
+  escribir_config_de_archivos(escritor, mensaje.config);
+  escritor.escribir_texto(mensaje.carpeta, kMaximoBytesCarpeta);
+  escritor.escribir_u8(static_cast<std::uint8_t>(mensaje.antivirus));
+  escritor.escribir_texto(mensaje.version_antivirus, kMaximoBytesVersionAntivirus);
+  escritor.escribir_u64(mensaje.fecha_base_ms);
+  escritor.escribir_booleano(mensaje.freshclam_avisa_vieja);
+}
+
+void leer(Lector& lector, ConfigDeArchivosDelServidor& mensaje) {
+  leer_config_de_archivos(lector, mensaje.config);
+  mensaje.carpeta = lector.leer_texto(kMaximoBytesCarpeta);
+  mensaje.antivirus = static_cast<EstadoAntivirus>(lector.leer_u8());
+  mensaje.version_antivirus = lector.leer_texto(kMaximoBytesVersionAntivirus);
+  mensaje.fecha_base_ms = lector.leer_u64();
+  mensaje.freshclam_avisa_vieja = lector.leer_booleano();
+  if (lector.ok() && !es_config_del_servidor_valida(mensaje)) {
+    lector.marcar_error();
+  }
+}
+
+void escribir(Escritor& escritor, const EstadoDeArchivo& mensaje) {
+  escritor.escribir_bytes(mensaje.archivo);
+  escritor.escribir_u32(mensaje.canal);
+  escritor.escribir_u8(mensaje.estado);
+}
+
+void leer(Lector& lector, EstadoDeArchivo& mensaje) {
+  leer_fijos(lector, mensaje.archivo);
+  mensaje.canal = lector.leer_u32();
+  mensaje.estado = lector.leer_u8();
 }
 
 std::optional<Marco> separar_datagrama(gsl::span<const std::uint8_t> datos) {

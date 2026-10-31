@@ -23,7 +23,7 @@ namespace {
 constexpr std::size_t kPedidosPorTanda = 64;
 constexpr std::chrono::hours kCadaCuantoLimpiar{1};
 constexpr std::chrono::minutes kCadaCuantoAsentar{1};
-constexpr int kVersionEsquema = 7;
+constexpr int kVersionEsquema = 8;
 constexpr int kMaximoFila = 64 * 1024;
 
 const char kAjustes[] =
@@ -56,7 +56,7 @@ const char kEsquema[] =
     " solo_admins INTEGER NOT NULL DEFAULT 0, contador INTEGER NOT NULL DEFAULT 0);"
     "CREATE TABLE IF NOT EXISTS mensajes(id INTEGER PRIMARY KEY AUTOINCREMENT,"
     " canal INTEGER NOT NULL, autor TEXT NOT NULL, hora INTEGER NOT NULL, texto TEXT NOT NULL,"
-    " numero INTEGER NOT NULL DEFAULT 0, sellado BLOB);"
+    " numero INTEGER NOT NULL DEFAULT 0, sellado BLOB, archivo BLOB);"
     "CREATE INDEX IF NOT EXISTS mensajes_por_canal ON mensajes(canal, id);"
     "CREATE INDEX IF NOT EXISTS mensajes_por_hora ON mensajes(hora);"
     "CREATE TABLE IF NOT EXISTS config(clave TEXT PRIMARY KEY, valor INTEGER NOT NULL);"
@@ -78,7 +78,12 @@ const char kEsquema[] =
     " WITHOUT ROWID;"
     "CREATE TABLE IF NOT EXISTS generaciones(clave BLOB PRIMARY KEY, generacion INTEGER NOT NULL) WITHOUT ROWID;"
     "CREATE TABLE IF NOT EXISTS llaves(clave BLOB NOT NULL, llave BLOB NOT NULL, contador INTEGER NOT NULL,"
-    " confirmada INTEGER NOT NULL, PRIMARY KEY(clave, llave)) WITHOUT ROWID;";
+    " confirmada INTEGER NOT NULL, PRIMARY KEY(clave, llave)) WITHOUT ROWID;"
+    "CREATE TABLE IF NOT EXISTS archivos(id BLOB PRIMARY KEY, canal INTEGER NOT NULL, autor BLOB NOT NULL,"
+    " tamano INTEGER NOT NULL, estado INTEGER NOT NULL, datos BLOB NOT NULL, cifrado INTEGER NOT NULL,"
+    " generacion INTEGER NOT NULL, retomar BLOB, creado INTEGER NOT NULL, cambiado INTEGER NOT NULL) WITHOUT ROWID;"
+    "CREATE INDEX IF NOT EXISTS archivos_por_autor ON archivos(autor);"
+    "CREATE INDEX IF NOT EXISTS archivos_por_estado ON archivos(estado);";
 
 const char kParaEsteEquipo[] =
     "clave = ?1 AND (salvo IS NULL OR (salvo <> ?2 AND EXISTS (SELECT 1 FROM equipos"
@@ -93,7 +98,15 @@ const char kHuerfanos[] =
     " (SELECT clave FROM usuarios) ORDER BY generacion DESC LIMIT -1 OFFSET 10000);"
     "DELETE FROM llaves WHERE clave NOT IN (SELECT clave FROM usuarios);"
     "DELETE FROM equipos_nuevos WHERE NOT EXISTS (SELECT 1 FROM equipos WHERE equipos.clave = equipos_nuevos.clave"
-    " AND equipos.equipo = equipos_nuevos.equipo);";
+    " AND equipos.equipo = equipos_nuevos.equipo);"
+    "UPDATE archivos SET estado = 10 WHERE estado <> 10 AND canal NOT IN (SELECT id FROM canales);"
+    "UPDATE archivos SET estado = 10 WHERE estado IN (3, 4, 5) AND id NOT IN"
+    " (SELECT archivo FROM mensajes WHERE archivo IS NOT NULL);";
+
+static_assert(static_cast<int>(protocolo::EstadoArchivo::por_borrar) == 10 &&
+                  static_cast<int>(protocolo::EstadoArchivo::analizado) == 3 &&
+                  static_cast<int>(protocolo::EstadoArchivo::con_contrasena) == 5,
+              "kHuerfanos usa los numeros de EstadoArchivo");
 
 static_assert(kMaximoGeneracionesSueltas == 10000, "kHuerfanos deja las 10000 generaciones sueltas más nuevas");
 
@@ -114,6 +127,12 @@ const char kMigrarA5[] =
     "BEGIN;"
     "ALTER TABLE mensajes ADD COLUMN sellado BLOB;"
     "PRAGMA user_version=5;"
+    "COMMIT;";
+
+const char kMigrarA8[] =
+    "BEGIN;"
+    "ALTER TABLE mensajes ADD COLUMN archivo BLOB;"
+    "PRAGMA user_version=8;"
     "COMMIT;";
 
 const char kCifrarViejos[] =
@@ -355,7 +374,7 @@ std::unique_ptr<Base> Base::abrir(const std::wstring& archivo, const std::string
       sqlite3_db_config(abierta, SQLITE_DBCONFIG_ENABLE_VIEW, 0, nullptr) != SQLITE_OK ||
       guardada < 0 || guardada > kVersionEsquema || !ejecutar(abierta, kEsquema) ||
       (guardada == 1 && !ejecutar(abierta, kMigrarDe1)) || (guardada >= 1 && guardada < 5 && !ejecutar(abierta, kMigrarA5)) ||
-      !ejecutar(abierta, "PRAGMA user_version=7")) {
+      (guardada >= 1 && guardada < 8 && !ejecutar(abierta, kMigrarA8)) || !ejecutar(abierta, "PRAGMA user_version=8")) {
     return nullptr;
   }
   Consulta general(abierta,
@@ -1129,6 +1148,235 @@ bool Base::guardar_texto(const std::string& clave, const std::string& valor) {
   Consulta consulta(base_, "INSERT OR REPLACE INTO textos(clave, valor) VALUES (?1, ?2)");
   consulta.texto(1, clave).texto(2, valor);
   return consulta.paso() == SQLITE_DONE;
+}
+
+bool Base::leer_config_de_archivos(protocolo::ConfigDeArchivos& config) {
+  if (!es_su_hilo()) {
+    return false;
+  }
+  protocolo::ConfigDeArchivos leida;
+  Consulta consulta(base_,
+                    "SELECT clave, valor FROM config WHERE clave IN ('archivos_tamano', 'retencion_elegida',"
+                    " 'archivos_si_no_se_puede', 'archivos_velocidad')");
+  int paso = SQLITE_ROW;
+  while ((paso = consulta.paso()) == SQLITE_ROW) {
+    const std::string clave = consulta.columna_texto(0);
+    const std::int64_t valor = consulta.columna_entero(1);
+    if (valor < 0 || valor > 255) {
+      return false;
+    }
+    const auto byte = static_cast<std::uint8_t>(valor);
+    if (clave == "archivos_tamano") {
+      leida.tamano = byte;
+    } else if (clave == "retencion_elegida") {
+      leida.retencion = byte;
+    } else if (clave == "archivos_si_no_se_puede") {
+      leida.si_no_se_puede = static_cast<protocolo::SiNoSePuedeAnalizar>(byte);
+    } else {
+      leida.velocidad = byte;
+    }
+  }
+  if (paso != SQLITE_DONE || !protocolo::es_valida(leida)) {
+    return false;
+  }
+  config = leida;
+  return true;
+}
+
+bool Base::guardar_config_de_archivos(const protocolo::ConfigDeArchivos& config) {
+  if (!es_su_hilo() || !protocolo::es_valida(config) || !correr(Sentencia::marcar)) {
+    return false;
+  }
+  const std::pair<const char*, std::uint8_t> pares[] = {
+      {"archivos_tamano", config.tamano},
+      {"retencion_elegida", config.retencion},
+      {"archivos_si_no_se_puede", static_cast<std::uint8_t>(config.si_no_se_puede)},
+      {"archivos_velocidad", config.velocidad}};
+  for (const auto& [clave, valor] : pares) {
+    Consulta consulta(base_, "INSERT OR REPLACE INTO config(clave, valor) VALUES (?1, ?2)");
+    consulta.texto(1, clave).entero(2, valor);
+    if (consulta.paso() != SQLITE_DONE) {
+      correr(Sentencia::volver);
+      correr(Sentencia::soltar);
+      return false;
+    }
+  }
+  return correr(Sentencia::soltar);
+}
+
+bool Base::guardar_archivo(const ArchivoGuardado& archivo) {
+  const auto estado = static_cast<int>(archivo.estado);
+  if (!es_su_hilo() || archivo.canal == 0 || archivo.tamano == 0 || archivo.tamano > protocolo::kMaximoTamanoArchivo ||
+      estado < 1 || estado > static_cast<int>(protocolo::kUltimoEstadoArchivo) || archivo.datos.empty() ||
+      archivo.datos.size() > kMaximoBytesDatosArchivo || archivo.generacion == 0 || archivo.creado_ms > kMaximoMs ||
+      archivo.cambiado_ms > kMaximoMs) {
+    return false;
+  }
+  Consulta consulta(base_,
+                    "INSERT OR REPLACE INTO archivos(id, canal, autor, tamano, estado, datos, cifrado, generacion,"
+                    " retomar, creado, cambiado) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)");
+  consulta.bytes(1, archivo.id)
+      .entero(2, archivo.canal)
+      .bytes(3, archivo.autor)
+      .entero(4, static_cast<std::int64_t>(archivo.tamano))
+      .entero(5, estado)
+      .bytes(6, archivo.datos)
+      .entero(7, archivo.cifrado ? 1 : 0)
+      .entero(8, archivo.generacion)
+      .entero(10, static_cast<std::int64_t>(archivo.creado_ms))
+      .entero(11, static_cast<std::int64_t>(archivo.cambiado_ms));
+  if (archivo.retomar) {
+    consulta.bytes(9, *archivo.retomar);
+  }
+  return consulta.paso() == SQLITE_DONE;
+}
+
+std::optional<ArchivoGuardado> Base::archivo(const protocolo::IdArchivo& id) {
+  if (!es_su_hilo()) {
+    return std::nullopt;
+  }
+  Consulta consulta(base_,
+                    "SELECT canal, autor, tamano, estado, datos, cifrado, generacion, retomar, creado, cambiado"
+                    " FROM archivos WHERE id = ?1");
+  consulta.bytes(1, id);
+  if (consulta.paso() != SQLITE_ROW) {
+    return std::nullopt;
+  }
+  ArchivoGuardado leido;
+  leido.id = id;
+  const std::int64_t canal = consulta.columna_entero(0);
+  const std::int64_t tamano = consulta.columna_entero(2);
+  const std::int64_t estado = consulta.columna_entero(3);
+  const std::int64_t cifrado = consulta.columna_entero(5);
+  const std::int64_t generacion = consulta.columna_entero(6);
+  const std::int64_t creado = consulta.columna_entero(8);
+  const std::int64_t cambiado = consulta.columna_entero(9);
+  const auto datos = consulta.columna_blob(4);
+  if (canal < 1 || canal > 0xFFFFFFFF || !consulta.columna_bytes(1, leido.autor) || tamano < 1 ||
+      static_cast<std::uint64_t>(tamano) > protocolo::kMaximoTamanoArchivo || estado < 1 ||
+      estado > static_cast<std::int64_t>(protocolo::kUltimoEstadoArchivo) || datos.empty() ||
+      datos.size() > kMaximoBytesDatosArchivo || (cifrado != 0 && cifrado != 1) || generacion < 1 ||
+      generacion > 0xFFFFFFFF || creado < 0 || cambiado < 0 ||
+      (!consulta.columna_blob(7).empty() && !consulta.columna_bytes(7, leido.retomar.emplace()))) {
+    return std::nullopt;
+  }
+  leido.canal = static_cast<std::uint32_t>(canal);
+  leido.tamano = static_cast<std::uint64_t>(tamano);
+  leido.estado = static_cast<protocolo::EstadoArchivo>(estado);
+  leido.datos.assign(datos.begin(), datos.end());
+  leido.cifrado = cifrado == 1;
+  leido.generacion = static_cast<std::uint32_t>(generacion);
+  leido.creado_ms = static_cast<std::uint64_t>(creado);
+  leido.cambiado_ms = static_cast<std::uint64_t>(cambiado);
+  return leido;
+}
+
+std::optional<std::vector<ArchivoGuardado>> Base::archivos_en(protocolo::EstadoArchivo estado) {
+  if (!es_su_hilo()) {
+    return std::nullopt;
+  }
+  std::vector<protocolo::IdArchivo> ids;
+  {
+    Consulta consulta(base_, "SELECT id FROM archivos WHERE estado = ?1 LIMIT 65536");
+    consulta.entero(1, static_cast<std::int64_t>(estado));
+    int paso = SQLITE_ROW;
+    while ((paso = consulta.paso()) == SQLITE_ROW) {
+      protocolo::IdArchivo id{};
+      if (consulta.columna_bytes(0, id)) {
+        ids.push_back(id);
+      }
+    }
+    if (paso != SQLITE_DONE) {
+      return std::nullopt;
+    }
+  }
+  std::vector<ArchivoGuardado> lista;
+  for (const auto& id : ids) {
+    if (auto leido = archivo(id)) {
+      lista.push_back(std::move(*leido));
+    }
+  }
+  return lista;
+}
+
+bool Base::cambiar_estado_de_archivo(const protocolo::IdArchivo& id, protocolo::EstadoArchivo estado,
+                                     std::uint64_t ahora_ms) {
+  const auto numero = static_cast<std::int64_t>(estado);
+  if (!es_su_hilo() || numero < 1 || numero > static_cast<std::int64_t>(protocolo::kUltimoEstadoArchivo) ||
+      ahora_ms > kMaximoMs) {
+    return false;
+  }
+  Consulta consulta(base_, "UPDATE archivos SET estado = ?2, cambiado = ?3 WHERE id = ?1");
+  consulta.bytes(1, id).entero(2, numero).entero(3, static_cast<std::int64_t>(ahora_ms));
+  return consulta.paso() == SQLITE_DONE && sqlite3_changes(base_) == 1;
+}
+
+bool Base::borrar_fila_de_archivo(const protocolo::IdArchivo& id) {
+  if (!es_su_hilo()) {
+    return false;
+  }
+  Consulta consulta(base_, "DELETE FROM archivos WHERE id = ?1 AND estado = 10");
+  consulta.bytes(1, id);
+  return consulta.paso() == SQLITE_DONE && sqlite3_changes(base_) == 1;
+}
+
+std::optional<std::uint64_t> Base::bytes_de_archivos(const std::optional<ClaveDeUsuario>& autor) {
+  if (!es_su_hilo()) {
+    return std::nullopt;
+  }
+  Consulta consulta(base_, autor ? "SELECT IFNULL(SUM(tamano), 0) FROM archivos WHERE autor = ?1 AND estado <> 10"
+                                 : "SELECT IFNULL(SUM(tamano), 0) FROM archivos");
+  if (autor) {
+    consulta.bytes(1, *autor);
+  }
+  if (consulta.paso() != SQLITE_ROW || consulta.columna_entero(0) < 0) {
+    return std::nullopt;
+  }
+  return static_cast<std::uint64_t>(consulta.columna_entero(0));
+}
+
+std::optional<std::uint64_t> Base::publicar_archivo(const protocolo::IdArchivo& id, protocolo::EstadoArchivo estado,
+                                                    std::uint32_t numero, const std::string& autor,
+                                                    std::uint64_t hora_ms) {
+  if (!es_su_hilo() || numero == 0 || !es_nombre_valido(autor) || !protocolo::esta_publicado(estado) ||
+      hora_ms > kMaximoMs) {
+    return std::nullopt;
+  }
+  std::int64_t canal = 0;
+  {
+    Consulta consulta(base_, "SELECT canal FROM archivos WHERE id = ?1 AND estado IN (1, 2)");
+    consulta.bytes(1, id);
+    if (consulta.paso() != SQLITE_ROW) {
+      return std::nullopt;
+    }
+    canal = consulta.columna_entero(0);
+  }
+  if (canal < 1 || canal > 0xFFFFFFFF || !correr(Sentencia::marcar)) {
+    return std::nullopt;
+  }
+  Consulta contador(preparada(Sentencia::contador));
+  contador.entero(1, canal).entero(2, numero);
+  bool hecho = contador.paso() == SQLITE_DONE && sqlite3_changes(base_) == 1;
+  if (hecho) {
+    Consulta cambiar(base_,
+                     "UPDATE archivos SET estado = ?2, cambiado = ?3, retomar = NULL WHERE id = ?1 AND estado IN (1, 2)");
+    cambiar.bytes(1, id).entero(2, static_cast<std::int64_t>(estado)).entero(3, static_cast<std::int64_t>(hora_ms));
+    hecho = cambiar.paso() == SQLITE_DONE && sqlite3_changes(base_) == 1;
+  }
+  std::uint64_t mensaje = 0;
+  if (hecho) {
+    Consulta insertar(base_,
+                      "INSERT INTO mensajes(canal, numero, autor, hora, texto, archivo) VALUES (?1, ?2, ?3, ?4, '', ?5)");
+    insertar.entero(1, canal).entero(2, numero).texto(3, autor).entero(4, static_cast<std::int64_t>(hora_ms)).bytes(5, id);
+    hecho = insertar.paso() == SQLITE_DONE;
+    mensaje = static_cast<std::uint64_t>(sqlite3_last_insert_rowid(base_));
+  }
+  if (!hecho || !correr(Sentencia::soltar)) {
+    correr(Sentencia::volver);
+    correr(Sentencia::soltar);
+    return std::nullopt;
+  }
+  return mensaje;
 }
 
 ServicioBase::~ServicioBase() {

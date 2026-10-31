@@ -14,7 +14,7 @@
 
 namespace ventrik::protocolo {
 namespace {
-constexpr std::uint8_t kVersionServidorNuevo = 1;
+constexpr std::uint8_t kVersionServidorNuevo = 2;
 constexpr std::uint8_t kVersionEntrada = 1;
 constexpr std::uint8_t kVersionPublicos = 1;
 
@@ -94,7 +94,7 @@ bool es_contrasena_valida(std::string_view texto, std::size_t maximo) {
 cifrado::Secreto armar_servidor_nuevo(const ServidorNuevo& nuevo) {
   return armar_secreto([&nuevo](Escritor& escritor) {
     if (!es_nombre_valido(nuevo.nombre) || !es_nombre_valido(nuevo.nombre_dueno) || !es_valida(nuevo.seguridad) ||
-        !es_arranque_valido(nuevo.arranque)) {
+        !es_arranque_valido(nuevo.arranque) || !es_valida(nuevo.archivos)) {
       escritor.marcar_error();
       return;
     }
@@ -106,6 +106,8 @@ cifrado::Secreto armar_servidor_nuevo(const ServidorNuevo& nuevo) {
     escritor.escribir_texto(nuevo.nombre_dueno, kMaximoBytesNombre);
     escribir_secreto(escritor, nuevo.contrasena, kMaximoBytesContrasena);
     escribir_secreto(escritor, nuevo.arranque, kMaximoContrasenaDeArranque);
+    escribir_config_de_archivos(escritor, nuevo.archivos);
+    escritor.escribir_texto(nuevo.carpeta_archivos, kMaximoBytesCarpeta);
   });
 }
 
@@ -120,6 +122,8 @@ std::optional<ServidorNuevo> leer_servidor_nuevo(gsl::span<const std::uint8_t> d
   nuevo.nombre_dueno = lector.leer_texto(kMaximoBytesNombre);
   nuevo.contrasena = leer_secreto(lector, kMaximoBytesContrasena);
   nuevo.arranque = leer_secreto(lector, kMaximoContrasenaDeArranque);
+  leer_config_de_archivos(lector, nuevo.archivos);
+  nuevo.carpeta_archivos = lector.leer_texto(kMaximoBytesCarpeta);
   if (!lector.terminado() || version != kVersionServidorNuevo) {
     return std::nullopt;
   }

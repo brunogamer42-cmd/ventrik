@@ -41,6 +41,8 @@ struct ServidorNuevo {
   std::string nombre_dueno;
   cifrado::Secreto contrasena;
   cifrado::Secreto arranque;
+  ConfigDeArchivos archivos;
+  std::string carpeta_archivos;
 };
 
 struct EntradaPorCano {

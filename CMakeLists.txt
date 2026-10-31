@@ -145,6 +145,8 @@ add_library(ventrik_comun STATIC
   src/common/protocol/hostear.cpp
   src/common/protocol/negociacion.cpp
   src/common/protocol/pedidos.cpp
+  src/common/protocol/transferencias.cpp
+  src/common/antivirus/huellas.cpp
   src/common/red/red.cpp
   src/common/texto.cpp
   src/common/textos.cpp
@@ -263,6 +265,7 @@ add_executable(ventrik_pruebas
   tests/prueba_proceso.cpp
   tests/prueba_proteccion.cpp
   tests/prueba_protocolo.cpp
+  tests/prueba_transferencias.cpp
   tests/prueba_qr.cpp
   tests/prueba_red.cpp
   tests/prueba_registro.cpp

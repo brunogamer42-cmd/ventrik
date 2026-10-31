@@ -43,6 +43,105 @@ constexpr std::size_t kMaximoCuerpoCadena =
 constexpr std::size_t kBytesSecretoSegundoPaso = 20;
 constexpr std::uint32_t kTopeCodigoSegundoPaso = 1000000;
 constexpr std::uint32_t kSinCodigo = 0xFFFFFFFFu;
+constexpr std::size_t kBytesIdArchivo = 16;
+constexpr std::size_t kBytesHuellaArchivo = 32;
+constexpr std::size_t kBytesPase = 32;
+constexpr std::size_t kBytesNumeroDeSubida = 16;
+constexpr std::size_t kMaximoBytesNombreArchivo = 512;
+constexpr std::size_t kMaximoBytesCarpeta = 1024;
+constexpr std::size_t kMaximoBytesVersionAntivirus = 32;
+constexpr std::uint64_t kMaximoTamanoArchivo = 2147483647ull;
+constexpr std::uint64_t kMiB = 1024ull * 1024;
+constexpr std::array<std::uint64_t, 5> kTamanosMaximos = {25 * kMiB, 100 * kMiB, 500 * kMiB, 1024 * kMiB,
+                                                          kMaximoTamanoArchivo};
+constexpr std::uint8_t kTamanoDeFabrica = 2;
+constexpr std::array<std::uint32_t, 6> kVelocidades = {0, 256 * 1024, 512 * 1024, 1024 * 1024, 2048 * 1024,
+                                                       5120 * 1024};
+constexpr std::uint8_t kRetencionesElegibles = 3;
+constexpr std::uint8_t kRetencionesConNoGuardar = 4;
+
+using IdArchivo = std::array<std::uint8_t, kBytesIdArchivo>;
+using HuellaArchivo = std::array<std::uint8_t, kBytesHuellaArchivo>;
+using Pase32 = std::array<std::uint8_t, kBytesPase>;
+using NumeroDeSubida = std::array<std::uint8_t, kBytesNumeroDeSubida>;
+
+enum class TipoArchivo : std::uint8_t { otro = 0, imagen, audio, video, texto, documento, comprimido, programa };
+constexpr TipoArchivo kUltimoTipoArchivo = TipoArchivo::programa;
+
+enum class EstadoArchivo : std::uint8_t {
+  subiendo = 1,
+  analizando,
+  analizado,
+  sin_analizar,
+  con_contrasena,
+  bloqueado,
+  bloqueado_por_windows,
+  no_se_pudo_analizar,
+  ya_no_esta,
+  por_borrar
+};
+constexpr EstadoArchivo kUltimoEstadoArchivo = EstadoArchivo::por_borrar;
+
+constexpr bool esta_publicado(EstadoArchivo estado) {
+  return estado == EstadoArchivo::analizado || estado == EstadoArchivo::sin_analizar ||
+         estado == EstadoArchivo::con_contrasena;
+}
+
+constexpr EstadoArchivo marca_para_mostrar(std::uint8_t marca) {
+  return marca >= static_cast<std::uint8_t>(EstadoArchivo::subiendo) &&
+                 marca <= static_cast<std::uint8_t>(kUltimoEstadoArchivo)
+             ? static_cast<EstadoArchivo>(marca)
+             : EstadoArchivo::sin_analizar;
+}
+
+struct Adjunto {
+  IdArchivo id{};
+  std::string nombre;
+  std::uint64_t tamano = 0;
+  HuellaArchivo huella{};
+  TipoArchivo tipo = TipoArchivo::otro;
+  std::uint8_t marca = static_cast<std::uint8_t>(EstadoArchivo::sin_analizar);
+};
+
+bool operator==(const Adjunto& a, const Adjunto& b);
+
+bool es_nombre_de_adjunto_valido(std::string_view nombre);
+bool es_tamano_de_archivo_valido(std::uint64_t tamano);
+
+std::size_t bytes_de(const Adjunto& adjunto);
+
+void escribir_adjunto(Escritor& escritor, const std::optional<Adjunto>& adjunto);
+void leer_adjunto(Lector& lector, std::optional<Adjunto>& adjunto);
+
+enum class SiNoSePuedeAnalizar : std::uint8_t { no_publicar = 0, publicar_sin_analizar = 1 };
+
+struct ConfigDeArchivos {
+  std::uint8_t tamano = kTamanoDeFabrica;
+  std::uint8_t retencion = 0;
+  SiNoSePuedeAnalizar si_no_se_puede = SiNoSePuedeAnalizar::no_publicar;
+  std::uint8_t velocidad = 0;
+};
+
+bool operator==(const ConfigDeArchivos& a, const ConfigDeArchivos& b);
+
+bool es_valida(const ConfigDeArchivos& config);
+
+void escribir_config_de_archivos(Escritor& escritor, const ConfigDeArchivos& config);
+void leer_config_de_archivos(Lector& lector, ConfigDeArchivos& config);
+
+enum class EstadoAntivirus : std::uint8_t {
+  apagado = 0,
+  listo,
+  falta,
+  huella_distinta,
+  sin_base,
+  base_vieja,
+  base_vencida,
+  sin_memoria,
+  sin_caja,
+  sin_base_en_xp
+};
+constexpr EstadoAntivirus kUltimoEstadoAntivirus = EstadoAntivirus::sin_base_en_xp;
 
 constexpr bool es_silencio_valido(std::uint8_t silencio) {
   return silencio == 0 || silencio == kSilencioMicrofono || silencio == (kSilencioMicrofono | kSilencioAudio);
@@ -209,6 +308,7 @@ struct MensajeChat {
   std::string autor;
   std::uint64_t hora_ms = 0;
   std::string texto;
+  std::optional<Adjunto> adjunto;
 };
 
 enum class Sentido : std::uint8_t { viejos = 1, nuevos = 2 };
@@ -227,6 +327,7 @@ struct MensajeGuardado {
   std::string autor;
   std::uint64_t hora_ms = 0;
   std::string texto;
+  std::optional<Adjunto> adjunto;
 };
 
 struct Historial {
@@ -283,7 +384,19 @@ enum class MotivoNegado : std::uint8_t {
   nombre_libre = 8,
   codigo_incorrecto = 9,
   falta_segundo_paso = 10,
+  demasiado_grande = 11,
+  sin_espacio = 12,
+  cuota = 13,
+  demasiados_a_la_vez = 14,
+  tipo_no_aceptado = 15,
+  comprimidos_rechazados = 16,
+  cuarentena_llena = 17,
+  subidas_bloqueadas = 18,
+  huella_distinta = 19,
+  ya_no_esta = 20,
+  demasiado_lento = 21,
 };
+constexpr MotivoNegado kUltimoMotivoNegado = MotivoNegado::demasiado_lento;
 
 struct Negado {
   static constexpr TipoMensaje kTipo = TipoMensaje::negado;
@@ -326,9 +439,10 @@ enum class Seguridad : std::uint8_t {
   segundo_paso_bloqueado = 11,
   llave_nueva = 12,
   posible_llave_clonada = 13,
+  archivo_bloqueado = 14,
 };
 
-constexpr Seguridad kUltimaSeguridad = Seguridad::posible_llave_clonada;
+constexpr Seguridad kUltimaSeguridad = Seguridad::archivo_bloqueado;
 
 struct SegundoPaso {
   static constexpr TipoMensaje kTipo = TipoMensaje::segundo_paso;
@@ -442,6 +556,52 @@ struct ClaveVoz {
   bool voz_fija = false;
 };
 
+struct PedirPase {
+  static constexpr TipoMensaje kTipo = TipoMensaje::pedir_pase;
+};
+
+struct Pase {
+  static constexpr TipoMensaje kTipo = TipoMensaje::pase;
+  ~Pase() { cifrado::borrar(pase); }
+  Pase32 pase{};
+};
+
+struct PoliticaDeArchivos {
+  static constexpr TipoMensaje kTipo = TipoMensaje::politica_de_archivos;
+  std::uint64_t tamano_maximo = 0;
+  bool antivirus = false;
+  SiNoSePuedeAnalizar si_no_se_puede = SiNoSePuedeAnalizar::no_publicar;
+  bool rechaza_comprimidos = false;
+  bool comparte_base = false;
+  std::uint8_t retencion = 0;
+};
+
+struct PedirConfigDeArchivos {
+  static constexpr TipoMensaje kTipo = TipoMensaje::pedir_config_de_archivos;
+};
+
+struct CambiarConfigDeArchivos {
+  static constexpr TipoMensaje kTipo = TipoMensaje::cambiar_config_de_archivos;
+  ConfigDeArchivos config;
+};
+
+struct ConfigDeArchivosDelServidor {
+  static constexpr TipoMensaje kTipo = TipoMensaje::config_de_archivos;
+  ConfigDeArchivos config;
+  std::string carpeta;
+  EstadoAntivirus antivirus = EstadoAntivirus::apagado;
+  std::string version_antivirus;
+  std::uint64_t fecha_base_ms = 0;
+  bool freshclam_avisa_vieja = false;
+};
+
+struct EstadoDeArchivo {
+  static constexpr TipoMensaje kTipo = TipoMensaje::estado_de_archivo;
+  IdArchivo archivo{};
+  std::uint32_t canal = 0;
+  std::uint8_t estado = static_cast<std::uint8_t>(EstadoArchivo::analizando);
+};
+
 enum class TipoFlujo : std::uint8_t { voz = 1 };
 
 constexpr std::uint8_t kNivelMaximo = 127;
@@ -519,6 +679,13 @@ VENTRIK_MENSAJE(Pong)
 VENTRIK_MENSAJE(ClaveVoz)
 VENTRIK_MENSAJE(MedioSubida)
 VENTRIK_MENSAJE(MedioBajada)
+VENTRIK_MENSAJE(PedirPase)
+VENTRIK_MENSAJE(Pase)
+VENTRIK_MENSAJE(PoliticaDeArchivos)
+VENTRIK_MENSAJE(PedirConfigDeArchivos)
+VENTRIK_MENSAJE(CambiarConfigDeArchivos)
+VENTRIK_MENSAJE(ConfigDeArchivosDelServidor)
+VENTRIK_MENSAJE(EstadoDeArchivo)
 
 #undef VENTRIK_MENSAJE
 

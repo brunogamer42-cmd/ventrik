@@ -1,0 +1,50 @@
+#pragma once
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "common/cifrado/secreto.h"
+
+namespace ventrik::antivirus {
+struct PedidoDeCaja {
+  std::wstring programa;
+  std::vector<std::wstring> argumentos;
+  std::wstring carpeta_de_trabajo;
+  std::wstring carpeta_escribible;
+  std::uint64_t techo_de_memoria = 0;
+  std::chrono::milliseconds tiempo_maximo{60000};
+  bool prioridad_baja = true;
+  cifrado::Secreto entrada;
+  std::size_t maximo_salida = 4 * 1024 * 1024;
+  std::size_t maximo_errores = 64 * 1024;
+};
+
+enum class FinDeCaja : std::uint8_t {
+  termino,
+  tiempo,
+  memoria,
+  se_cayo,
+  sin_caja,
+  no_arranco,
+  salida_demasiado_larga,
+  cancelado
+};
+
+struct ResultadoDeCaja {
+  FinDeCaja fin = FinDeCaja::no_arranco;
+  std::uint32_t codigo = 0;
+  std::string salida;
+  std::string errores;
+};
+
+std::wstring argumento_con_comillas(const std::wstring& argumento);
+
+ResultadoDeCaja correr_en_caja(const PedidoDeCaja& pedido, const std::atomic<bool>* cancelar = nullptr);
+
+bool se_puede_armar_la_caja();
+
+}

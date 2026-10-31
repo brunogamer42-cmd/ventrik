@@ -273,7 +273,7 @@ TEST_CASE("El servidor nuevo, las contraseñas por el caño y los datos público
   de_mas.push_back(0);
   CHECK_FALSE(leer_servidor_nuevo(de_mas));
   Bytes otra_version(armado.bytes().begin(), armado.bytes().end());
-  otra_version[0] = 2;
+  otra_version[0] = 3;
   CHECK_FALSE(leer_servidor_nuevo(otra_version));
 
   auto con_problema = [](auto&& romper) {

@@ -501,7 +501,7 @@ TEST_CASE("Una base de una versión vieja se actualiza al importar; con un trigg
     auto base = abrir_base(origen, *cargada.boveda);
     REQUIRE(base->guardar_mensaje(ventrik::servidor::kCanalGeneral, 1, "Ana", 1, "de antes"));
   }
-  ejecutar(origen.de(kArchivoBase), "ALTER TABLE mensajes DROP COLUMN sellado; PRAGMA user_version=4;");
+  ejecutar(origen.de(kArchivoBase), "ALTER TABLE mensajes DROP COLUMN archivo; ALTER TABLE mensajes DROP COLUMN sellado; PRAGMA user_version=4;");
   CHECK(ventrik::servidor::revisar_base(origen.de(kArchivoBase)) == ventrik::servidor::RevisionBase::version_vieja);
   const std::wstring archivo = origen.de(L"\\vieja.vkservidor");
   REQUIRE(ventrik::servidor::exportar_servidor(origen.ruta(), *cargada.identidad, *cargada.boveda, archivo, kContrasena,

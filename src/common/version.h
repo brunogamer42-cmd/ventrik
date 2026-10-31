@@ -30,15 +30,15 @@ constexpr bool operator<(const VersionPrograma& a, const VersionPrograma& b) {
   return a.parche < b.parche;
 }
 
-constexpr VersionPrograma kVersionPrograma{0, 5, 4};
+constexpr VersionPrograma kVersionPrograma{0, 6, 0};
 
 inline std::string a_texto(const VersionPrograma& version) {
   return std::to_string(version.mayor) + "." + std::to_string(version.menor) + "." +
          std::to_string(version.parche);
 }
 
-constexpr std::uint16_t kProtocoloMinimo = 9;
-constexpr std::uint16_t kProtocoloMaximo = 9;
+constexpr std::uint16_t kProtocoloMinimo = 10;
+constexpr std::uint16_t kProtocoloMaximo = 10;
 
 constexpr VersionPrograma kPrimeraVersionDelProtocolo[] = {
     {0, 1, 0},
@@ -50,6 +50,7 @@ constexpr VersionPrograma kPrimeraVersionDelProtocolo[] = {
     {0, 5, 2},
     {0, 5, 3},
     {0, 5, 4},
+    {0, 6, 0},
 };
 static_assert(std::size(kPrimeraVersionDelProtocolo) == kProtocoloMaximo,
               "Falta la primera version del protocolo nuevo");

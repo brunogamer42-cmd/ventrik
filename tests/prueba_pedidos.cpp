@@ -87,7 +87,7 @@ TEST_CASE("Los pedidos nuevos tienen bytes fijos") {
   CHECK(en_bytes(Desplazado{}).empty());
   CHECK(en_bytes(MensajeChat{0x0102030405060708u, 2, 9, 3, "Ana", 0x10, "hola"}) ==
         Bytes{8, 7, 6, 5, 4, 3, 2, 1, 2, 0, 0, 0, 9, 0, 0, 0, 3, 0, 0, 0, 3, 0, 'A', 'n', 'a',
-              0x10, 0, 0, 0, 0, 0, 0, 0, 4, 0, 'h', 'o', 'l', 'a'});
+              0x10, 0, 0, 0, 0, 0, 0, 0, 4, 0, 'h', 'o', 'l', 'a', 0});
   CHECK(en_bytes(CanalCreado{{3, "Ana", TipoCanal::texto, true, 0x01020304}}) ==
         Bytes{3, 0, 0, 0, 3, 0, 'A', 'n', 'a', 2, 1, 4, 3, 2, 1});
   CHECK(en_bytes(EnviarChat{5, "hola"}) == Bytes{5, 0, 0, 0, 4, 0, 'h', 'o', 'l', 'a'});
@@ -103,7 +103,7 @@ TEST_CASE("Los pedidos nuevos tienen bytes fijos") {
         Bytes{5, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0, 0, 2, 64, 0});
   CHECK(en_bytes(Historial{2, 9, Sentido::nuevos, true, {{10, 3, "Ana", 5, "hola"}}}) ==
         Bytes{2, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 0, 10, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0,
-              3, 0, 'A', 'n', 'a', 5, 0, 0, 0, 0, 0, 0, 0, 4, 0, 'h', 'o', 'l', 'a'});
+              3, 0, 'A', 'n', 'a', 5, 0, 0, 0, 0, 0, 0, 0, 4, 0, 'h', 'o', 'l', 'a', 0});
   CHECK(en_bytes(CanalBorrado{4, 1}) == Bytes{4, 0, 0, 0, 1, 0, 0, 0});
   CHECK(en_bytes(UsuarioEntro{{8, "Ana", 2, 3}}) == Bytes{8, 0, 0, 0, 3, 0, 'A', 'n', 'a', 2, 0, 0, 0, 3, 0});
   CHECK(en_bytes(Silenciar{1}) == Bytes{1});
@@ -154,7 +154,7 @@ TEST_CASE("Los mensajes de admins y de seguridad vuelven iguales, y con un rol o
   CHECK_FALSE(se_escribe(AvisoDeSeguridad{static_cast<Seguridad>(0), 1, "", ""}));
   CHECK_FALSE(se_escribe(AvisoDeSeguridad{Seguridad::canal_borrado, 1, " Tano", ""}));
   Bytes malo = en_bytes(AvisoDeSeguridad{Seguridad::canal_borrado, 1, "Tano", "partidas"});
-  for (const int tipo : {0, 14, 255}) {
+  for (const int tipo : {0, 15, 255}) {
     malo[0] = static_cast<std::uint8_t>(tipo);
     CHECK_FALSE(leer_mensaje<AvisoDeSeguridad>(malo));
   }
@@ -235,7 +235,7 @@ TEST_CASE("Valores que no existen no se aceptan") {
   CHECK_FALSE(leer_mensaje<Negado>(Bytes{30, 0, 1}));
   CHECK_FALSE(leer_mensaje<Negado>(Bytes{1, 0, 1}));
   CHECK_FALSE(leer_mensaje<Negado>(Bytes{14, 0, 0}));
-  CHECK_FALSE(leer_mensaje<Negado>(Bytes{14, 0, 11}));
+  CHECK_FALSE(leer_mensaje<Negado>(Bytes{14, 0, 22}));
   CHECK_FALSE(leer_mensaje<Negado>(Bytes{32, 0, 1}));
   CHECK_FALSE(leer_mensaje<Negado>(Bytes{53, 0, 1}));
   CHECK_FALSE(leer_mensaje<Presentado>(Bytes{1, 0, 0, 0, 2, 0, 0, 0, 0}));
@@ -340,7 +340,7 @@ TEST_CASE("Un historial viene en el orden de su sentido y sin pasarse del númer
   const auto con_ids = [](std::uint8_t sentido, std::uint8_t desde, std::uint8_t primero, std::uint8_t segundo) {
     Bytes bytes{1, 0, 0, 0, desde, 0, 0, 0, 0, 0, 0, 0, sentido, 0, 2, 0};
     for (const std::uint8_t id : {primero, segundo}) {
-      const Bytes uno{id, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 'a', 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 'b'};
+      const Bytes uno{id, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 'a', 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 'b', 0};
       bytes.insert(bytes.end(), uno.begin(), uno.end());
     }
     return leer_mensaje<Historial>(bytes).has_value();
@@ -618,7 +618,7 @@ TEST_CASE("Permitir el segundo paso y el estado del segundo paso vuelven iguales
   for (const auto tipo : {Seguridad::segundo_paso_bloqueado, Seguridad::llave_nueva, Seguridad::posible_llave_clonada}) {
     ida_y_vuelta(AvisoDeSeguridad{tipo, 5, "Tano", ""});
   }
-  CHECK_FALSE(leer_mensaje<AvisoDeSeguridad>(Bytes{14, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}));
+  CHECK_FALSE(leer_mensaje<AvisoDeSeguridad>(Bytes{15, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}));
   CHECK_FALSE(leer_mensaje<Negado>(Bytes{56, 0, 1}));
   CHECK(leer_mensaje<Negado>(Bytes{55, 0, 1}));
 }

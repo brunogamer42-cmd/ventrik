@@ -18,6 +18,7 @@ constexpr std::size_t kBytesBoveda = 32;
 constexpr std::size_t kMaximoArchivoBoveda = 4096;
 constexpr std::string_view kEtiquetaClaveServidor = "ventrik clave del servidor v1";
 constexpr std::string_view kEtiquetaHistorial = "ventrik historial v1";
+constexpr std::string_view kEtiquetaArchivos = "ventrik archivos v1";
 
 class Boveda {
  public:

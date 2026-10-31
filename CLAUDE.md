@@ -5,8 +5,16 @@ Diseño: @docs/diseno.md. Plan de etapas: @docs/plan.md. Estado del trabajo (lee
 
 ## Con quién trabajás
 - El dueño del proyecto no programa. Hablale en español, simple y sin jerga.
-- Al terminar cada paso: decí qué cambió en dos frases, mostrá la salida de tools\check.ps1 y dale una prueba a mano para hacer él.
+- Al entregar: decí qué cambió en dos frases y mostrá la salida de tools\check.ps1. Las pruebas a mano van en una sola tanda al final de la etapa, solo con lo que necesita sus manos (la HP con XP, otra PC, el celular), diciendo pantalla, zona y texto exacto de cada botón.
 - Si algo contradice docs/diseno.md, pará y preguntá antes de seguir.
+
+## Cómo se trabaja (desde el 2026-10-31)
+- Cada etapa se hace de una. Primero el plan: el dueño lo aprueba, con lo que pide permiso arriba de todo (bibliotecas, descargas, cambios a docs/diseno.md). No se arranca hasta que él diga.
+- Vos sos el arquitecto y orquestador: planeás, hacés el paso 0 (lo compartido: números de mensajes, formatos, base de datos) y verificás. No programás implementaciones ni depurás errores de compilación directamente.
+- Todo código nuevo sale de la herramienta MCP `generar_con_triple_verificacion` (servidor `omniroute`, script `.claude/omniroute_bridge.py`: generador, auditor y refinador en OmniRoute). Sus modelos no ven el repositorio: cada pedido lleva el contexto que necesitan (funciones a reusar, estas reglas, los encabezados del paso 0). Lo que devuelve se revisa antes de escribirlo en el proyecto.
+- Si la compilación o tools\check.ps1 fallan, el archivo y el log van a la herramienta MCP `reparar_codigo_roto`. Lo mismo con lo que encuentre la revisión final.
+- Al terminar la etapa: tools\check.ps1 completo, fuzzing de 10 minutos (nunca durante la prueba del dueño), revisión de toda la etapa con un subagente que no escribió el código, docs al día, build\para_xp listo y build\servidor_de_prueba reiniciado si cambió el protocolo.
+- Si algo falla en su prueba: buscar la causa con datos (el registro), sin hacerle repetir pasos, y derivar el arreglo a las herramientas MCP.
 
 ## Compilar y probar
 - IMPORTANTE: nada está terminado si tools\check.ps1 no pasa. Compila las dos versiones y corre todas las pruebas.
@@ -30,5 +38,5 @@ Diseño: @docs/diseno.md. Plan de etapas: @docs/plan.md. Estado del trabajo (lee
 - Consumo: todo código nuevo cumple los principios de docs/optimizacion.md (sección 2) y las reglas de su etapa (sección 15). Toda pantalla nueva pasa por el banco sin ventana; todo hilo, caché o despertar nuevo se justifica en docs/estado.md.
 
 ## Git
-- Un commit por paso aprobado, con un mensaje en español que diga qué hace.
+- Un commit local por paso, cuando pasa lo automático, con un mensaje en español que diga qué hace. Push a GitHub recién cuando el dueño aprueba la tanda a mano.
 - Nunca push --force ni reescribir el historial.

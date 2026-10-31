@@ -27,7 +27,7 @@ El servidor reparte la voz y guarda el chat, los archivos y los permisos. Las im
 
 ## Equipos y sistemas
 
-Ventrik funciona en Windows XP (con Service Pack 3), Vista, 7, 8, 10 y 11. La versión moderna es para Windows 10 y 11 de 64 bits; la clásica, de 32 bits, sirve para XP a 8.1 y para Windows 10 de 32 bits. La PC mínima de referencia es la netbook HP 2133 (procesador VIA C7-M de un núcleo, Windows 7): si anda bien ahí, anda en cualquier PC.
+Ventrik funciona en Windows XP (con Service Pack 3), Vista, 7, 8, 10 y 11. La versión moderna es para Windows 10 y 11 de 64 bits; la clásica, de 32 bits, sirve para XP a 8.1 y para Windows 10 de 32 bits. La PC mínima de referencia es la netbook HP 2133 (procesador VIA C7-M de un núcleo, Windows XP SP3): si anda bien ahí, anda en cualquier PC.
 
 | Uso | Equipo | Cómo funciona |
 | --- | --- | --- |
@@ -587,7 +587,7 @@ El antivirus es uno solo y no se puede cambiar: **ClamAV, que viene con el progr
 
 **Siempre en un proceso aparte, por su licencia.** libclamav tiene licencia GPL versión 2 únicamente (sus archivos dicen "version 2", sin "or any later version") y Ventrik es GPL versión 3: no se pueden combinar en el mismo ejecutable. Por eso ClamAV corre siempre como proceso aparte (`clamscan` para cada análisis, o `clamd` solo mientras dura) y Ventrik se comunica con él por línea de comandos o por un socket local. Nunca se enlaza libclamav: ni estáticamente ni cargando su DLL dentro de Ventrik. Lo mismo vale para freshclam y para la adaptación de Netfarm de la versión clásica. El detalle de cada biblioteca y cómo se usa está en docs/licencias.md.
 
-**Firmas blindadas.** Antes de cada análisis, el programa verifica la firma digital de ClamAV y la de su base de virus (las bases oficiales de ClamAV ya vienen firmadas). Si algo fue modificado o reemplazado, no se analiza nada: en la PC de un usuario, no puede enviar comprimidos con contraseña; en el servidor, se aplica la regla "Si no se puede analizar". Así, un programa falso que se haga pasar por antivirus no sirve, porque no tiene la firma.
+**Firmas blindadas.** Antes de cada análisis, el programa comprueba que los archivos de ClamAV sean exactamente los esperados (la huella SHA-256 de cada uno va fija dentro de `ventrik.exe` y de `ventrik_servidor.exe`, y no puede sobrar ninguno en su carpeta) y que la base de virus sea la oficial, firmada por ClamAV. Si algo fue modificado o reemplazado, no se analiza nada: en la PC de un usuario, no puede enviar comprimidos con contraseña; en el servidor, se aplica la regla "Si no se puede analizar". Así, un programa falso que se haga pasar por antivirus no sirve, porque no tiene la huella. (Decidido en la etapa 5, 2026-10-30: huellas fijas en vez de firma digital propia; cada versión nueva de ClamAV pide una versión nueva de Ventrik.)
 
 **Se abre solo cuando hace falta.** ClamAV no queda corriendo: se abre para analizar y se cierra al terminar. Mientras corre usa más de 1,2 GB de memoria ([documentación de ClamAV](https://docs.clamav.net/manual/Installing/Docker.html)) y tarda unos segundos en cargar la base. En el modo servidor limitado está apagado.
 
@@ -606,10 +606,10 @@ El antivirus es uno solo y no se puede cambiar: **ClamAV, que viene con el progr
 El chat lo marca como "Con contraseña: lo analizó quien lo envió". En el nivel Máximo se rechazan, porque el servidor no puede comprobar ese análisis: la verificación de firmas la hace el mismo programa, y un programa modificado podría saltearla. En un ZIP, los nombres de los archivos de adentro quedan a la vista aunque tenga contraseña; en RAR (cifrando nombres) y 7z (cifrando encabezados), no.
 
 - **Si no se puede analizar** (firmas que no coinciden, poca memoria libre, tarda demasiado o falla), el dueño elige: no publicarlo, o publicarlo marcado como "sin analizar".
-- **Windows XP:** la versión oficial de ClamAV para Windows funciona desde Windows 7 ([preguntas frecuentes de ClamAV](https://docs.clamav.net/faq/faq-win32.html)). El instalador clásico (XP a 8.1) trae la adaptación de [Netfarm](https://oss.netfarm.it/clamav), que funciona desde Windows NT4, compilada y firmada por nosotros a partir de su código. Usa la misma base de virus oficial que la versión moderna:
-  - Se sigue la rama de soporte largo de ClamAV (hoy la 1.4, con descargas de la base permitidas hasta agosto de 2028, según su [política de fin de vida](https://docs.clamav.net/faq/faq-eol.html)). Las versiones viejas quedan bloqueadas para bajar la base, así que hay que actualizar ClamAV antes de esa fecha.
-  - La base se baja con su actualizador (freshclam), con su propia biblioteca de cifrado, sin depender del cifrado viejo de XP. Si eso falla, el programa la pide al servidor al que está conectado, y vale igual porque la base viene firmada por ClamAV.
-  - La firma de ClamAV la verifica el programa con una clave propia, sin depender de Windows, así que funciona igual en XP.
+- **Windows XP:** la versión oficial de ClamAV para Windows funciona desde Windows 7 ([preguntas frecuentes de ClamAV](https://docs.clamav.net/faq/faq-win32.html)). La versión clásica (XP a 8.1) usa la adaptación de [Netfarm](https://oss.netfarm.it/clamav), que funciona desde Windows NT4: hoy la 1.5.2 "legacy x86", la única que hay para XP, con su huella fija como los demás archivos; compilarla nosotros desde su código va con el instalador de la etapa 11. Usa la misma base de virus oficial que la versión moderna:
+  - La moderna sigue la rama de soporte largo de ClamAV: hoy la 1.4.6, con arreglos hasta el 15 de agosto de 2027 y descargas de la base permitidas hasta el 15 de agosto de 2028, según su [política de fin de vida](https://docs.clamav.net/faq/faq-eol.html). Además ClamAV puede bloquear una versión 4 meses después de que sale una más nueva de la misma rama: hay que sacar una versión de Ventrik con la nueva antes de ese plazo.
+  - La base se baja con su actualizador (freshclam), con su propia biblioteca de cifrado. Si eso falla, el programa la pide al servidor al que está conectado, y vale igual porque la base viene firmada por ClamAV. En XP el freshclam de Netfarm no puede bajarla (los servidores de ClamAV lo bloquean), así que la clásica se la pide directo al servidor.
+  - Las huellas de los archivos de ClamAV las comprueba el programa con Mbed TLS, sin depender de Windows, así que funciona igual en XP.
   - Riesgos: la adaptación es experimental (su autor la llama beta) y, al ser de 32 bits, puede quedarse corta de memoria con la base completa. El pico de memoria es momentáneo y no depende del tamaño del archivo, sino de cargar la base. En la práctica, una PC con XP solo usa ClamAV al enviar comprimidos con contraseña a un servidor con protección; los demás archivos los analiza el servidor. ClamAV se abre solo para eso, nunca recargando la base en caliente, y hay que probarla en XP real antes de publicar.
 - **Límite honesto:** un antivirus no detecta todo, sobre todo lo muy nuevo. Es una capa más, no una garantía.
 
@@ -758,7 +758,7 @@ Como cualquiera puede abrir un servidor, uno malicioso puede mandar datos armado
 | Imágenes, GIFs y stickers armados | Se decodifican en un proceso aparte con permisos recortados (token restringido y objeto de trabajo de Windows, que existen desde XP). En modo Rendimiento no se decodifica nada |
 | Archivos peligrosos (.exe, .bat, .scr, .lnk) | Aviso antes de abrirlos. Se marcan como "descargados de internet" (Mark of the Web) para que Windows también avise |
 | Nombres disfrazados con Unicode | Se quitan los caracteres invisibles y de dirección de texto, así `foto[RLO]gpj.exe` no se ve como `fotoexe.jpg`. El servidor rechaza nombres que se vean iguales a otro |
-| DLL falsas junto al programa | Todo va dentro del .exe, salvo ClamAV, cuyos archivos se verifican por firma antes de usarlos. Las DLL de Windows se cargan con ruta completa |
+| DLL falsas junto al programa | Todo va dentro del .exe, salvo ClamAV y 7-Zip, cuyos archivos se comprueban con sus huellas fijas antes de usarlos. Las DLL de Windows se cargan con ruta completa |
 | Enlaces en el chat | Se muestra la dirección real antes de abrir y nunca se abren solos |
 | Tecla para hablar | Se lee solo la tecla elegida y el resto se descarta al instante, sin guardarlo |
 | Claves en la memoria | Se borran apenas dejan de usarse |
@@ -852,7 +852,7 @@ La llave no guarda tu identidad: firma cada entrada. La identidad queda solo en 
 - **Por qué DPAPI por fuera:** sin la cuenta de Windows ni siquiera se puede empezar a adivinar la contraseña de arranque. Con la cuenta, cada intento cuesta un Argon2 de cerca de 1 segundo.
 - **Lo que no cubre:** poner la contraseña de arranque no cambia los 32 bytes. Una copia vieja de `boveda.dat` sin contraseña (en un respaldo de la carpeta, una copia de sombra de Windows o restos en el disco) todavía abre la clave del servidor y el historial en esa cuenta de Windows. Cambiar la bóveda de verdad queda para un paso aparte. Si se pierde la contraseña de arranque, el servidor solo se recupera con su respaldo.
 - **Historial cifrado:** cada mensaje se guarda sellado con AES-256-GCM, con un nonce al azar de 96 bits. El canal, el número, la hora y el autor van como datos asociados, así un mensaje no se puede mover de lugar.
-  - **Qué queda en claro:** el canal, el número, la hora, el autor y el largo del mensaje. Solo el texto va cifrado.
+  - **Qué queda en claro:** el canal, el número, la hora, el autor y el largo del mensaje. Solo el texto va cifrado. De los archivos (etapa 5) queda en claro el tamaño (lo necesita la cuota), el canal, quién lo subió y las fechas; el contenido va cifrado por pedazos y el nombre, el tipo y la huella van sellados. Mientras ClamAV analiza un archivo (y mientras espera turno), está en claro en la carpeta de análisis; se borra al terminar, pero puede quedar en sectores libres del disco. Con "No guardar el historial", un archivo queda 24 horas para que lo bajen.
   - **Prender y apagar:** al prenderlo se cifran los mensajes viejos y se limpia la base (`VACUUM` con `secure_delete`). Apagarlo no borra nada: los mensajes vuelven a guardarse como texto.
   - **Restos en el disco:** los sectores libres, un SSD o una copia vieja pueden conservar mensajes en claro de antes de prender el cifrado. Conviene prenderlo desde que se crea el servidor, antes del primer mensaje.
   - **Contra qué protege:** el robo de la PC o del disco del host. No protege del servidor prendido, que descifra para reenviar.
@@ -1483,7 +1483,7 @@ Detrás de CGNAT, toda esa subida pasa por el relay, y el relay puede poner su p
 
 ## Tecnología elegida
 
-El programa y el servidor se escriben en C++17 nativo para Windows, con bibliotecas que funcionan de XP a 11, y se compilan en dos versiones: una moderna y una clásica para Windows viejos. Cada uno es un solo archivo .exe; lo único que va aparte es ClamAV, con su base de virus, en una carpeta propia del programa.
+El programa y el servidor se escriben en C++17 nativo para Windows, con bibliotecas que funcionan de XP a 11, y se compilan en dos versiones: una moderna y una clásica para Windows viejos. Cada uno es un solo archivo .exe; lo único que va aparte es ClamAV, con su base de virus, y 7-Zip (para abrir los comprimidos con contraseña), cada uno en una carpeta propia junto al programa y con sus huellas fijas dentro del .exe.
 
 | Parte | Elección | Para qué |
 | --- | --- | --- |
@@ -1532,6 +1532,7 @@ Reglas para que se entiendan:
 - **Al conectarse**, cada programa informa su versión del protocolo y qué funciones tiene. Si a la clásica le falta algo, el servidor se adapta, por ejemplo mandando la imagen quieta. Las funciones son bits; uno queda reservado para "pantalla" (etapa 12), todavía sin comportamiento.
 - **El saludo no cambia nunca de formato:** así cualquier versión, por vieja o nueva que sea, entiende a cualquier otra lo suficiente para decirle que tiene que actualizar.
 - **Mensajes con tope:** cada mensaje mide como máximo 64 KiB; lo más grande, como los archivos, viaja en pedazos. Así la memoria que puede ocupar cada conexión también tiene techo.
+- **Archivos (protocolo 10, etapa 5):** van por una segunda conexión TLS, a la misma dirección y puerto que la de control, que se abre con un pase de un solo uso de 32 bytes pedido por la conexión de control (mensajes 62 y 70; el pase no lleva dirección). Antes del pase el tope de marco sigue chico, como en el saludo. Cada tipo de conexión tiene su lista cerrada de mensajes: la de control suma los pedidos 62 a 64 (pase y configuración de archivos) y del servidor el 70 a 73 (pase, política de archivos para todos, configuración para el dueño y estado de un archivo); la de archivos usa solo del 80 al 91 (abrir con pase, subir, subida aceptada, pedazo de hasta 60 KiB, recibido hasta, bajar, bajada aceptada, cancelar, rechazada, terminada y pedir la base de virus por número: 0 main, 1 daily, 2 bytecode). Cualquier otro mensaje corta la conexión. `MensajeChat` y `MensajeGuardado` llevan un adjunto opcional (id al azar de 16 bytes, nombre, tamaño, huella SHA-256, tipo y marca); un mensaje con adjunto puede no tener texto. Motivos nuevos de `Negado` del 11 al 21 y el aviso de seguridad 14 (archivo bloqueado por el antivirus).
 - **Versión mínima:** el servidor rechaza programas demasiado viejos con un aviso para actualizar, como [hace Zoom desde 2022](https://www.theregister.com/2022/10/31/zoom_minimum_client_update/).
 - **Pruebas:** cada versión se prueba en las cuatro combinaciones de servidor y programa (clásica y moderna en cada lado). Si alguna falla, no se publica.
 
@@ -1594,13 +1595,13 @@ El riesgo más importante es de confianza: quien controla el servidor puede leer
 | Velocidad de subida del host | Pone el límite real de usuarios | Tope de voces por canal, modo canal grande, calidad dinámica y capacidad estimada al hostear |
 | Compartir pantalla en XP (etapa 12) | Comprimir video gasta mucho procesador, y XP no tiene ASLR para frenar un video armado para atacar | Copia VP8 de hasta 480p, el programa baja solo lo que no aguanta, el descompresor en el proceso de medios y "No mirar pantallas en esta PC" |
 | Costo del relay | Si el uso crece, el relay oficial puede costar más de lo que entra por donaciones | Límite de 16 personas por servidor, relays de la comunidad y propios |
-| Antivirus en XP | Depende de una adaptación no oficial de ClamAV; si deja de actualizarse, XP se queda sin base nueva cuando su rama ya no pueda bajarla (la 1.4, después de agosto de 2028) | Probarla en XP real; si se corta, en XP se aplica "Si no se puede analizar" |
+| Antivirus en XP | Depende de una adaptación no oficial de ClamAV; si deja de actualizarse, XP se queda sin base nueva cuando su versión ya no pueda bajarla. Hoy es la 1.5.2 de Netfarm, que su autor llama beta y a la que le faltan arreglos de seguridad posteriores; por eso corre en una caja y en XP casi solo revisa los comprimidos propios | Probarla en XP real; si se corta, en XP se aplica "Si no se puede analizar" |
 | Pérdida de la clave del servidor | Las invitaciones dejan de servir y los usuarios ven el aviso de huella cambiada | Respaldo de la identidad del servidor |
 | Huella del equipo falsificable | Un baneado puede volver | Barreras de entrada |
 | Errores de memoria en C++ | Cierres o agujeros de seguridad | Pruebas con archivos rotos y recodificación en un proceso aparte |
 | Modo Visual en PCs débiles | Todo va lento | Arrancan en Rendimiento |
 | Nombres y marcas | "Ventrilo" y "Nitro" son marcas de terceros | Nombre propio, Ventrik, con búsqueda de marcas antes de publicar |
-| Datos personales | La huella del equipo puede ser un dato personal | Códigos distintos por servidor y aviso previo |
+| Datos personales | La huella del equipo puede ser un dato personal; freshclam manda a ClamAV un identificador de la instalación al bajar la base | Códigos distintos por servidor y aviso previo |
 
 Cuenta de la subida del host: tope de voces × (personas − 1) × kbps por oyente ÷ 0,85, en el peor caso de todos en un mismo canal y hablando (ver "Servidores grandes").
 
@@ -1628,7 +1629,7 @@ El desarrollo va en quince etapas, y la primera es una prueba chica de voz para 
 
 - Una prueba automática con 50 usuarios simulados, y otra con 512 antes de publicar cambios en la voz o la red. Si una versión empeora las metas de rendimiento, no se publica.
 - Pruebas con archivos rotos o malformados contra el procesador de imágenes.
-- Pruebas en Windows XP (en una máquina virtual y, para ClamAV, en una PC real), en Windows 7 (la netbook) y en Windows 10 y 11.
+- Pruebas en Windows XP (la netbook HP 2133, también para ClamAV y 7-Zip) y en Windows 10 y 11.
 - Pruebas de 8 horas conectado, para detectar si la memoria crece sin parar.
 - Un panel de diagnóstico dentro del programa, con procesador, RAM, ping y pérdida de paquetes. Es local: no manda datos afuera. En los dos modos, la barra de estado muestra un gráfico chico del ping y la pérdida del último minuto, que abre el panel.
 

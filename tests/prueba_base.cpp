@@ -408,7 +408,7 @@ TEST_CASE("Una base de una versión futura o que no es una base no se abre") {
       archivo, gsl::make_span(reinterpret_cast<const std::uint8_t*>(basura.data()), basura.size())));
   CHECK_FALSE(Base::abrir(archivo, "General"));
   REQUIRE(DeleteFileW(archivo.c_str()));
-  armar_base(archivo, "PRAGMA user_version=8");
+  armar_base(archivo, "PRAGMA user_version=9");
   CHECK_FALSE(Base::abrir(archivo, "General"));
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM sqlite_master") == 0);
   CHECK(DeleteFileW(archivo.c_str()));
@@ -558,7 +558,7 @@ TEST_CASE("Las identidades se guardan, se renombran y las que no vuelven en 180 
   }
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM equipos") == 0);
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM usuarios") == 0);
-  CHECK(leer_numero(archivo, "PRAGMA user_version") == 7);
+  CHECK(leer_numero(archivo, "PRAGMA user_version") == 8);
   for (const auto* final : {L"", L"-wal", L"-shm"}) {
     DeleteFileW((archivo + final).c_str());
   }
@@ -708,7 +708,7 @@ TEST_CASE("Una base de la versión 2 pasa sola a la 5 y suma las tablas de ident
     CHECK(base->canales().size() == 2);
     CHECK(base->usuarios(1800000000000ull)->empty());
   }
-  CHECK(leer_numero(archivo, "PRAGMA user_version") == 7);
+  CHECK(leer_numero(archivo, "PRAGMA user_version") == 8);
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('mensajes') WHERE name = 'sellado'") == 1);
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('usuarios', 'equipos', 'textos', 'avisos', 'seguridad')") == 5);
   for (const auto* final : {L"", L"-wal", L"-shm"}) {
@@ -724,7 +724,8 @@ TEST_CASE("Una base de la versión 4 pasa a la 5: sus mensajes se siguen leyendo
     REQUIRE(base);
     REQUIRE(base->guardar_mensaje(kCanalGeneral, 1, "Ana", 1, "de antes"));
   }
-  armar_base(archivo, "ALTER TABLE mensajes DROP COLUMN sellado; PRAGMA user_version=4;");
+  armar_base(archivo, "ALTER TABLE mensajes DROP COLUMN archivo; ALTER TABLE mensajes DROP COLUMN sellado;"
+                      " PRAGMA user_version=4;");
   REQUIRE(leer_numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('mensajes') WHERE name = 'sellado'") == 0);
   {
     auto base = Base::abrir(archivo, "General", clave_de_prueba());
@@ -733,7 +734,7 @@ TEST_CASE("Una base de la versión 4 pasa a la 5: sus mensajes se siguen leyendo
     REQUIRE(base->cifrar_historial(true));
     CHECK(base->historial({kCanalGeneral, 0}, 65536).mensajes.at(0).texto == "de antes");
   }
-  CHECK(leer_numero(archivo, "PRAGMA user_version") == 7);
+  CHECK(leer_numero(archivo, "PRAGMA user_version") == 8);
   CHECK_FALSE(en_el_disco(archivo, "de antes"));
   borrar_base(archivo);
 }
@@ -1207,7 +1208,8 @@ TEST_CASE("Una base de la versión 6 pasa a la 7 y suma las tablas de las llaves
     REQUIRE(base->guardar_usuario(ana));
     REQUIRE(base->guardar_mensaje(kCanalGeneral, 1, "Ana", 1, "hola"));
   }
-  armar_base(archivo, "DROP TABLE llaves; DROP TABLE generaciones; PRAGMA user_version=6;");
+  armar_base(archivo, "DROP TABLE llaves; DROP TABLE generaciones; DROP TABLE archivos;"
+                      " ALTER TABLE mensajes DROP COLUMN archivo; PRAGMA user_version=6;");
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('llaves', 'generaciones')") == 0);
   {
     auto base = Base::abrir(archivo, "General");
@@ -1217,7 +1219,7 @@ TEST_CASE("Una base de la versión 6 pasa a la 7 y suma las tablas de las llaves
     CHECK(base->llaves()->empty());
     REQUIRE(base->guardar_llaves({ana.clave, 3, {}}));
   }
-  CHECK(leer_numero(archivo, "PRAGMA user_version") == 7);
+  CHECK(leer_numero(archivo, "PRAGMA user_version") == 8);
   CHECK(leer_numero(archivo, "SELECT generacion FROM generaciones") == 3);
   borrar_base(archivo);
 }
@@ -1364,4 +1366,127 @@ TEST_CASE("La generación anulada de una clave queda aunque se borre su identida
   CHECK(std::none_of(sueltas->begin(), sueltas->end(),
                      [&ana](const LlavesDeUsuario& suelta) { return suelta.clave == ana.clave; }));
   CHECK(sueltas->front().generacion == 100 + kMaximoGeneracionesSueltas);
+}
+
+TEST_CASE("Una base de la versión 7 pasa a la 8 con la tabla de archivos y la columna archivo, sin perder mensajes") {
+  const std::wstring archivo = archivo_temporal();
+  borrar_base(archivo);
+  {
+    auto base = Base::abrir(archivo, "General");
+    REQUIRE(base);
+    REQUIRE(base->guardar_mensaje(kCanalGeneral, 1, "Ana", 1, "de la siete"));
+  }
+  armar_base(archivo, "DROP TABLE archivos; ALTER TABLE mensajes DROP COLUMN archivo; PRAGMA user_version=7;");
+  CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('mensajes') WHERE name = 'archivo'") == 0);
+  {
+    auto base = Base::abrir(archivo, "General");
+    REQUIRE(base);
+    CHECK(base->historial({kCanalGeneral, 0}, 65536).mensajes.at(0).texto == "de la siete");
+  }
+  CHECK(leer_numero(archivo, "PRAGMA user_version") == 8);
+  CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('mensajes') WHERE name = 'archivo'") == 1);
+  CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('archivos', 'archivos_por_autor',"
+                             " 'archivos_por_estado')") == 3);
+  {
+    auto base = Base::abrir(archivo, "General");
+    REQUIRE(base);
+  }
+  CHECK(leer_numero(archivo, "PRAGMA user_version") == 8);
+  borrar_base(archivo);
+}
+
+TEST_CASE("La configuración de archivos se guarda y se lee, y la inválida no se guarda") {
+  auto base = base_en_memoria();
+  ventrik::protocolo::ConfigDeArchivos config;
+  CHECK(base->leer_config_de_archivos(config));
+  CHECK(config == ventrik::protocolo::ConfigDeArchivos{});
+  const ventrik::protocolo::ConfigDeArchivos otra{4, 2, ventrik::protocolo::SiNoSePuedeAnalizar::publicar_sin_analizar, 5};
+  CHECK(base->guardar_config_de_archivos(otra));
+  CHECK(base->leer_config_de_archivos(config));
+  CHECK(config == otra);
+  CHECK_FALSE(base->guardar_config_de_archivos(
+      ventrik::protocolo::ConfigDeArchivos{5, 0, ventrik::protocolo::SiNoSePuedeAnalizar::no_publicar, 0}));
+}
+
+TEST_CASE("Un archivo se guarda y se lee con sus topes") {
+  auto base = base_en_memoria();
+  ArchivoGuardado uno;
+  uno.id.fill(1);
+  uno.canal = kCanalGeneral;
+  uno.autor.fill(4);
+  uno.tamano = 100000;
+  uno.datos = {1, 2, 3};
+  uno.creado_ms = 10;
+  uno.cambiado_ms = 10;
+  uno.retomar.emplace();
+  uno.retomar->fill(7);
+  CHECK(base->guardar_archivo(uno));
+  const auto leido = base->archivo(uno.id);
+  REQUIRE(leido);
+  CHECK(leido->tamano == 100000);
+  CHECK(leido->estado == ventrik::protocolo::EstadoArchivo::subiendo);
+  REQUIRE(leido->retomar);
+  CHECK((*leido->retomar)[0] == 7);
+  CHECK(leido->datos == std::vector<std::uint8_t>{1, 2, 3});
+  ArchivoGuardado sin_datos = uno;
+  sin_datos.datos.clear();
+  CHECK_FALSE(base->guardar_archivo(sin_datos));
+  ArchivoGuardado vacio = uno;
+  vacio.tamano = 0;
+  CHECK_FALSE(base->guardar_archivo(vacio));
+  ArchivoGuardado sin_canal = uno;
+  sin_canal.canal = 0;
+  CHECK_FALSE(base->guardar_archivo(sin_canal));
+  ArchivoGuardado sin_generacion = uno;
+  sin_generacion.generacion = 0;
+  CHECK_FALSE(base->guardar_archivo(sin_generacion));
+  ventrik::protocolo::IdArchivo otro{};
+  otro.fill(9);
+  CHECK_FALSE(base->archivo(otro));
+}
+
+TEST_CASE("Los archivos cambian de estado, se publican con su mensaje y la limpieza marca los huérfanos") {
+  using ventrik::protocolo::EstadoArchivo;
+  auto base = base_en_memoria();
+  ArchivoGuardado uno;
+  uno.id.fill(1);
+  uno.canal = kCanalGeneral;
+  uno.autor.fill(4);
+  uno.tamano = 100000;
+  uno.datos = {1, 2, 3};
+  uno.creado_ms = 10;
+  uno.cambiado_ms = 10;
+  ArchivoGuardado dos = uno;
+  dos.id.fill(2);
+  dos.tamano = 5000;
+  REQUIRE(base->guardar_archivo(uno));
+  REQUIRE(base->guardar_archivo(dos));
+  CHECK(base->bytes_de_archivos(uno.autor) == 105000u);
+  CHECK(base->bytes_de_archivos(std::nullopt) == 105000u);
+  CHECK(base->cambiar_estado_de_archivo(dos.id, EstadoArchivo::analizando, 20));
+  const auto analizando = base->archivos_en(EstadoArchivo::analizando);
+  REQUIRE(analizando);
+  REQUIRE(analizando->size() == 1);
+  CHECK(analizando->at(0).id == dos.id);
+  CHECK(base->archivos_en(EstadoArchivo::subiendo)->size() == 1);
+  CHECK(base->publicar_archivo(dos.id, EstadoArchivo::analizado, 1, "Ana", 30));
+  CHECK(base->archivo(dos.id)->estado == EstadoArchivo::analizado);
+  CHECK_FALSE(base->publicar_archivo(dos.id, EstadoArchivo::analizado, 2, "Ana", 30));
+  CHECK_FALSE(base->publicar_archivo(uno.id, EstadoArchivo::bloqueado, 2, "Ana", 30));
+  CHECK_FALSE(base->borrar_fila_de_archivo(uno.id));
+  CHECK(base->cambiar_estado_de_archivo(uno.id, EstadoArchivo::por_borrar, 40));
+  CHECK(base->borrar_fila_de_archivo(uno.id));
+  CHECK_FALSE(base->archivo(uno.id));
+  const auto charla = base->crear_canal("Charla", TipoCanal::texto);
+  REQUIRE(charla);
+  ArchivoGuardado tres = dos;
+  tres.id.fill(3);
+  tres.canal = *charla;
+  tres.tamano = 10;
+  tres.estado = EstadoArchivo::subiendo;
+  REQUIRE(base->guardar_archivo(tres));
+  REQUIRE(base->borrar_canal(*charla));
+  REQUIRE(base->usuarios(50));
+  CHECK(base->archivo(tres.id)->estado == EstadoArchivo::por_borrar);
+  CHECK(base->bytes_de_archivos(uno.autor) == 5000u);
 }

@@ -21,6 +21,7 @@
 #include "common/protocol/mensajes.h"
 #include "common/protocol/negociacion.h"
 #include "common/protocol/pedidos.h"
+#include "common/protocol/transferencias.h"
 #include "common/utf.h"
 #include "common/version.h"
 
@@ -183,7 +184,10 @@ void revisar_marco(const Marco& marco, std::optional<Hola>& ultima_hola) {
                   PedirConfigSeguridad, CambiarConfigSeguridad, ConfigSeguridad, CambiarNombreServidor,
                   CambiarContrasenaServidor, PedirRegistro, SacarAdminGuardado, NombreServidor, RegistroDeSeguridad,
                   Ping, Pong, ClaveVoz, MedioSubida,
-                  MedioBajada>(marco.cuerpo);
+                  MedioBajada, PedirPase, Pase, PoliticaDeArchivos, PedirConfigDeArchivos, CambiarConfigDeArchivos,
+                  ConfigDeArchivosDelServidor, EstadoDeArchivo, AbrirConPase, ConexionDeArchivos, Subir,
+                  SubidaAceptada, Pedazo, RecibidoHasta, Bajar, BajadaAceptada, Cancelar, Rechazada, Terminada,
+                  PedirBaseDeVirus>(marco.cuerpo);
   if (marco.tipo == static_cast<std::uint16_t>(TipoMensaje::cadena_de_claves)) {
     if (const auto cadena = leer_mensaje<CadenaDeClaves>(marco.cuerpo)) {
       exigir(marco.cuerpo.size() <= kMaximoCuerpoCadena && (!cadena->cadena.empty() || marco.cuerpo.size() == 1));

@@ -52,45 +52,7 @@ function Texto-Dumpbin([string[]]$argumentos) {
     return (& $script:dumpbin /nologo @argumentos) -join "`n"
 }
 
-# DLL de Windows que existen en XP SP3. La versión clásica no puede pedir
-# ninguna otra: si lo hace, no abre en XP.
-$dllDeXP = @(
-    'kernel32.dll', 'user32.dll', 'gdi32.dll', 'advapi32.dll', 'shell32.dll',
-    'ole32.dll', 'oleaut32.dll', 'comctl32.dll', 'comdlg32.dll', 'shlwapi.dll',
-    'ws2_32.dll', 'wsock32.dll', 'mswsock.dll', 'iphlpapi.dll', 'winmm.dll',
-    'dsound.dll', 'd3d9.dll', 'imm32.dll', 'version.dll', 'crypt32.dll',
-    'secur32.dll', 'rpcrt4.dll', 'setupapi.dll', 'winspool.drv', 'msimg32.dll',
-    'uxtheme.dll', 'userenv.dll', 'psapi.dll', 'netapi32.dll', 'winhttp.dll',
-    'wininet.dll', 'usp10.dll'
-)
-
-# Funciones de Windows que no existen en XP de 32 bits y que suelen colarse.
-$soloDesdeVista = @(
-    'GetTickCount64', 'InitializeSRWLock', 'AcquireSRWLockExclusive',
-    'AcquireSRWLockShared', 'ReleaseSRWLockExclusive', 'ReleaseSRWLockShared',
-    'TryAcquireSRWLockExclusive', 'TryAcquireSRWLockShared',
-    'InitializeConditionVariable', 'SleepConditionVariableCS',
-    'SleepConditionVariableSRW', 'WakeConditionVariable',
-    'WakeAllConditionVariable', 'InitOnceExecuteOnce', 'InitOnceBeginInitialize',
-    'InitOnceComplete', 'FlsAlloc', 'FlsFree', 'FlsGetValue', 'FlsSetValue',
-    'InitializeCriticalSectionEx', 'CreateEventExW', 'CreateMutexExW',
-    'CreateSemaphoreExW', 'CreateWaitableTimerExW', 'GetSystemTimePreciseAsFileTime',
-    'LCMapStringEx', 'CompareStringEx', 'GetLocaleInfoEx', 'GetUserDefaultLocaleName',
-    'LocaleNameToLCID', 'LCIDToLocaleName', 'GetCurrentProcessorNumber',
-    'GetFileInformationByHandleEx', 'SetFileInformationByHandle',
-    'GetFinalPathNameByHandleW', 'CreateSymbolicLinkW', 'QueryFullProcessImageNameW',
-    'CancelIoEx', 'GetErrorMode', 'GetProductInfo', 'GetDynamicTimeZoneInformation',
-    'InitializeProcThreadAttributeList', 'UpdateProcThreadAttribute',
-    'CreateThreadpoolWork', 'SubmitThreadpoolWork', 'CreateThreadpoolTimer',
-    'SetThreadpoolTimer', 'RaiseFailFastException', 'GetEnabledXStateFeatures',
-    'SetDefaultDllDirectories', 'AddDllDirectory', 'SetThreadStackGuarantee',
-    'GetLogicalProcessorInformationEx', 'GetActiveProcessorCount',
-    'QueryUnbiasedInterruptTime', 'K32GetProcessMemoryInfo', 'K32EnumProcessModules',
-    'SetThreadDescription', 'GetThreadDescription', 'WaitOnAddress',
-    'WakeByAddressSingle', 'CreateFile2', 'GetOverlappedResultEx',
-    'BCryptGenRandom', 'WSAPoll', 'inet_pton', 'inet_ntop', 'if_nametoindex',
-    'InetPtonA', 'InetPtonW', 'InetNtopA', 'InetNtopW'
-)
+. (Join-Path $PSScriptRoot 'xp.ps1')
 
 # Revisa las protecciones de un .exe y, en la clásica, que abra en XP.
 function Revisar-Exe([string]$exe, [string]$version) {
@@ -136,6 +98,43 @@ function Revisar-Exe([string]$exe, [string]$version) {
     $faltan = @($importadas | Where-Object { $soloDesdeVista -contains $_ } | Sort-Object -Unique)
     Informar "${nombre}: sin funciones de Windows que XP no tiene" ($faltan.Count -eq 0) `
         ('Usa: ' + ($faltan -join ', '))
+}
+
+function Copiar-Externos([string]$version, [string]$destino) {
+    $origen = Join-Path $raiz "build\externos\$version"
+    if (-not (Test-Path -LiteralPath $origen)) {
+        Write-Host "  (sin ClamAV ni 7-Zip para la ${version}: correr tools\externos.ps1 -Bajar)"
+        return
+    }
+    if (-not (Test-Path -LiteralPath $destino)) {
+        New-Item -ItemType Directory -Force -Path $destino | Out-Null
+    }
+    $ok = $true
+    foreach ($sub in 'clamav', '7zip', 'licencias') {
+        $src = Join-Path $origen $sub
+        $dst = Join-Path $destino $sub
+        if (-not (Test-Path -LiteralPath $src)) {
+            $ok = $false
+            continue
+        }
+        if (Test-Path -LiteralPath $dst) {
+            Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        $exito = $false
+        for ($i = 1; $i -le 5 -and -not $exito; $i++) {
+            try {
+                Copy-Item -Path $src -Destination $dst -Recurse -Force
+                $exito = $true
+            }
+            catch {
+                Start-Sleep -Seconds 2
+            }
+        }
+        if (-not $exito) {
+            $ok = $false
+        }
+    }
+    Informar "ClamAV y 7-Zip copiados a $destino" $ok
 }
 
 # Abre el programa, espera su ventana y la cierra como lo haría la X.
@@ -272,6 +271,7 @@ try {
         $r = Ejecutar $cmake @('--build', '--preset', $version) (Join-Path $registros "$version-compilar.txt")
         Informar 'Compilar' ($r -eq 0)
         if ($r -ne 0) { continue }
+        Copiar-Externos $version (Join-Path $raiz "build\$version\Release")
 
         $r = Ejecutar $ctest @('--preset', $version) (Join-Path $registros "$version-pruebas.txt")
         Informar 'Pruebas automáticas' ($r -eq 0)
@@ -403,6 +403,7 @@ try {
         }
         if (-not $listo) { $copiado = $false }
     }
+    Copiar-Externos 'clasica' $paraXP
     Write-Host ''
     Informar 'Carpeta para probar en XP (build\para_xp)' $copiado
     }

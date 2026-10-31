@@ -74,6 +74,22 @@ struct LlavesDeUsuario {
   std::vector<LlaveGuardada> llaves;
 };
 
+struct ArchivoGuardado {
+  protocolo::IdArchivo id{};
+  std::uint32_t canal = 0;
+  ClaveDeUsuario autor{};
+  std::uint64_t tamano = 0;
+  protocolo::EstadoArchivo estado = protocolo::EstadoArchivo::subiendo;
+  std::vector<std::uint8_t> datos;
+  bool cifrado = false;
+  std::uint32_t generacion = 1;
+  std::optional<protocolo::NumeroDeSubida> retomar;
+  std::uint64_t creado_ms = 0;
+  std::uint64_t cambiado_ms = 0;
+};
+
+constexpr std::size_t kMaximoBytesDatosArchivo = 2048;
+
 struct AvisosPendientes {
   std::vector<protocolo::AvisoDeSeguridad> lista;
   std::int64_t hasta = 0;
@@ -136,6 +152,19 @@ class Base {
   bool quitar_dueno();
   std::string texto_guardado(const std::string& clave);
   bool guardar_texto(const std::string& clave, const std::string& valor);
+
+  bool leer_config_de_archivos(protocolo::ConfigDeArchivos& config);
+  bool guardar_config_de_archivos(const protocolo::ConfigDeArchivos& config);
+  bool guardar_archivo(const ArchivoGuardado& archivo);
+  std::optional<ArchivoGuardado> archivo(const protocolo::IdArchivo& id);
+  std::optional<std::vector<ArchivoGuardado>> archivos_en(protocolo::EstadoArchivo estado);
+  bool cambiar_estado_de_archivo(const protocolo::IdArchivo& id, protocolo::EstadoArchivo estado,
+                                 std::uint64_t ahora_ms);
+  bool borrar_fila_de_archivo(const protocolo::IdArchivo& id);
+  std::optional<std::uint64_t> bytes_de_archivos(const std::optional<ClaveDeUsuario>& autor);
+  std::optional<std::uint64_t> publicar_archivo(const protocolo::IdArchivo& id, protocolo::EstadoArchivo estado,
+                                                std::uint32_t numero, const std::string& autor,
+                                                std::uint64_t hora_ms);
 
   bool empezar_tanda();
   bool en_tanda() const;

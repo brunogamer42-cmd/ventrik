@@ -299,7 +299,7 @@ Ventrik la aprovecha así:
   - para volver a usarlos, `ReclaimVirtualMemory` dice si siguen ahí o hay que rearmarlos;
   - en la clásica, el aviso de poca memoria (9.3) hace lo mismo a mano.
 - **9.2 Lo grande y de solo lectura, en archivos mapeados** (las dos, desde XP).
-  - Lo que se lee de un archivo y no cambia (las letras dentro del .exe, que ya se usan así; la caché de imágenes en disco; más adelante la base de ClamAV y los archivos que se envían) se usa con `CreateFileMapping` y `MapViewOfFile`.
+  - Lo que se lee de un archivo y no cambia (las letras dentro del .exe, que ya se usan así; la caché de imágenes en disco; más adelante la base de ClamAV) se usa con `CreateFileMapping` y `MapViewOfFile`. Los archivos que se mandan por el chat no: se leen de a tramos con un búfer que se reusa, porque un pendrive que se desconecta con el archivo mapeado tumbaría a Ventrik en medio de una llamada (corrección de la etapa 5).
   - Windows trae a la RAM solo las partes que se usan, y si falta memoria las suelta sin escribir nada, porque ya están en el archivo.
 - **9.3 Cuando Windows avisa que falta memoria, se sueltan las cachés** (las dos, desde XP). `CreateMemoryResourceNotification` da un aviso cuando queda poca memoria física. El programa suelta imágenes, textos guardados y mensajes fuera de la ventana. Firefox hace lo mismo.
 - **9.4 Las cachés se ajustan a la PC** (las dos). Con `GlobalMemoryStatusEx` se sabe cuánta RAM hay y cuánta queda libre de verdad, y los techos de las cachés salen de ahí: una PC con 1 GB tiene cachés más chicas que una con 16.
@@ -411,11 +411,11 @@ Estas reglas no son del tirón: se cumplen cuando se programa cada parte. Lo que
 - **Archivos:**
   - por pedazos, directo al disco, con prioridad más baja que la voz y un tope de velocidad (diseño);
   - la huella se calcula por partes;
-  - se leen con archivos mapeados (9.2).
+  - se leen de a tramos con un búfer que se reusa, no mapeados (ver 9.2).
 - **ClamAV:**
   - se abre solo para analizar y se cierra al terminar (diseño);
   - antes de abrirlo se revisa la memoria libre (usa más de 1,2 GB);
-  - corre en modo de fondo (`PROCESS_MODE_BACKGROUND_BEGIN` desde Vista: baja el procesador, el disco y la memoria a la vez);
+  - corre con prioridad baja desde que se crea, más prioridad de memoria baja (Windows 8 en adelante) y EcoQoS (Windows 11), cargadas con `GetProcAddress`, y dentro de un Job. El "modo de fondo" (`PROCESS_MODE_BACKGROUND_BEGIN`) solo se le puede poner al propio proceso, no a otro programa como ClamAV (corrección de la etapa 5);
   - nunca durante una llamada en una PC de un núcleo.
 - **Actualización de la base de virus:** en momentos sin uso, con tope de velocidad. En XP se pide al servidor (diseño).
 
