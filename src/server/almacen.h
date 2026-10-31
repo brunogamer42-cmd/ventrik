@@ -26,6 +26,8 @@ constexpr wchar_t kSubcarpetaArchivos[] = L"\\archivos_ventrik";
 constexpr wchar_t kArchivoMarcaCarpeta[] = L"\\carpeta_ventrik.dat";
 constexpr wchar_t kSubcarpetaAnalisis[] = L"\\analisis";
 constexpr wchar_t kExtensionAlmacen[] = L".vka";
+constexpr wchar_t kExtensionTemporal[] = L".vkt";
+constexpr wchar_t kExtensionAnalisis[] = L".vkc";
 
 struct CabeceraAlmacen {
   bool cifrado = false;
@@ -36,6 +38,9 @@ struct CabeceraAlmacen {
 std::array<std::uint8_t, kBytesCabeceraAlmacen> armar_cabecera(const CabeceraAlmacen& cabecera);
 std::optional<CabeceraAlmacen> leer_cabecera(gsl::span<const std::uint8_t> bytes);
 
+std::string a_hexa(const protocolo::IdArchivo& id);
+std::wstring nombre_con(const protocolo::IdArchivo& id, std::wstring_view extension);
+std::optional<protocolo::IdArchivo> id_con(std::wstring_view nombre, std::wstring_view extension);
 std::wstring nombre_en_disco(const protocolo::IdArchivo& id);
 std::optional<protocolo::IdArchivo> id_de_nombre(std::wstring_view nombre);
 
@@ -65,5 +70,9 @@ struct DatosDelArchivo {
 
 std::vector<std::uint8_t> armar_datos(const DatosDelArchivo& datos);
 std::optional<DatosDelArchivo> leer_datos(gsl::span<const std::uint8_t> bytes);
+std::optional<std::vector<std::uint8_t>> sellar_datos(const cifrado::Secreto& clave, const protocolo::IdArchivo& id,
+                                                      const DatosDelArchivo& datos);
+std::optional<DatosDelArchivo> abrir_datos(const cifrado::Secreto& clave, const protocolo::IdArchivo& id,
+                                           gsl::span<const std::uint8_t> sellados);
 
 }

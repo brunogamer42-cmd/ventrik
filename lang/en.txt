@@ -988,3 +988,5 @@ antivirus_sin_memoria = This PC does not have enough free memory for the antivir
 antivirus_un_nucleo_en_voz = On a single-core PC nothing is scanned while someone is in voice.
 antivirus_sin_caja = The antivirus could not be locked in its sandbox, so nothing is scanned.
 antivirus_fallo = The antivirus could not finish the scan.
+servidor_archivos_pase_invalido = Invalid or expired file pass, from
+servidor_archivos_bloqueado = The antivirus blocked a file uploaded by {1}.

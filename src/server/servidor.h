@@ -19,6 +19,7 @@
 #include "common/protocol/negociacion.h"
 #include "common/protocol/pedidos.h"
 #include "common/red/red.h"
+#include "server/archivos.h"
 #include "server/base.h"
 #include "server/comprobador.h"
 #include "server/contrasena.h"
@@ -76,6 +77,12 @@ struct Opciones {
   std::string nombre_servidor;
   std::string nombre_de_fabrica = "Ventrik";
   cifrado::Cadena cadena;
+  OpcionesArchivos archivos;
+  std::chrono::seconds pase_vence{60};
+  double rafaga_pases = 3;
+  double pases_por_segundo = 0.2;
+  std::chrono::milliseconds cada_cuanto_freno{1000};
+  std::chrono::seconds olvidar_demora{60};
 };
 
 enum class Evento {
@@ -117,6 +124,8 @@ enum class Evento {
   contrasena_rehecha,
   llave_clonada,
   segundo_paso_permitido,
+  pase_invalido,
+  archivo_bloqueado,
 };
 
 using Avisar = std::function<void(Evento, const red::Direccion&, const std::string&)>;
@@ -140,6 +149,7 @@ class Servidor {
   void clave_del_historial(cifrado::Secreto clave) { clave_historial_ = std::move(clave); }
   bool historial_cifrado() const { return historial_cifrado_; }
   void clave_del_segundo_paso(cifrado::Secreto clave) { clave_segundo_paso_ = std::move(clave); }
+  void clave_de_archivos(cifrado::Secreto clave) { clave_archivos_ = std::move(clave); }
   const std::string& segundo_paso_quitado() const { return segundo_paso_quitado_; }
   const std::string& segundo_paso_permitido() const { return segundo_paso_permitido_; }
   const Seguridad& seguridad() const { return seguridad_; }
@@ -246,6 +256,21 @@ class Servidor {
   void avisar(Evento evento, const red::Direccion& origen);
   void falla(const red::Direccion& origen);
   Conexion* buscar_conectada(std::uint32_t id);
+  void atender_pase(Conexion& conexion, const protocolo::Marco& marco);
+  void entregar_archivos(Conexion& conexion);
+  void pedir_pase(Conexion& conexion, const protocolo::Marco& marco);
+  void cambiar_config_de_archivos(Conexion& conexion, const protocolo::Marco& marco);
+  void pedir_config_de_archivos(Conexion& conexion, const protocolo::Marco& marco);
+  void atender_pong(Conexion& conexion, const protocolo::Marco& marco);
+  protocolo::PoliticaDeArchivos politica() const;
+  protocolo::ConfigDeArchivosDelServidor config_de_archivos() const;
+  ReglasDeArchivos reglas_de_archivos() const;
+  PermisoDeArchivos permiso_de(const Conexion& conexion) const;
+  void atender_archivos();
+  void publicar_archivo(const ParaPublicar& listo);
+  void avisar_bloqueo(const AvisoDeBloqueo& bloqueo);
+  void sincronizar_archivos();
+  void medir_freno();
 
   template <typename Mensaje>
   void encolar(Conexion& conexion, const Mensaje& mensaje);
@@ -294,6 +319,12 @@ class Servidor {
   std::uint64_t proximo_mensaje_sin_guardar_ = 1;
   Comprobador comprobador_;
   ServicioBase base_;
+  cifrado::Secreto clave_archivos_;
+  protocolo::ConfigDeArchivos config_archivos_;
+  std::vector<Canal> canales_enviados_;
+  std::chrono::steady_clock::time_point proximo_freno_{};
+  bool freno_activo_ = false;
+  std::unique_ptr<Archivos> archivos_;
 };
 
 }

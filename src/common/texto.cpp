@@ -109,6 +109,10 @@ bool es_chat_valido(std::string_view texto) {
          hay_algo;
 }
 
+bool solo_caracteres_visibles(std::string_view texto) {
+  return cada_caracter(texto, [](std::uint32_t c) { return !es_control(c) && !da_vuelta_el_texto(c) && !no_se_ve(c); });
+}
+
 template <typename Mapear>
 std::wstring mapear(const std::wstring& texto, Mapear&& funcion) {
   const int largo = static_cast<int>(texto.size());

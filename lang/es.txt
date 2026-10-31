@@ -988,3 +988,5 @@ antivirus_sin_memoria = Esta PC no tiene memoria libre suficiente para el antivi
 antivirus_un_nucleo_en_voz = En una PC de un solo núcleo no se analiza mientras haya alguien en la voz.
 antivirus_sin_caja = No se pudo encerrar al antivirus en su caja, así que no se analiza.
 antivirus_fallo = El antivirus no pudo terminar el análisis.
+servidor_archivos_pase_invalido = Pase de archivos inválido o vencido, desde
+servidor_archivos_bloqueado = El antivirus bloqueó un archivo que subió {1}.

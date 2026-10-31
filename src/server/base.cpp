@@ -13,10 +13,12 @@
 #include <gsl/gsl>
 #include <sqlite3.h>
 
+#include "common/cifrado/boveda.h"
 #include "common/cifrado/sobre.h"
 #include "common/protocol/bytes.h"
 #include "common/texto.h"
 #include "common/utf.h"
+#include "server/almacen.h"
 
 namespace ventrik::servidor {
 namespace {
@@ -42,9 +44,11 @@ constexpr const char* kSentencias[] = {
     "INSERT INTO mensajes(canal, numero, autor, hora, texto, sellado) SELECT ?1, ?2, ?3, ?4, IIF(cifrado, '', ?5),"
     " IIF(cifrado, ventrik_sellar(?1, ?2, ?4, ?3, ?5), NULL)"
     " FROM (SELECT EXISTS (SELECT 1 FROM config WHERE clave = 'cifrado' AND valor = 1) AS cifrado)",
-    "SELECT id, numero, autor, hora, IIF(sellado IS NULL, texto, ventrik_abrir(canal, numero, hora, autor, sellado))"
+    "SELECT id, numero, autor, hora, IIF(sellado IS NULL, texto, IFNULL(ventrik_abrir(canal, numero, hora, autor, sellado),"
+    " char(1))), archivo"
     " FROM mensajes WHERE canal = ?1 AND id < ?2 AND numero BETWEEN 0 AND 4294967295 ORDER BY id DESC LIMIT ?3",
-    "SELECT id, numero, autor, hora, IIF(sellado IS NULL, texto, ventrik_abrir(canal, numero, hora, autor, sellado))"
+    "SELECT id, numero, autor, hora, IIF(sellado IS NULL, texto, IFNULL(ventrik_abrir(canal, numero, hora, autor, sellado),"
+    " char(1))), archivo"
     " FROM mensajes WHERE canal = ?1 AND id > ?2 AND numero BETWEEN 0 AND 4294967295 ORDER BY id ASC LIMIT ?3",
 };
 
@@ -282,8 +286,8 @@ void abrir_en_sql(sqlite3_context* contexto, int cantidad, sqlite3_value** valor
   const auto lista = gsl::make_span(valores, static_cast<std::size_t>(cantidad));
   const auto& clave = *static_cast<const cifrado::Secreto*>(sqlite3_user_data(contexto));
   const auto abierto = cifrado::abrir_sellado(clave.bytes(), asociados(lista), bytes_de(lista[4]));
-  if (abierto && abierto->size() > 0) {
-    sqlite3_result_text(contexto, reinterpret_cast<const char*>(abierto->bytes().data()),
+  if (abierto) {
+    sqlite3_result_text(contexto, abierto->size() > 0 ? reinterpret_cast<const char*>(abierto->bytes().data()) : "",
                         static_cast<int>(abierto->size()), SQLITE_TRANSIENT);
   }
 }
@@ -344,7 +348,7 @@ std::optional<bool> tiene_datos_guardados(const std::wstring& archivo) {
 }
 
 std::unique_ptr<Base> Base::abrir(const std::wstring& archivo, const std::string& nombre_general,
-                                  cifrado::Secreto clave_historial) {
+                                  cifrado::Secreto clave_historial, cifrado::Secreto clave_archivos) {
   const std::string ruta = archivo.empty() ? std::string(":memory:") : a_utf8(archivo);
   sqlite3* abierta = nullptr;
   if (ruta.empty() ||
@@ -353,7 +357,7 @@ std::unique_ptr<Base> Base::abrir(const std::wstring& archivo, const std::string
     sqlite3_close(abierta);
     return nullptr;
   }
-  auto base = std::make_unique<Base>(Llave{}, abierta, std::move(clave_historial));
+  auto base = std::make_unique<Base>(Llave{}, abierta, std::move(clave_historial), std::move(clave_archivos));
   sqlite3_limit(abierta, SQLITE_LIMIT_LENGTH, kMaximoFila);
   for (const auto& [nombre, funcion] :
        {std::make_pair("ventrik_sellar", sellar_en_sql), std::make_pair("ventrik_abrir", abrir_en_sql)}) {
@@ -387,8 +391,11 @@ std::unique_ptr<Base> Base::abrir(const std::wstring& archivo, const std::string
   return base;
 }
 
-Base::Base(Llave, sqlite3* base, cifrado::Secreto clave_historial)
-    : base_(base), clave_historial_(std::move(clave_historial)), hilo_(GetCurrentThreadId()) {}
+Base::Base(Llave, sqlite3* base, cifrado::Secreto clave_historial, cifrado::Secreto clave_archivos)
+    : base_(base),
+      clave_historial_(std::move(clave_historial)),
+      clave_archivos_(std::move(clave_archivos)),
+      hilo_(GetCurrentThreadId()) {}
 
 Base::~Base() {
   for (sqlite3_stmt* preparada : preparadas_) {
@@ -576,12 +583,19 @@ protocolo::Historial Base::historial(const protocolo::PedirHistorial& pedido, st
     guardado.autor = consulta.columna_texto(2);
     guardado.hora_ms = static_cast<std::uint64_t>(consulta.columna_entero(3));
     guardado.texto = consulta.columna_texto(4);
+    const auto archivo = consulta.columna_blob(5);
+    if (!archivo.empty()) {
+      guardado.adjunto = adjunto_de(archivo);
+    }
+    const bool con_adjunto = guardado.adjunto.has_value() && guardado.texto.empty();
     if (guardado.id == 0 || (nuevos ? guardado.id <= anterior : guardado.id >= anterior) ||
-        !es_nombre_valido(guardado.autor) || !es_chat_valido(guardado.texto)) {
+        !es_nombre_valido(guardado.autor) || (!archivo.empty() && !guardado.adjunto) ||
+        (!con_adjunto && !es_chat_valido(guardado.texto))) {
       continue;
     }
     anterior = guardado.id;
-    const std::size_t ocupa = 8 + 4 + 2 + guardado.autor.size() + 8 + 2 + guardado.texto.size();
+    const std::size_t ocupa = 8 + 4 + 2 + guardado.autor.size() + 8 + 2 + guardado.texto.size() + 1 +
+                              (guardado.adjunto ? protocolo::bytes_de(*guardado.adjunto) : 0);
     if (historial.mensajes.size() == cantidad || bytes + ocupa > maximo_bytes) {
       historial.hay_mas = true;
       break;
@@ -654,7 +668,8 @@ void Base::borrar_viejos(std::uint64_t ahora) {
     return;
   }
   std::uint64_t dias = 0;
-  switch (retencion()) {
+  const Retencion retencion_actual = retencion();
+  switch (retencion_actual) {
     case Retencion::siempre:
       return;
     case Retencion::dias_30:
@@ -664,14 +679,54 @@ void Base::borrar_viejos(std::uint64_t ahora) {
       dias = 7;
       break;
     case Retencion::no_guardar:
-      ahora = kMaximoMs;
+      dias = 1;
       break;
   }
-  const std::uint64_t limite = ahora > dias * kMsPorDia ? ahora - dias * kMsPorDia : 0;
-  Consulta consulta(base_, "DELETE FROM mensajes WHERE hora < ?1");
-  consulta.entero(1, static_cast<std::int64_t>(std::min<std::uint64_t>(
-                         limite, std::numeric_limits<std::int64_t>::max())));
-  consulta.paso();
+  const auto limite = static_cast<std::int64_t>(hace_dias(std::min(ahora, kMaximoMs), dias));
+  Consulta marcar(base_,
+                  "UPDATE archivos SET estado = 10, cambiado = ?2 WHERE estado <> 10 AND id IN"
+                  " (SELECT archivo FROM mensajes WHERE archivo IS NOT NULL AND hora < ?1)");
+  marcar.entero(1, limite).entero(2, static_cast<std::int64_t>(std::min(ahora, kMaximoMs)));
+  Consulta viejos(base_, "DELETE FROM mensajes WHERE hora < ?1");
+  viejos.entero(1, limite);
+  if (marcar.paso() != SQLITE_DONE || viejos.paso() != SQLITE_DONE || retencion_actual != Retencion::no_guardar) {
+    return;
+  }
+  Consulta textos(base_, "DELETE FROM mensajes WHERE archivo IS NULL");
+  textos.paso();
+}
+
+std::optional<protocolo::Adjunto> Base::adjunto_de(gsl::span<const std::uint8_t> id) {
+  protocolo::IdArchivo cual{};
+  if (id.size() != cual.size()) {
+    return std::nullopt;
+  }
+  std::copy(id.begin(), id.end(), cual.begin());
+  const auto fila = archivo(cual);
+  if (!fila) {
+    return std::nullopt;
+  }
+  std::optional<DatosDelArchivo> datos;
+  if (!fila->cifrado) {
+    datos = leer_datos(fila->datos);
+  } else if (clave_archivos_.size() == cifrado::kBytesBoveda) {
+    const cifrado::Boveda maestra(cifrado::copiar(clave_archivos_.bytes()));
+    const auto clave = clave_de_archivo(maestra, cual);
+    datos = clave ? abrir_datos(*clave, cual, fila->datos) : std::nullopt;
+  }
+  const bool publicado = protocolo::esta_publicado(fila->estado);
+  if (!datos || (!publicado && fila->estado != protocolo::EstadoArchivo::ya_no_esta &&
+                 fila->estado != protocolo::EstadoArchivo::por_borrar)) {
+    return std::nullopt;
+  }
+  protocolo::Adjunto adjunto;
+  adjunto.id = cual;
+  adjunto.nombre = std::move(datos->nombre);
+  adjunto.tamano = fila->tamano;
+  adjunto.huella = datos->huella;
+  adjunto.tipo = datos->tipo;
+  adjunto.marca = static_cast<std::uint8_t>(publicado ? fila->estado : protocolo::EstadoArchivo::ya_no_esta);
+  return adjunto;
 }
 
 std::optional<std::vector<UsuarioGuardado>> Base::usuarios(std::uint64_t ahora) {
@@ -1366,7 +1421,9 @@ std::optional<std::uint64_t> Base::publicar_archivo(const protocolo::IdArchivo& 
   std::uint64_t mensaje = 0;
   if (hecho) {
     Consulta insertar(base_,
-                      "INSERT INTO mensajes(canal, numero, autor, hora, texto, archivo) VALUES (?1, ?2, ?3, ?4, '', ?5)");
+                      "INSERT INTO mensajes(canal, numero, autor, hora, texto, archivo, sellado) SELECT ?1, ?2, ?3, ?4, '',"
+                      " ?5, IIF(cifrado, ventrik_sellar(?1, ?2, ?4, ?3, ''), NULL) FROM (SELECT EXISTS (SELECT 1 FROM"
+                      " config WHERE clave = 'cifrado' AND valor = 1) AS cifrado)");
     insertar.entero(1, canal).entero(2, numero).texto(3, autor).entero(4, static_cast<std::int64_t>(hora_ms)).bytes(5, id);
     hecho = insertar.paso() == SQLITE_DONE;
     mensaje = static_cast<std::uint64_t>(sqlite3_last_insert_rowid(base_));
@@ -1391,11 +1448,11 @@ ServicioBase::~ServicioBase() {
 }
 
 bool ServicioBase::arrancar(std::wstring archivo, std::string nombre_general, const red::Despertador& despertador,
-                            cifrado::Secreto clave_historial) {
+                            cifrado::Secreto clave_historial, cifrado::Secreto clave_archivos) {
   despertador_ = &despertador;
   hilo_ = std::thread([this, archivo = std::move(archivo), nombre_general = std::move(nombre_general),
-                       clave_historial = std::move(clave_historial)]() mutable {
-    trabajar(std::move(archivo), std::move(nombre_general), std::move(clave_historial));
+                       clave_historial = std::move(clave_historial), clave_archivos = std::move(clave_archivos)]() mutable {
+    trabajar(std::move(archivo), std::move(nombre_general), std::move(clave_historial), std::move(clave_archivos));
   });
   std::unique_lock<std::mutex> candado(candado_);
   abierta_.wait(candado, [this] { return pudo_abrir_.has_value(); });
@@ -1430,8 +1487,9 @@ void ServicioBase::atender_respuestas() {
   }
 }
 
-void ServicioBase::trabajar(std::wstring archivo, std::string nombre_general, cifrado::Secreto clave_historial) {
-  auto base = Base::abrir(archivo, nombre_general, std::move(clave_historial));
+void ServicioBase::trabajar(std::wstring archivo, std::string nombre_general, cifrado::Secreto clave_historial,
+                            cifrado::Secreto clave_archivos) {
+  auto base = Base::abrir(archivo, nombre_general, std::move(clave_historial), std::move(clave_archivos));
   {
     const std::lock_guard<std::mutex> candado(candado_);
     pudo_abrir_ = base != nullptr;

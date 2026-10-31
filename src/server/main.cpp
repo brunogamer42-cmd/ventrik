@@ -135,6 +135,8 @@ ventrik::Clave clave_de(ventrik::servidor::Evento evento) {
     case Evento::contrasena_rehecha: return Clave::servidor_contrasena_rehecha;
     case Evento::llave_clonada: return Clave::servidor_llave_clonada;
     case Evento::segundo_paso_permitido: return Clave::servidor_segundo_paso_permitido;
+    case Evento::pase_invalido: return Clave::servidor_archivos_pase_invalido;
+    case Evento::archivo_bloqueado: return Clave::servidor_archivos_bloqueado;
   }
   return Clave::servidor_conectada;
 }
@@ -643,8 +645,9 @@ int wmain(int cantidad, wchar_t** argumentos) {
   escribir_linea("");
   auto clave_historial = cargada.boveda->derivar(ventrik::cifrado::kEtiquetaHistorial);
   auto clave_segundo_paso = cargada.boveda->derivar(ventrik::cifrado::kEtiquetaTotp);
+  auto clave_archivos = cargada.boveda->derivar(ventrik::cifrado::kEtiquetaArchivos);
   cargada.boveda.reset();
-  if (!clave_historial || !clave_segundo_paso) {
+  if (!clave_historial || !clave_segundo_paso || !clave_archivos) {
     escribir_linea(texto(ventrik::Clave::servidor_error_cifrado));
     return 1;
   }
@@ -667,6 +670,7 @@ int wmain(int cantidad, wchar_t** argumentos) {
   opciones.escuchar = {local ? 0x7F000001u : 0u, puerto};
   opciones.archivo_base = archivo_base;
   opciones.archivo_publico = carpeta + ventrik::protocolo::kArchivoPublico;
+  opciones.archivos.carpeta = carpeta + ventrik::servidor::kSubcarpetaArchivos;
   opciones.cifrar_historial = cifrar_historial;
   opciones.segundo_paso = segundo_paso;
   opciones.quitar_segundo_paso = quitar_segundo_paso;
@@ -711,6 +715,10 @@ int wmain(int cantidad, wchar_t** argumentos) {
       registro.agregar(texto(clave_de(evento)));
       return;
     }
+    if (evento == ventrik::servidor::Evento::archivo_bloqueado) {
+      registro.agregar(ventrik::con_datos(texto(clave_de(evento)), {nombre}));
+      return;
+    }
     const std::string ip = ventrik::red::a_texto(origen);
     registro.agregar(nombre.empty() ? texto(clave_de(evento)) + " " + ip
                                     : ventrik::con_datos(texto(clave_de(evento)), {nombre, ip}));
@@ -718,6 +726,7 @@ int wmain(int cantidad, wchar_t** argumentos) {
   ventrik::servidor::Servidor servidor(*cargada.identidad, opciones, avisar);
   servidor.clave_del_historial(std::move(*clave_historial));
   servidor.clave_del_segundo_paso(std::move(*clave_segundo_paso));
+  servidor.clave_de_archivos(std::move(*clave_archivos));
   if (!servidor.escuchar()) {
     escribir_linea(servidor.base_abierta()
                        ? texto(ventrik::Clave::servidor_error_puerto) + " " + std::to_string(puerto)
