@@ -13,14 +13,18 @@
 
 #include <gsl/gsl>
 
+#include "common/antivirus/caja.h"
 #include "common/protocol/pedidos.h"
 #include "common/protocol/transferencias.h"
+#include "textos_generados.h"
 
 namespace ventrik::antivirus {
 constexpr std::size_t kMaximoFirma = 128;
 constexpr std::size_t kBytesCabeceraCvd = 512;
 constexpr std::uint64_t kMaximoBytesBase = 512ull * 1024 * 1024;
 constexpr std::uint64_t kMemoriaLibreParaAnalizar = 1536ull * 1024 * 1024;
+constexpr std::uint64_t kTechoDeMemoria = 2048ull * 1024 * 1024;
+constexpr std::uint32_t kMinimoDeFirmas = 2000000;
 constexpr std::uint32_t kCargasDeLaBasePorHora = 12;
 constexpr std::uint32_t kDiasBaseVieja = 7;
 constexpr std::uint32_t kDiasBaseVencida = 30;
@@ -71,16 +75,51 @@ std::wstring carpeta_base_de_la_pc();
 
 Problema comprobar_programas(const Programas& programas);
 
+using Trabados = std::vector<Manija>;
+
+Problema trabar_programas(const Programas& programas, Trabados& trabados);
+
+std::wstring ruta_en_ascii(const std::wstring& ruta);
+
 struct CabeceraCvd {
   std::uint32_t version = 0;
   std::uint32_t firmas = 0;
   std::uint32_t nivel = 0;
   std::uint64_t fecha_s = 0;
+  std::array<std::uint8_t, 16> md5{};
 };
 
 std::optional<CabeceraCvd> leer_cabecera_cvd(gsl::span<const std::uint8_t> cabecera);
 
+std::optional<CabeceraCvd> leer_cabecera_de_archivo(const std::wstring& ruta);
+
 const wchar_t* nombre_de_base(protocolo::BaseDeVirus cual);
+
+Problema trabar_base(const std::wstring& carpeta_base, std::uint64_t ahora_ms, Trabados& trabados,
+                     std::uint64_t& fecha_ms);
+
+struct ArchivoDeBase {
+  std::wstring ruta;
+  std::uint64_t tamano = 0;
+  CabeceraCvd cabecera;
+};
+
+std::optional<ArchivoDeBase> base_para_dar(const std::wstring& carpeta_base, protocolo::BaseDeVirus cual,
+                                           std::uint32_t version_que_tengo);
+
+class CandadoDeLaBase {
+ public:
+  explicit CandadoDeLaBase(std::chrono::milliseconds espera);
+  ~CandadoDeLaBase();
+  CandadoDeLaBase(const CandadoDeLaBase&) = delete;
+  CandadoDeLaBase& operator=(const CandadoDeLaBase&) = delete;
+
+  bool tomado() const;
+
+ private:
+  void* mutex_ = nullptr;
+  bool tomado_ = false;
+};
 
 struct ResumenDeClamscan {
   std::uint32_t archivos = 0;
@@ -96,11 +135,23 @@ struct SalidaDeClamscan {
 std::optional<SalidaDeClamscan> leer_salida_de_clamscan(std::string_view salida,
                                                         const std::vector<std::wstring>& rutas);
 
+struct SalidaDeFreshclam {
+  std::uint32_t errores = 0;
+  bool enfriamiento = false;
+};
+
+std::optional<SalidaDeFreshclam> leer_salida_de_freshclam(std::string_view salida);
+
+std::vector<std::wstring> argumentos_de_clamscan(const std::wstring& base, const std::wstring& temporal,
+                                                 const std::wstring& lista, std::chrono::milliseconds por_archivo,
+                                                 bool solo_oficial);
+
 struct Entorno {
   std::function<std::uint64_t()> memoria_libre;
   std::function<unsigned()> nucleos;
   std::function<bool()> alguien_en_la_voz;
   std::function<std::uint64_t()> ahora_ms;
+  std::function<std::uint64_t()> memoria_total;
 };
 
 Entorno entorno_de_la_pc(std::function<bool()> alguien_en_la_voz);
@@ -113,6 +164,10 @@ struct Opciones {
   std::chrono::milliseconds tiempo_por_mib{2000};
   std::chrono::minutes espera_por_memoria{10};
   std::chrono::minutes espera_por_voz{60};
+  std::uint64_t techo_de_memoria = kTechoDeMemoria;
+  std::uint32_t minimo_firmas = kMinimoDeFirmas;
+  std::string motor_esperado;
+  bool solo_base_oficial = true;
 };
 
 class Antivirus {
@@ -131,5 +186,7 @@ Actualizacion actualizar_base(const Opciones& opciones);
 
 bool instalar_base(const std::wstring& carpeta_base, protocolo::BaseDeVirus cual,
                    gsl::span<const std::uint8_t> contenido, std::uint64_t ahora_ms);
+
+Clave clave_de_problema(Problema problema);
 
 }

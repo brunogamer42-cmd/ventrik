@@ -382,7 +382,8 @@ try {
     New-Item -ItemType Directory -Force -Path $paraXP | Out-Null
     $copiado = $true
     $archivos = @((Join-Path $clasica 'ventrik.exe'), (Join-Path $clasica 'ventrik_servidor.exe'),
-                  (Join-Path $clasica 'ventrik_pruebas.exe'), (Join-Path $raiz 'tools\probar_en_xp.bat'),
+                  (Join-Path $clasica 'ventrik_pruebas.exe'), (Join-Path $clasica 'clamav_falso.exe'),
+                  (Join-Path $raiz 'tools\probar_en_xp.bat'),
                   (Join-Path $raiz 'tools\registro.bat'), (Join-Path $raiz 'tools\estres_xp.bat'),
                   (Join-Path $raiz 'tools\exportar_servidor.bat'), (Join-Path $raiz 'tools\importar_servidor.bat'),
                   (Join-Path $raiz 'tools\cambiar_clave_servidor.bat'), (Join-Path $raiz 'tools\abrir_servidor.bat'))

@@ -1,0 +1,7 @@
+C:\uno.dat: OK
+C:\dos.dat: Win.Test.X FOUND
+
+----------- SCAN SUMMARY -----------
+Known viruses: 100
+Engine version: 1.4.6
+Scanned files: 2

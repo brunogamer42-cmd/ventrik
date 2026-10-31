@@ -4,12 +4,20 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include "common/cifrado/secreto.h"
 
 namespace ventrik::antivirus {
+struct CerrarManija {
+  void operator()(void* manija) const;
+};
+
+using Manija = std::unique_ptr<void, CerrarManija>;
+
 struct PedidoDeCaja {
   std::wstring programa;
   std::vector<std::wstring> argumentos;
@@ -46,5 +54,7 @@ std::wstring argumento_con_comillas(const std::wstring& argumento);
 ResultadoDeCaja correr_en_caja(const PedidoDeCaja& pedido, const std::atomic<bool>* cancelar = nullptr);
 
 bool se_puede_armar_la_caja();
+
+std::mutex& candado_para_crear_procesos();
 
 }

@@ -4,6 +4,7 @@
 #include <cwchar>
 #include <iterator>
 
+#include "common/antivirus/caja.h"
 #include "common/archivos.h"
 #include "common/cifrado/boveda.h"
 #include "common/cifrado/identidad.h"
@@ -27,8 +28,6 @@ struct InicioExtendido {
 };
 
 bool existe(const std::wstring& ruta) { return GetFileAttributesW(ruta.c_str()) != INVALID_FILE_ATTRIBUTES; }
-
-std::wstring entre_comillas(const std::wstring& texto) { return L"\"" + texto + L"\""; }
 
 bool es_nombre_reservado(const std::wstring& nombre) {
   const std::wstring base = nombre.substr(0, nombre.find(L'.'));
@@ -73,14 +72,13 @@ std::optional<ProcesoDelServidor> ProcesoDelServidor::lanzar(const std::wstring&
     }
   };
   DWORD escritos = 0;
-  const bool bien = SetHandleInformation(leer, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) != 0 &&
-                    (entrada.empty() || (WriteFile(escribir, entrada.data(), static_cast<DWORD>(entrada.size()),
-                                                   &escritos, nullptr) != 0 &&
-                                         escritos == entrada.size()));
+  const bool bien = entrada.empty() || (WriteFile(escribir, entrada.data(), static_cast<DWORD>(entrada.size()),
+                                                  &escritos, nullptr) != 0 &&
+                                        escritos == entrada.size());
   cerrar(escribir);
-  std::wstring linea = entre_comillas(exe);
+  std::wstring linea = antivirus::argumento_con_comillas(exe);
   for (const std::wstring& argumento : argumentos) {
-    linea += L" " + entre_comillas(argumento);
+    linea += L" " + antivirus::argumento_con_comillas(argumento);
   }
   InicioExtendido inicio = {};
   inicio.inicio.cb = sizeof(inicio.inicio);
@@ -92,24 +90,31 @@ std::optional<ProcesoDelServidor> ProcesoDelServidor::lanzar(const std::wstring&
   const auto soltar = reinterpret_cast<Soltar>(GetProcAddress(nucleo, "DeleteProcThreadAttributeList"));
   SIZE_T tamano = 0;
   std::vector<std::uint8_t> lista;
+  bool con_lista = false;
   if (inicializar != nullptr && actualizar != nullptr && soltar != nullptr) {
     inicializar(nullptr, 1, 0, &tamano);
     lista.resize(tamano);
-    if (tamano > 0 && inicializar(lista.data(), 1, 0, &tamano) != 0) {
-      inicio.atributos = lista.data();
-      if (actualizar(lista.data(), 0, kListaDeManijas, &leer, sizeof(leer), nullptr, nullptr) != 0) {
-        inicio.inicio.cb = sizeof(inicio);
-      }
-    }
+    con_lista = tamano > 0 && inicializar(lista.data(), 1, 0, &tamano) != 0;
   }
   PROCESS_INFORMATION info = {};
-  const bool extendido = inicio.inicio.cb == sizeof(inicio);
-  const bool lanzado = bien && CreateProcessW(exe.c_str(), &linea[0], nullptr, nullptr, TRUE,
-                                              CREATE_NO_WINDOW | (extendido ? kInicioExtendido : 0), nullptr,
-                                              carpeta.empty() ? nullptr : carpeta.c_str(), &inicio.inicio,
-                                              &info) != 0;
-  if (inicio.atributos != nullptr) {
-    soltar(inicio.atributos);
+  bool lanzado = false;
+  {
+    const std::lock_guard<std::mutex> candado(antivirus::candado_para_crear_procesos());
+    const bool heredable = SetHandleInformation(leer, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) != 0;
+    if (heredable && con_lista &&
+        actualizar(lista.data(), 0, kListaDeManijas, &leer, sizeof(leer), nullptr, nullptr) != 0) {
+      inicio.atributos = lista.data();
+      inicio.inicio.cb = sizeof(inicio);
+    }
+    const bool extendido = inicio.inicio.cb == sizeof(inicio);
+    lanzado = bien && heredable &&
+              CreateProcessW(exe.c_str(), &linea[0], nullptr, nullptr, TRUE,
+                             CREATE_NO_WINDOW | (extendido ? kInicioExtendido : 0), nullptr,
+                             carpeta.empty() ? nullptr : carpeta.c_str(), &inicio.inicio, &info) != 0;
+    if (con_lista) {
+      soltar(lista.data());
+    }
+    SetHandleInformation(leer, HANDLE_FLAG_INHERIT, 0);
   }
   cerrar(leer);
   if (!lanzado) {

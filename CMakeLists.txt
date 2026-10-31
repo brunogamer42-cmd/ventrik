@@ -146,18 +146,23 @@ add_library(ventrik_comun STATIC
   src/common/protocol/negociacion.cpp
   src/common/protocol/pedidos.cpp
   src/common/protocol/transferencias.cpp
+  src/common/antivirus/base.cpp
+  src/common/antivirus/caja.cpp
+  src/common/antivirus/carpetas.cpp
+  src/common/antivirus/clamav.cpp
   src/common/antivirus/huellas.cpp
+  src/common/antivirus/lectores.cpp
   src/common/red/red.cpp
   src/common/texto.cpp
   src/common/textos.cpp
   src/common/utf.cpp
   "${VENTRIK_GENERADO}/textos_generados.h")
 target_include_directories(ventrik_comun PUBLIC src "${VENTRIK_GENERADO}")
-target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl mbedtls argon2 ws2_32 shell32 crypt32)
+target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl mbedtls argon2 ws2_32 shell32 crypt32 advapi32)
 
 if(VENTRIK_VERSION STREQUAL "fuzzing")
-  foreach(fuzzer fuzz_base fuzz_cadena fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad fuzz_nombres fuzz_paquete
-          fuzz_protocolo fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_utf fuzz_voz fuzz_voz_servidor)
+  foreach(fuzzer fuzz_base fuzz_cadena fuzz_clamav fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad fuzz_nombres
+          fuzz_paquete fuzz_protocolo fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_utf fuzz_voz fuzz_voz_servidor)
     add_executable(${fuzzer} fuzz/${fuzzer}.cpp)
     target_link_libraries(${fuzzer} PRIVATE ventrik_comun)
     add_custom_command(TARGET ${fuzzer} POST_BUILD
@@ -227,9 +232,13 @@ target_link_libraries(ventrik_servidor PRIVATE ventrik_servidor_base)
 add_executable(ventrik_sonidos tools/sonidos.cpp)
 target_link_libraries(ventrik_sonidos PRIVATE ventrik_cliente_base)
 
+add_executable(clamav_falso tests/clamav_falso.cpp)
+target_link_libraries(clamav_falso PRIVATE ventrik_opciones shell32)
+
 enable_testing()
 add_executable(ventrik_pruebas
   tests/main.cpp
+  tests/prueba_antivirus.cpp
   tests/prueba_argon2.cpp
   tests/prueba_aviso_windows.cpp
   tests/prueba_avisos.cpp
@@ -292,4 +301,5 @@ target_link_libraries(ventrik_pruebas PRIVATE
   ventrik_servidor_base ventrik_interfaz doctest
   argon2 gsl imgui imgui_null libwebp mbedtls miniaudio miniupnpc opus
   rnnoise speexdsp sqlite stb_image miniz qrcodegen)
+add_dependencies(ventrik_pruebas clamav_falso)
 add_test(NAME pruebas COMMAND ventrik_pruebas)
