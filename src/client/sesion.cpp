@@ -259,6 +259,21 @@ bool Sesion::procesar(const protocolo::Marco& marco) {
       return publicar_si(protocolo::NombreServidor{});
     case TipoMensaje::registro_de_seguridad:
       return publicar_si(protocolo::RegistroDeSeguridad{});
+    case TipoMensaje::pase:
+      return publicar_si(protocolo::Pase{});
+    case TipoMensaje::politica_de_archivos:
+      return publicar_si(protocolo::PoliticaDeArchivos{});
+    case TipoMensaje::config_de_archivos:
+      return publicar_si(protocolo::ConfigDeArchivosDelServidor{});
+    case TipoMensaje::estado_de_archivo:
+      return publicar_si(protocolo::EstadoDeArchivo{});
+    case TipoMensaje::ping: {
+      const auto ping = protocolo::leer_mensaje<protocolo::Ping>(marco.cuerpo);
+      if (ping) {
+        ordenar(protocolo::Pong{ping->marca});
+      }
+      return ping.has_value();
+    }
     case TipoMensaje::desplazado:
       desplazada_ = protocolo::leer_mensaje<protocolo::Desplazado>(marco.cuerpo).has_value();
       return false;

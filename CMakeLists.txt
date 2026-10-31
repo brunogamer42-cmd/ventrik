@@ -150,28 +150,33 @@ add_library(ventrik_comun STATIC
   src/common/red/red.cpp
   src/common/texto.cpp
   src/common/textos.cpp
+  src/common/tipos_de_archivo.cpp
   src/common/utf.cpp
+  src/common/velocidad.cpp
   "${VENTRIK_GENERADO}/textos_generados.h")
 target_include_directories(ventrik_comun PUBLIC src "${VENTRIK_GENERADO}")
 target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl mbedtls argon2 ws2_32 shell32 crypt32)
 
 if(VENTRIK_VERSION STREQUAL "fuzzing")
-  foreach(fuzzer fuzz_base fuzz_cadena fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad fuzz_nombres fuzz_paquete
-          fuzz_protocolo fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_utf fuzz_voz fuzz_voz_servidor)
+  foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad fuzz_nombres fuzz_paquete
+          fuzz_protocolo fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_tipos fuzz_utf fuzz_voz fuzz_voz_servidor)
     add_executable(${fuzzer} fuzz/${fuzzer}.cpp)
     target_link_libraries(${fuzzer} PRIVATE ventrik_comun)
     add_custom_command(TARGET ${fuzzer} POST_BUILD
       COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${VENTRIK_DLL_ASAN}" "$<TARGET_FILE_DIR:${fuzzer}>"
       VERBATIM)
   endforeach()
-  target_sources(fuzz_base PRIVATE src/server/base.cpp)
+  target_sources(fuzz_base PRIVATE src/server/almacen.cpp src/server/base.cpp)
+  target_sources(fuzz_archivos PRIVATE src/server/almacen.cpp src/server/base.cpp src/server/permisos.cpp src/server/puesto_base.cpp
+                 src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp)
+  target_link_libraries(fuzz_archivos PRIVATE sqlite)
   target_sources(fuzz_guardados PRIVATE src/client/guardados.cpp src/client/silencios.cpp)
   target_sources(fuzz_identidad PRIVATE src/client/mi_identidad.cpp)
   target_sources(fuzz_sala PRIVATE src/client/avisos.cpp src/client/guardados.cpp src/client/horas.cpp src/client/sala.cpp
                                    src/client/silencios.cpp)
   target_sources(fuzz_textos PRIVATE src/client/avisos.cpp src/client/horas.cpp src/client/silencios.cpp
                                      src/server/contrasena.cpp)
-  target_sources(fuzz_respaldo PRIVATE src/server/base.cpp src/server/contrasena.cpp src/server/mudanza.cpp src/server/respaldo.cpp)
+  target_sources(fuzz_respaldo PRIVATE src/server/almacen.cpp src/server/base.cpp src/server/contrasena.cpp src/server/mudanza.cpp src/server/respaldo.cpp)
   target_link_libraries(fuzz_base PRIVATE sqlite)
   target_link_libraries(fuzz_respaldo PRIVATE sqlite)
   target_sources(fuzz_voz_servidor PRIVATE src/server/proteccion.cpp src/server/voz.cpp)
@@ -188,9 +193,10 @@ if(VENTRIK_VERSION STREQUAL "fuzzing")
 endif()
 
 add_library(ventrik_servidor_base STATIC
-  src/server/base.cpp src/server/comprobador.cpp src/server/contrasena.cpp src/server/crear.cpp src/server/permisos.cpp
+  src/server/almacen.cpp src/server/base.cpp src/server/comprobador.cpp src/server/contrasena.cpp src/server/crear.cpp src/server/permisos.cpp
   src/server/mudanza.cpp src/server/proteccion.cpp src/server/registro.cpp src/server/respaldo.cpp
-  src/server/servidor.cpp src/server/voz.cpp)
+  src/server/servidor.cpp src/server/voz.cpp src/server/archivos.cpp src/server/puesto_base.cpp
+  src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp)
 target_link_libraries(ventrik_servidor_base PUBLIC ventrik_comun sqlite)
 target_compile_definitions(ventrik_servidor_base PRIVATE FD_SETSIZE=1024)
 
@@ -266,6 +272,10 @@ add_executable(ventrik_pruebas
   tests/prueba_proteccion.cpp
   tests/prueba_protocolo.cpp
   tests/prueba_transferencias.cpp
+  tests/prueba_tipos.cpp
+  tests/prueba_velocidad.cpp
+  tests/prueba_almacen.cpp
+  tests/prueba_archivos.cpp
   tests/prueba_qr.cpp
   tests/prueba_red.cpp
   tests/prueba_registro.cpp

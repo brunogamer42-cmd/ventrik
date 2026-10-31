@@ -47,7 +47,9 @@ using Novedad = std::variant<IntentoDeConexion, protocolo::UsuarioEntro, protoco
                              protocolo::Historial, protocolo::Negado, protocolo::UsuarioRol,
                              protocolo::AvisoDeSeguridad, protocolo::ConfigurarSegundoPaso,
                              protocolo::ConfigSeguridad, protocolo::NombreServidor,
-                             protocolo::RegistroDeSeguridad, protocolo::EstadoSegundoPaso, PingMedido, Fin>;
+                             protocolo::RegistroDeSeguridad, protocolo::EstadoSegundoPaso, PingMedido, Fin,
+                             protocolo::Pase, protocolo::PoliticaDeArchivos, protocolo::ConfigDeArchivosDelServidor,
+                             protocolo::EstadoDeArchivo>;
 
 using Orden = std::variant<protocolo::EntrarACanal, protocolo::EnviarChat,
                            protocolo::PedirHistorial, protocolo::CrearCanal,
@@ -57,7 +59,8 @@ using Orden = std::variant<protocolo::EntrarACanal, protocolo::EnviarChat,
                            protocolo::SegundoPaso, protocolo::QuitarSegundoPaso, protocolo::PedirConfigSeguridad,
                            protocolo::CambiarConfigSeguridad, protocolo::CambiarNombreServidor,
                            protocolo::CambiarContrasenaServidor, protocolo::PedirRegistro,
-                           protocolo::SacarAdminGuardado, protocolo::PermitirSegundoPaso>;
+                           protocolo::SacarAdminGuardado, protocolo::PermitirSegundoPaso, protocolo::PedirPase,
+                           protocolo::CambiarConfigDeArchivos, protocolo::PedirConfigDeArchivos, protocolo::Pong>;
 
 struct OpcionesSesion {
   OpcionesConexion conexion;

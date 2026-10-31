@@ -1,0 +1,707 @@
+#include <algorithm>
+#include <chrono>
+#include <memory>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <windows.h>
+
+#include "cliente_de_prueba.h"
+#include "common/archivos.h"
+#include "common/cifrado/codigo_dueno.h"
+#include "conexion_de_archivos.h"
+#include "server/almacen.h"
+#include <doctest/doctest.h>
+
+using namespace prueba;
+using namespace ventrik::protocolo;
+using ventrik::servidor::Evento;
+
+namespace {
+class AntivirusDePrueba : public ventrik::antivirus::Antivirus {
+ public:
+  ventrik::antivirus::Problema analizar(const std::vector<ventrik::antivirus::ArchivoAAnalizar>& tanda,
+                                        std::vector<ventrik::antivirus::Resultado>& resultados) override {
+    for (const auto& archivo : tanda) {
+      ventrik::cifrado::Secreto contenido;
+      ventrik::leer_archivo(archivo.ruta, 64 * 1024 * 1024, contenido);
+      const std::string texto(reinterpret_cast<const char*>(contenido.bytes().data()), contenido.size());
+      ventrik::antivirus::Resultado resultado;
+      resultado.conclusion = texto.find("VIRUS") != std::string::npos   ? ventrik::antivirus::Conclusion::virus
+                             : texto.find("ROTO") != std::string::npos ? ventrik::antivirus::Conclusion::no_se_pudo
+                                                                       : ventrik::antivirus::Conclusion::limpio;
+      resultado.firma = resultado.conclusion == ventrik::antivirus::Conclusion::virus ? "Prueba.Virus-1" : "";
+      resultados.push_back(resultado);
+    }
+    return ventrik::antivirus::Problema::ninguno;
+  }
+  EstadoAntivirus estado() override { return EstadoAntivirus::listo; }
+  std::uint64_t fecha_de_la_base_ms() override { return 1; }
+};
+
+struct Montaje {
+  explicit Montaje(std::function<void(ventrik::servidor::Opciones&)> ajustar = {}) : carpeta(carpeta_temporal_nueva()) {
+    ventrik::servidor::Opciones opciones;
+    opciones.archivos.carpeta = carpeta + ventrik::servidor::kSubcarpetaArchivos;
+    opciones.archivos.medir_disco = [](std::uint64_t& libre, std::uint64_t& total) {
+      libre = 100ull << 30;
+      total = 1000ull << 30;
+      return true;
+    };
+    opciones.codigo_dueno = ventrik::cifrado::CodigoDueno::generar();
+    codigo = opciones.codigo_dueno;
+    if (ajustar) {
+      ajustar(opciones);
+    }
+    servidor = std::make_unique<ServidorDePrueba>(opciones);
+  }
+  ~Montaje() {
+    servidor.reset();
+    borrar_carpeta(carpeta);
+  }
+
+  std::wstring carpeta;
+  std::optional<ventrik::cifrado::CodigoDueno> codigo;
+  std::unique_ptr<ServidorDePrueba> servidor;
+};
+
+Pase32 pedir_pase(Cliente& cliente) {
+  cliente.ordenar(PedirPase{});
+  const auto pase = cliente.esperar<Pase>();
+  REQUIRE(pase);
+  return pase->pase;
+}
+
+std::uint32_t canal_de_texto(Cliente& dueno) {
+  dueno.ordenar(CrearCanal{"charla", TipoCanal::texto, false});
+  const auto creado = dueno.esperar<CanalCreado>([](const CanalCreado& c) { return c.canal.nombre == "charla"; });
+  REQUIRE(creado);
+  return creado->canal.id;
+}
+
+struct Subida {
+  std::optional<SubidaAceptada> aceptada;
+  std::optional<Terminada> terminada;
+  std::optional<Rechazada> rechazada;
+};
+
+Subida subir(ConexionDeArchivosDePrueba& conexion, std::uint32_t numero, std::uint32_t canal, const std::string& nombre,
+             const std::vector<std::uint8_t>& datos, std::optional<HuellaArchivo> huella = {},
+             std::optional<NumeroDeSubida> retomar = {}, std::uint64_t parar_en = ~0ull) {
+  Subir pedido;
+  pedido.transferencia = numero;
+  pedido.canal = canal;
+  pedido.nombre = nombre;
+  pedido.tamano = datos.size();
+  pedido.huella = huella ? *huella : huella_de(datos);
+  pedido.retomar = retomar;
+  conexion.mandar(pedido);
+  Subida resultado;
+  const auto respuesta = conexion.siguiente();
+  REQUIRE(respuesta);
+  if (respuesta->tipo == static_cast<std::uint16_t>(TipoMensaje::rechazada)) {
+    resultado.rechazada = leer_mensaje<Rechazada>(respuesta->cuerpo);
+    return resultado;
+  }
+  REQUIRE(respuesta->tipo == static_cast<std::uint16_t>(TipoMensaje::subida_aceptada));
+  resultado.aceptada = leer_mensaje<SubidaAceptada>(respuesta->cuerpo);
+  REQUIRE(resultado.aceptada);
+  for (std::uint64_t desde = resultado.aceptada->desde; desde < datos.size() && desde < parar_en; desde += kBytesPedazo) {
+    Pedazo pedazo;
+    pedazo.transferencia = numero;
+    pedazo.desde = desde;
+    const std::size_t largo = static_cast<std::size_t>(std::min<std::uint64_t>(kBytesPedazo, datos.size() - desde));
+    pedazo.datos.assign(datos.begin() + static_cast<std::ptrdiff_t>(desde),
+                        datos.begin() + static_cast<std::ptrdiff_t>(desde + largo));
+    conexion.mandar(pedazo);
+    const auto confirmado = conexion.esperar<RecibidoHasta>();
+    REQUIRE(confirmado);
+    CHECK(confirmado->hasta == desde + largo);
+  }
+  if (parar_en < datos.size()) {
+    return resultado;
+  }
+  const auto final = conexion.siguiente();
+  REQUIRE(final);
+  if (final->tipo == static_cast<std::uint16_t>(TipoMensaje::rechazada)) {
+    resultado.rechazada = leer_mensaje<Rechazada>(final->cuerpo);
+  } else {
+    REQUIRE(final->tipo == static_cast<std::uint16_t>(TipoMensaje::terminada));
+    resultado.terminada = leer_mensaje<Terminada>(final->cuerpo);
+  }
+  return resultado;
+}
+
+std::optional<std::vector<std::uint8_t>> bajar(ConexionDeArchivosDePrueba& conexion, std::uint32_t numero,
+                                                const IdArchivo& id, std::optional<Rechazada>* rechazo = nullptr) {
+  conexion.mandar(Bajar{numero, id, 0});
+  const auto respuesta = conexion.siguiente();
+  REQUIRE(respuesta);
+  if (respuesta->tipo == static_cast<std::uint16_t>(TipoMensaje::rechazada)) {
+    if (rechazo != nullptr) {
+      *rechazo = leer_mensaje<Rechazada>(respuesta->cuerpo);
+    }
+    return std::nullopt;
+  }
+  REQUIRE(respuesta->tipo == static_cast<std::uint16_t>(TipoMensaje::bajada_aceptada));
+  const auto aceptada = leer_mensaje<BajadaAceptada>(respuesta->cuerpo);
+  REQUIRE(aceptada);
+  std::vector<std::uint8_t> datos;
+  while (datos.size() < aceptada->tamano) {
+    const auto marco = conexion.siguiente();
+    REQUIRE(marco);
+    if (marco->tipo == static_cast<std::uint16_t>(TipoMensaje::rechazada)) {
+      if (rechazo != nullptr) {
+        *rechazo = leer_mensaje<Rechazada>(marco->cuerpo);
+      }
+      return std::nullopt;
+    }
+    REQUIRE(marco->tipo == static_cast<std::uint16_t>(TipoMensaje::pedazo));
+    const auto pedazo = leer_mensaje<Pedazo>(marco->cuerpo);
+    REQUIRE(pedazo);
+    REQUIRE(pedazo->desde == datos.size());
+    datos.insert(datos.end(), pedazo->datos.begin(), pedazo->datos.end());
+    conexion.mandar(RecibidoHasta{numero, datos.size()});
+  }
+  CHECK(huella_de(datos) == aceptada->huella);
+  return datos;
+}
+
+std::optional<MensajeChat> publicado(Cliente& cliente) {
+  return cliente.esperar<MensajeChat>([](const MensajeChat& m) { return m.adjunto.has_value(); });
+}
+
+bool contiene(const std::vector<std::uint8_t>& donde, const std::string& que) {
+  return std::search(donde.begin(), donde.end(), que.begin(), que.end()) != donde.end();
+}
+
+std::vector<std::uint8_t> bytes_de_la_carpeta(const std::wstring& carpeta) {
+  std::vector<std::uint8_t> todo;
+  for (const std::wstring& nombre : ventrik::servidor::disco::nombres_en(carpeta)) {
+    ventrik::cifrado::Secreto leido;
+    if (ventrik::leer_archivo(carpeta + L"\\" + nombre, 64 * 1024 * 1024, leido) == ventrik::LecturaArchivo::leido) {
+      todo.insert(todo.end(), leido.bytes().begin(), leido.bytes().end());
+    }
+  }
+  return todo;
+}
+}
+
+TEST_CASE("Al entrar llega la política de archivos y el pase abre la conexión de archivos") {
+  Montaje montaje;
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const auto politica = ana.esperar<PoliticaDeArchivos>();
+  REQUIRE(politica);
+  CHECK(politica->tamano_maximo == kTamanosMaximos[kTamanoDeFabrica]);
+  CHECK_FALSE(politica->antivirus);
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  CHECK(conexion.abierta());
+}
+
+TEST_CASE("Subir y bajar da los mismos bytes y la misma huella, y se publica en el chat") {
+  Montaje montaje;
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  const auto datos = contenido_de_prueba(3 * kBytesPedazo + 123, 9);
+  const auto subida = subir(conexion, 1, canal, "notas.txt", datos);
+  REQUIRE(subida.terminada);
+  const auto analizando = ana.esperar<EstadoDeArchivo>(
+      [](const EstadoDeArchivo& e) { return e.estado == static_cast<std::uint8_t>(EstadoArchivo::analizando); });
+  REQUIRE(analizando);
+  CHECK(analizando->archivo == subida.terminada->archivo);
+  const auto mensaje = publicado(ana);
+  REQUIRE(mensaje);
+  CHECK(mensaje->adjunto->id == subida.terminada->archivo);
+  CHECK(mensaje->adjunto->marca == static_cast<std::uint8_t>(EstadoArchivo::sin_analizar));
+  CHECK(mensaje->adjunto->tamano == datos.size());
+  CHECK(mensaje->adjunto->huella == huella_de(datos));
+  const auto bajados = bajar(conexion, 2, subida.terminada->archivo);
+  REQUIRE(bajados);
+  CHECK(*bajados == datos);
+  ana.ordenar(PedirHistorial{canal, 0, Sentido::viejos, 10});
+  const auto historial = ana.esperar<Historial>();
+  REQUIRE(historial);
+  REQUIRE(historial->mensajes.size() == 1);
+  REQUIRE(historial->mensajes[0].adjunto);
+  CHECK(historial->mensajes[0].adjunto->nombre == "notas.txt");
+}
+
+TEST_CASE("Una huella que no coincide se rechaza y no se publica") {
+  Montaje montaje;
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const std::uint32_t canal = canal_de_texto(ana);
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  const auto datos = contenido_de_prueba(1000, 3);
+  const auto subida = subir(conexion, 1, canal, "a.txt", datos, huella_de(contenido_de_prueba(1000, 4)));
+  REQUIRE(subida.rechazada);
+  CHECK(subida.rechazada->motivo == MotivoNegado::huella_distinta);
+  CHECK(ana.no_llega<MensajeChat>());
+}
+
+TEST_CASE("Un programa disfrazado de foto recibe su extensión real") {
+  Montaje montaje;
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  std::vector<std::uint8_t> programa = {'M', 'Z', 0x90, 0x00};
+  programa.resize(500, 0);
+  REQUIRE(subir(conexion, 1, canal, "foto.jpg", programa).terminada);
+  const auto mensaje = publicado(ana);
+  REQUIRE(mensaje);
+  CHECK(mensaje->adjunto->nombre == "foto.jpg.exe");
+  CHECK(mensaje->adjunto->tipo == TipoArchivo::programa);
+}
+
+TEST_CASE("Nombres con trampas, tipos que no se aceptan, tamaño, cuota y disco lleno") {
+  Montaje montaje([](ventrik::servidor::Opciones& opciones) {
+    opciones.archivos.bytes_por_persona = 5000;
+    opciones.archivos.bytes_por_persona_nueva = 5000;
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const std::uint32_t canal = canal_de_texto(ana);
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  const auto motivo = [&](std::uint32_t numero, std::uint32_t en, const std::string& nombre, std::uint64_t tamano) {
+    Subir pedido;
+    pedido.transferencia = numero;
+    pedido.canal = en;
+    pedido.nombre = nombre;
+    pedido.tamano = tamano;
+    conexion.mandar(pedido);
+    const auto rechazo = conexion.esperar<Rechazada>();
+    REQUIRE(rechazo);
+    CHECK(rechazo->transferencia == numero);
+    return rechazo->motivo;
+  };
+  CHECK(motivo(1, canal, "CON.txt", 10) == MotivoNegado::texto_invalido);
+  CHECK(motivo(2, canal, "fin.", 10) == MotivoNegado::texto_invalido);
+  CHECK(motivo(3, canal, "acceso.lnk", 10) == MotivoNegado::tipo_no_aceptado);
+  CHECK(motivo(4, canal, "desktop.ini", 10) == MotivoNegado::tipo_no_aceptado);
+  CHECK(motivo(5, canal, "grande.bin", kTamanosMaximos[kTamanoDeFabrica] + 1) == MotivoNegado::demasiado_grande);
+  CHECK(motivo(6, canal, "cuota.bin", 6000) == MotivoNegado::cuota);
+  CHECK(motivo(7, 999, "nada.txt", 10) == MotivoNegado::no_existe);
+  CHECK(motivo(8, kCanalGeneral, "voz.txt", 10) == MotivoNegado::sin_permiso);
+}
+
+TEST_CASE("Sin lugar en el disco no se acepta la subida") {
+  Montaje montaje([](ventrik::servidor::Opciones& opciones) {
+    opciones.archivos.medir_disco = [](std::uint64_t& libre, std::uint64_t& total) {
+      libre = 1ull << 30;
+      total = 100ull << 30;
+      return true;
+    };
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const std::uint32_t canal = canal_de_texto(ana);
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  const auto subida = subir(conexion, 1, canal, "a.txt", contenido_de_prueba(100, 1));
+  REQUIRE(subida.rechazada);
+  CHECK(subida.rechazada->motivo == MotivoNegado::sin_espacio);
+}
+
+TEST_CASE("Una sola subida a la vez por persona y el número de transferencia no se repite") {
+  Montaje montaje;
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const std::uint32_t canal = canal_de_texto(ana);
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  const auto datos = contenido_de_prueba(2 * kBytesPedazo, 1);
+  REQUIRE(subir(conexion, 1, canal, "uno.bin", datos, {}, {}, kBytesPedazo).aceptada);
+  const auto otra = subir(conexion, 2, canal, "dos.bin", datos);
+  REQUIRE(otra.rechazada);
+  CHECK(otra.rechazada->motivo == MotivoNegado::demasiados_a_la_vez);
+  const auto repetida = subir(conexion, 1, canal, "tres.bin", datos);
+  REQUIRE(repetida.rechazada);
+  CHECK(repetida.rechazada->motivo == MotivoNegado::demasiados_a_la_vez);
+}
+
+TEST_CASE("Retomar una subida cortada sigue desde el último pedazo, y otra identidad no puede") {
+  Montaje montaje;
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  const auto datos = contenido_de_prueba(4 * kBytesPedazo + 10, 5);
+  NumeroDeSubida numero{};
+  {
+    ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+    REQUIRE(conexion.abierta());
+    const auto primera = subir(conexion, 1, canal, "largo.bin", datos, {}, {}, 2 * kBytesPedazo);
+    REQUIRE(primera.aceptada);
+    numero = primera.aceptada->numero;
+  }
+  Cliente beto(*montaje.servidor, "Beto");
+  beto.entrar();
+  {
+    ConexionDeArchivosDePrueba ajena(*montaje.servidor, pedir_pase(beto));
+    REQUIRE(ajena.abierta());
+    const auto robada = subir(ajena, 1, canal, "largo.bin", datos, {}, numero);
+    REQUIRE(robada.rechazada);
+    CHECK(robada.rechazada->motivo == MotivoNegado::sin_permiso);
+  }
+  ConexionDeArchivosDePrueba otra(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(otra.abierta());
+  const auto segunda = subir(otra, 7, canal, "largo.bin", datos, {}, numero);
+  REQUIRE(segunda.aceptada);
+  CHECK(segunda.aceptada->desde == 2 * kBytesPedazo);
+  REQUIRE(segunda.terminada);
+  const auto mensaje = publicado(ana);
+  REQUIRE(mensaje);
+  const auto bajados = bajar(otra, 8, segunda.terminada->archivo);
+  REQUIRE(bajados);
+  CHECK(*bajados == datos);
+}
+
+TEST_CASE("Retomar después de reiniciar el servidor, con el último pedazo a medio escribir") {
+  const std::wstring carpeta = carpeta_temporal_nueva();
+  REQUIRE(ventrik::crear_carpetas(carpeta));
+  auto identidad = identidad_nueva();
+  ventrik::servidor::Opciones opciones;
+  opciones.archivo_base = carpeta + L"\\servidor.db";
+  opciones.archivos.carpeta = carpeta + ventrik::servidor::kSubcarpetaArchivos;
+  opciones.archivos.medir_disco = [](std::uint64_t& libre, std::uint64_t& total) {
+    libre = 100ull << 30;
+    total = 1000ull << 30;
+    return true;
+  };
+  opciones.codigo_dueno = ventrik::cifrado::CodigoDueno::generar();
+  opciones.cifrar_historial = true;
+  const auto datos = contenido_de_prueba(3 * kBytesPedazo + 77, 6);
+  NumeroDeSubida numero{};
+  std::uint32_t canal = 0;
+  {
+    ServidorDePrueba servidor(opciones, &identidad);
+    Cliente ana(servidor, "Retoma", opciones.codigo_dueno);
+    ana.entrar();
+    canal = canal_de_texto(ana);
+    ConexionDeArchivosDePrueba conexion(servidor, pedir_pase(ana));
+    REQUIRE(conexion.abierta());
+    const auto primera = subir(conexion, 1, canal, "retoma.bin", datos, {}, {}, 2 * kBytesPedazo);
+    REQUIRE(primera.aceptada);
+    numero = primera.aceptada->numero;
+  }
+  const std::wstring archivos = opciones.archivos.carpeta;
+  const auto nombres = ventrik::servidor::disco::nombres_en(archivos);
+  const auto vka = std::find_if(nombres.begin(), nombres.end(),
+                                [](const std::wstring& n) { return ventrik::servidor::id_de_nombre(n).has_value(); });
+  REQUIRE(vka != nombres.end());
+  {
+    unsigned long error = 0;
+    auto archivo = ventrik::servidor::disco::Archivo::abrir_para_seguir(archivos + L"\\" + *vka, error);
+    REQUIRE(archivo.valido());
+    const auto largo = archivo.largo();
+    REQUIRE(largo);
+    const std::vector<std::uint8_t> basura(1000, 0xAB);
+    REQUIRE(archivo.escribir_en(*largo, basura, error));
+  }
+  opciones.codigo_dueno.reset();
+  {
+    ServidorDePrueba servidor(opciones, &identidad);
+    Cliente ana(servidor, "Retoma");
+    ana.entrar();
+    ana.ordenar(MirarCanal{canal});
+    ConexionDeArchivosDePrueba conexion(servidor, pedir_pase(ana));
+    REQUIRE(conexion.abierta());
+    const auto segunda = subir(conexion, 2, canal, "retoma.bin", datos, {}, numero);
+    REQUIRE(segunda.aceptada);
+    CHECK(segunda.aceptada->desde == 2 * kBytesPedazo);
+    REQUIRE(segunda.terminada);
+    REQUIRE(publicado(ana));
+    const auto bajados = bajar(conexion, 3, segunda.terminada->archivo);
+    REQUIRE(bajados);
+    CHECK(*bajados == datos);
+  }
+  borrar_carpeta(carpeta);
+  DeleteFileW((carpeta + L"\\servidor.db").c_str());
+  DeleteFileW((carpeta + L"\\servidor.db-wal").c_str());
+  DeleteFileW((carpeta + L"\\servidor.db-shm").c_str());
+  RemoveDirectoryW(carpeta.c_str());
+}
+
+TEST_CASE("Con cifrado el disco no tiene el contenido ni el nombre, y un pedazo cambiado no se baja") {
+  Montaje montaje([](ventrik::servidor::Opciones& opciones) { opciones.cifrar_historial = true; });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  std::string secreto;
+  while (secreto.size() < 2 * kBytesPedazo) {
+    secreto += "CONTENIDO-SECRETO-";
+  }
+  const std::vector<std::uint8_t> datos(secreto.begin(), secreto.end());
+  const auto subida = subir(conexion, 1, canal, "nombre_secreto.txt", datos);
+  REQUIRE(subida.terminada);
+  REQUIRE(publicado(ana));
+  const std::wstring archivos = montaje.carpeta + ventrik::servidor::kSubcarpetaArchivos;
+  const auto en_disco = bytes_de_la_carpeta(archivos);
+  CHECK_FALSE(contiene(en_disco, "CONTENIDO-SECRETO"));
+  CHECK_FALSE(contiene(en_disco, "nombre_secreto"));
+  const std::wstring ruta = archivos + L"\\" + ventrik::servidor::nombre_en_disco(subida.terminada->archivo);
+  {
+    unsigned long error = 0;
+    auto archivo = ventrik::servidor::disco::Archivo::abrir_para_seguir(ruta, error);
+    REQUIRE(archivo.valido());
+    const std::vector<std::uint8_t> cambiado(1, 0x5A);
+    REQUIRE(archivo.escribir_en(ventrik::servidor::kBytesCabeceraAlmacen + 100, cambiado, error));
+  }
+  std::optional<Rechazada> rechazo;
+  CHECK_FALSE(bajar(conexion, 2, subida.terminada->archivo, &rechazo));
+  REQUIRE(rechazo);
+  CHECK(rechazo->motivo == MotivoNegado::ya_no_esta);
+}
+
+TEST_CASE("Prender el cifrado cifra los archivos que ya estaban") {
+  Montaje montaje;
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  std::string claro;
+  while (claro.size() < 3 * kBytesPedazo) {
+    claro += "TEXTO-VIEJO-";
+  }
+  const std::vector<std::uint8_t> datos(claro.begin(), claro.end());
+  const auto subida = subir(conexion, 1, canal, "viejo.txt", datos);
+  REQUIRE(subida.terminada);
+  REQUIRE(publicado(ana));
+  const std::wstring archivos = montaje.carpeta + ventrik::servidor::kSubcarpetaArchivos;
+  CHECK(contiene(bytes_de_la_carpeta(archivos), "TEXTO-VIEJO"));
+  ana.ordenar(PedirConfigSeguridad{});
+  const auto actual = ana.esperar<ConfigSeguridad>();
+  REQUIRE(actual);
+  ventrik::Seguridad cifrada = actual->seguridad;
+  cifrada.nivel = ventrik::Nivel::personalizado;
+  cifrada.opciones[ventrik::Opcion::historial_cifrado] = 1;
+  cifrada.nivel = ventrik::nivel_de(cifrada.opciones);
+  ana.ordenar(CambiarConfigSeguridad{cifrada});
+  CHECK(esperar_que([&] { return !contiene(bytes_de_la_carpeta(archivos), "TEXTO-VIEJO"); }, std::chrono::seconds(10)));
+  const auto bajados = bajar(conexion, 2, subida.terminada->archivo);
+  REQUIRE(bajados);
+  CHECK(*bajados == datos);
+}
+
+TEST_CASE("No se baja de un canal de voz donde no estás ni un archivo que no existe") {
+  Montaje montaje;
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar_con_voz();
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  const auto subida = subir(conexion, 1, kCanalGeneral, "voz.txt", contenido_de_prueba(100, 2));
+  REQUIRE(subida.terminada);
+  REQUIRE(publicado(ana));
+  Cliente beto(*montaje.servidor, "Beto");
+  beto.entrar();
+  ConexionDeArchivosDePrueba de_beto(*montaje.servidor, pedir_pase(beto));
+  REQUIRE(de_beto.abierta());
+  std::optional<Rechazada> rechazo;
+  CHECK_FALSE(bajar(de_beto, 1, subida.terminada->archivo, &rechazo));
+  REQUIRE(rechazo);
+  CHECK(rechazo->motivo == MotivoNegado::sin_permiso);
+  IdArchivo inventado{};
+  inventado[0] = 1;
+  rechazo.reset();
+  CHECK_FALSE(bajar(de_beto, 2, inventado, &rechazo));
+  REQUIRE(rechazo);
+  CHECK(rechazo->motivo == MotivoNegado::no_existe);
+}
+
+TEST_CASE("Un pase vencido, repetido o de otra IP no abre nada") {
+  Montaje montaje([](ventrik::servidor::Opciones& opciones) { opciones.pase_vence = std::chrono::seconds(1); });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const Pase32 pase = pedir_pase(ana);
+  {
+    ConexionDeArchivosDePrueba primera(*montaje.servidor, pase);
+    CHECK(primera.abierta());
+  }
+  {
+    ConexionDeArchivosDePrueba repetida(*montaje.servidor, pase);
+    CHECK_FALSE(repetida.abierta());
+  }
+  {
+    const ventrik::red::Direccion otra_ip{0x7F000002, 0};
+    ConexionDeArchivosDePrueba de_otra(*montaje.servidor, pedir_pase(ana), &otra_ip);
+    CHECK_FALSE(de_otra.abierta());
+  }
+  const Pase32 viejo = pedir_pase(ana);
+  std::this_thread::sleep_for(std::chrono::milliseconds(1300));
+  ConexionDeArchivosDePrueba vencida(*montaje.servidor, viejo);
+  CHECK_FALSE(vencida.abierta());
+  CHECK(esperar_que([&] { return montaje.servidor->cuantos(Evento::pase_invalido) >= 3; }));
+}
+
+TEST_CASE("Una bajada no manda más pedazos que los que se pueden tener en vuelo, y confirmar de más corta") {
+  Montaje montaje;
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  const auto datos = contenido_de_prueba(12 * kBytesPedazo, 8);
+  const auto subida = subir(conexion, 1, canal, "grande.bin", datos);
+  REQUIRE(subida.terminada);
+  REQUIRE(publicado(ana));
+  conexion.mandar(Bajar{2, subida.terminada->archivo, 0});
+  REQUIRE(conexion.esperar<BajadaAceptada>());
+  std::size_t pedazos = 0;
+  while (conexion.esperar<Pedazo>(std::chrono::milliseconds(500))) {
+    ++pedazos;
+  }
+  CHECK(pedazos == kMaximoPedazosEnVuelo);
+  conexion.mandar(RecibidoHasta{2, datos.size()});
+  CHECK(conexion.cerrada());
+}
+
+TEST_CASE("La configuración de archivos la cambia solo el dueño") {
+  Montaje montaje;
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  REQUIRE(ana.esperar<PoliticaDeArchivos>());
+  Cliente beto(*montaje.servidor, "Beto");
+  beto.entrar();
+  beto.ordenar(PedirConfigDeArchivos{});
+  CHECK(beto.esperar<Negado>([](const Negado& n) {
+    return n.pedido == TipoMensaje::pedir_config_de_archivos && n.motivo == MotivoNegado::sin_permiso;
+  }));
+  ConfigDeArchivos nueva;
+  nueva.tamano = 0;
+  nueva.retencion = 1;
+  nueva.si_no_se_puede = SiNoSePuedeAnalizar::publicar_sin_analizar;
+  nueva.velocidad = 2;
+  beto.ordenar(CambiarConfigDeArchivos{nueva});
+  CHECK(beto.esperar<Negado>([](const Negado& n) { return n.pedido == TipoMensaje::cambiar_config_de_archivos; }));
+  ana.ordenar(CambiarConfigDeArchivos{nueva});
+  const auto config = ana.esperar<ConfigDeArchivosDelServidor>();
+  REQUIRE(config);
+  CHECK(config->config == nueva);
+  const auto politica = ana.esperar<PoliticaDeArchivos>();
+  REQUIRE(politica);
+  CHECK(politica->tamano_maximo == kTamanosMaximos[0]);
+  CHECK(politica->retencion == 1);
+}
+
+TEST_CASE("Con antivirus: lo limpio se publica analizado y lo que tiene virus se bloquea y avisa a los admins") {
+  Montaje montaje([](ventrik::servidor::Opciones& opciones) {
+    ventrik::Seguridad seguridad;
+    seguridad.nivel = ventrik::Nivel::personalizado;
+    seguridad.opciones[ventrik::Opcion::antivirus] = 1;
+    opciones.seguridad = seguridad;
+    opciones.archivos.antivirus = [] { return std::make_unique<AntivirusDePrueba>(); };
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const auto politica = ana.esperar<PoliticaDeArchivos>();
+  REQUIRE(politica);
+  CHECK(politica->antivirus);
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  Cliente beto(*montaje.servidor, "Beto");
+  beto.entrar();
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(beto));
+  REQUIRE(conexion.abierta());
+  const std::string limpio = "un texto comun";
+  const auto primera = subir(conexion, 1, canal, "limpio.txt", std::vector<std::uint8_t>(limpio.begin(), limpio.end()));
+  REQUIRE(primera.terminada);
+  const auto mensaje = publicado(ana);
+  REQUIRE(mensaje);
+  CHECK(mensaje->adjunto->marca == static_cast<std::uint8_t>(EstadoArchivo::analizado));
+  const std::string virus = "esto tiene un VIRUS adentro";
+  const auto segunda = subir(conexion, 2, canal, "virus.txt", std::vector<std::uint8_t>(virus.begin(), virus.end()));
+  REQUIRE(segunda.terminada);
+  CHECK(beto.esperar<EstadoDeArchivo>([&](const EstadoDeArchivo& e) {
+    return e.archivo == segunda.terminada->archivo && e.estado == static_cast<std::uint8_t>(EstadoArchivo::bloqueado);
+  }));
+  const auto aviso = ana.esperar<AvisoDeSeguridad>(
+      [](const AvisoDeSeguridad& a) { return a.tipo == Seguridad::archivo_bloqueado; });
+  REQUIRE(aviso);
+  CHECK(aviso->quien == "Beto");
+  CHECK(aviso->detalle == "Prueba.Virus-1");
+  CHECK(ana.no_llega<MensajeChat>());
+  std::optional<Rechazada> rechazo;
+  CHECK_FALSE(bajar(conexion, 3, segunda.terminada->archivo, &rechazo));
+  CHECK(esperar_que([&] {
+    return ventrik::servidor::disco::nombres_en(montaje.carpeta + ventrik::servidor::kSubcarpetaArchivos).size() == 2;
+  }));
+}
+
+TEST_CASE("Si no se pudo analizar vale lo que eligió el dueño") {
+  Montaje montaje([](ventrik::servidor::Opciones& opciones) {
+    ventrik::Seguridad seguridad;
+    seguridad.nivel = ventrik::Nivel::personalizado;
+    seguridad.opciones[ventrik::Opcion::antivirus] = 1;
+    opciones.seguridad = seguridad;
+    opciones.archivos.antivirus = [] { return std::make_unique<AntivirusDePrueba>(); };
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  const std::string roto = "esto sale ROTO";
+  const auto primera = subir(conexion, 1, canal, "roto.txt", std::vector<std::uint8_t>(roto.begin(), roto.end()));
+  REQUIRE(primera.terminada);
+  CHECK(ana.esperar<EstadoDeArchivo>([](const EstadoDeArchivo& e) {
+    return e.estado == static_cast<std::uint8_t>(EstadoArchivo::no_se_pudo_analizar);
+  }));
+  CHECK(ana.no_llega<MensajeChat>());
+  ConfigDeArchivos publicar;
+  publicar.si_no_se_puede = SiNoSePuedeAnalizar::publicar_sin_analizar;
+  ana.ordenar(CambiarConfigDeArchivos{publicar});
+  REQUIRE(ana.esperar<ConfigDeArchivosDelServidor>());
+  const auto segunda = subir(conexion, 2, canal, "roto2.txt", std::vector<std::uint8_t>(roto.begin(), roto.end()));
+  REQUIRE(segunda.terminada);
+  const auto mensaje = publicado(ana);
+  REQUIRE(mensaje);
+  CHECK(mensaje->adjunto->marca == static_cast<std::uint8_t>(EstadoArchivo::sin_analizar));
+}
+
+TEST_CASE("Los archivos de los mensajes vencidos se marcan para borrar, y con No guardar a las 24 horas") {
+  auto base = ventrik::servidor::Base::abrir(L"", "General");
+  REQUIRE(base);
+  const auto canal = base->crear_canal("charla", TipoCanal::texto);
+  REQUIRE(canal);
+  const auto fila = [&](std::uint8_t semilla, std::uint64_t hora) {
+    ventrik::servidor::ArchivoGuardado archivo;
+    archivo.id[0] = semilla;
+    archivo.canal = *canal;
+    archivo.tamano = 10;
+    archivo.estado = EstadoArchivo::analizando;
+    archivo.datos = ventrik::servidor::armar_datos({"a.txt", TipoArchivo::texto, {}});
+    REQUIRE(base->guardar_archivo(archivo));
+    REQUIRE(base->publicar_archivo(archivo.id, EstadoArchivo::sin_analizar, semilla, "Ana", hora));
+    return archivo.id;
+  };
+  const std::uint64_t ahora = 100ull * ventrik::servidor::kMsPorDia;
+  const auto viejo = fila(1, ahora - 2 * ventrik::servidor::kMsPorDia);
+  const auto nuevo = fila(2, ahora - 1000);
+  REQUIRE(base->guardar_mensaje(*canal, 3, "Ana", ahora - 1000, "hola"));
+  REQUIRE(base->cambiar_retencion(ventrik::servidor::Retencion::no_guardar));
+  base->borrar_viejos(ahora);
+  CHECK(base->archivo(viejo)->estado == EstadoArchivo::por_borrar);
+  CHECK(base->archivo(nuevo)->estado == EstadoArchivo::sin_analizar);
+  const auto historial = base->historial({*canal, 0, Sentido::viejos, 10}, kMaximoCuerpo);
+  REQUIRE(historial.mensajes.size() == 1);
+  CHECK(historial.mensajes[0].adjunto);
+}

@@ -978,3 +978,5 @@ negado_subidas_bloqueadas = The antivirus blocked several of your files: you can
 negado_huella_distinta = The file arrived different from how it left: send it again.
 negado_ya_no_esta = That file is no longer on the server.
 negado_demasiado_lento = The file was going too slowly and was stopped.
+servidor_archivos_pase_invalido = Invalid or expired file pass, from
+servidor_archivos_bloqueado = The antivirus blocked a file uploaded by {1}.

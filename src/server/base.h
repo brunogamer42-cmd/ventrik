@@ -104,7 +104,7 @@ using protocolo::kCanalGeneral;
 class Base {
  public:
   static std::unique_ptr<Base> abrir(const std::wstring& archivo, const std::string& nombre_general,
-                                     cifrado::Secreto clave_historial = {});
+                                     cifrado::Secreto clave_historial = {}, cifrado::Secreto clave_archivos = {});
   ~Base();
   Base(const Base&) = delete;
   Base& operator=(const Base&) = delete;
@@ -179,7 +179,7 @@ class Base {
   };
 
  public:
-  Base(Llave, sqlite3* base, cifrado::Secreto clave_historial);
+  Base(Llave, sqlite3* base, cifrado::Secreto clave_historial, cifrado::Secreto clave_archivos = {});
 
  private:
   enum class Sentencia : std::size_t {
@@ -198,11 +198,13 @@ class Base {
 
   bool es_su_hilo() const;
   bool limpiar_equipos_nuevos(const ClaveDeUsuario& clave);
+  std::optional<protocolo::Adjunto> adjunto_de(gsl::span<const std::uint8_t> id);
   sqlite3_stmt* preparada(Sentencia cual);
   bool correr(Sentencia cual);
 
   sqlite3* base_;
   cifrado::Secreto clave_historial_;
+  cifrado::Secreto clave_archivos_;
   unsigned long hilo_;
   std::array<sqlite3_stmt*, static_cast<std::size_t>(Sentencia::total)> preparadas_{};
   std::int64_t cambios_asentados_ = 0;
@@ -218,13 +220,14 @@ class ServicioBase {
   ServicioBase& operator=(const ServicioBase&) = delete;
 
   bool arrancar(std::wstring archivo, std::string nombre_general, const red::Despertador& despertador,
-                cifrado::Secreto clave_historial = {});
+                cifrado::Secreto clave_historial = {}, cifrado::Secreto clave_archivos = {});
   bool pedir(Trabajo trabajo, bool sola = false);
   void limitar(std::size_t maximo);
   void atender_respuestas();
 
  private:
-  void trabajar(std::wstring archivo, std::string nombre_general, cifrado::Secreto clave_historial);
+  void trabajar(std::wstring archivo, std::string nombre_general, cifrado::Secreto clave_historial,
+                cifrado::Secreto clave_archivos);
 
   const red::Despertador* despertador_ = nullptr;
   std::mutex candado_;

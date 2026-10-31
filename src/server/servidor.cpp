@@ -12,10 +12,12 @@
 
 #include "common/archivos.h"
 #include "common/cifrado/clave.h"
+#include "common/cifrado/inicio.h"
 #include "common/cifrado/llave.h"
 #include "common/protocol/hostear.h"
 #include "common/cifrado/totp.h"
 #include "common/texto.h"
+#include "common/utf.h"
 
 namespace ventrik::servidor {
 namespace {
@@ -59,7 +61,27 @@ cifrado::Secreto sacar_contrasena(std::string& texto) {
 }
 constexpr std::chrono::hours kCadaCuantoVencer{1};
 
-enum class Estado { cifrando, saludando, presentando, comprobando, conectada, cerrando };
+enum class Estado { cifrando, saludando, presentando, comprobando, conectada, cerrando, archivos };
+
+template <std::size_t N>
+bool iguales_en_tiempo_fijo(const std::array<std::uint8_t, N>& a, const std::array<std::uint8_t, N>& b) {
+  std::uint8_t diferencia = 0;
+  for (std::size_t i = 0; i < N; ++i) {
+    diferencia = static_cast<std::uint8_t>(diferencia | (a[i] ^ b[i]));
+  }
+  return diferencia == 0;
+}
+
+bool mismos_canales(const std::vector<Canal>& a, const std::vector<Canal>& b) {
+  return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](const Canal& x, const Canal& y) {
+           return x.id == y.id && x.tipo == y.tipo && x.solo_admins == y.solo_admins;
+         });
+}
+
+std::uint32_t ms_entre(std::chrono::steady_clock::time_point desde, std::chrono::steady_clock::time_point hasta) {
+  const auto pasados = std::chrono::duration_cast<std::chrono::milliseconds>(hasta - desde).count();
+  return static_cast<std::uint32_t>(std::clamp<long long>(pasados, 0, 0xFFFFFFFFLL));
+}
 
 Derivar derivar_de(cifrado::SesionTls& tls) {
   return [&tls](gsl::span<const std::uint8_t> identidad, gsl::span<std::uint8_t> clave) {
@@ -122,8 +144,12 @@ bool es_identidad_corta(const ClaveDeUsuario& clave, std::string_view texto) {
 bool aplicar_en_la_base(Base& base, const Seguridad& seguridad) {
   const bool sin_historial = seguridad.opciones[Opcion::sin_historial] != 0;
   const Retencion antes = base.retencion();
+  protocolo::ConfigDeArchivos elegida;
+  if (!base.leer_config_de_archivos(elegida)) {
+    elegida = protocolo::ConfigDeArchivos{};
+  }
   const Retencion retencion = sin_historial                     ? Retencion::no_guardar
-                              : antes == Retencion::no_guardar ? Retencion::siempre
+                              : antes == Retencion::no_guardar ? static_cast<Retencion>(elegida.retencion)
                                                                : antes;
   const bool retenido = retencion == antes || base.cambiar_retencion(retencion);
   if (retenido && retencion != antes && sin_historial) {
@@ -200,6 +226,18 @@ struct Servidor::Conexion {
   Cubeta pedidos;
   Cubeta historial;
   Cubeta entrar_a_la_voz;
+  Cubeta pases;
+  std::optional<protocolo::Pase32> pase;
+  Reloj::time_point pase_vence{};
+  bool con_archivos = false;
+  std::optional<PermisoDeArchivos> permiso_enviado;
+  std::vector<std::uint8_t> sobrante;
+  std::uint64_t ping_marca = 0;
+  Reloj::time_point ping_enviado{};
+  bool ping_pendiente = false;
+  std::uint32_t demora_base_ms = 0;
+  Reloj::time_point demora_base_desde{};
+  std::uint32_t demora_de_mas_ms = 0;
 };
 
 Servidor::Servidor(cifrado::IdentidadServidor& identidad, Opciones opciones, Avisar avisar)
@@ -221,7 +259,8 @@ bool Servidor::escuchar() {
   }
   if (std::any_of(configs_.begin(), configs_.end(), [](const auto& config) { return !config; }) || !despertador_.ok() ||
       !protocolo::armar_mensaje(protocolo::CadenaDeClaves{opciones_.cadena}, marco_cadena_) ||
-      !base_.arrancar(opciones_.archivo_base, opciones_.nombre_general, despertador_, std::move(clave_historial_))) {
+      !base_.arrancar(opciones_.archivo_base, opciones_.nombre_general, despertador_, std::move(clave_historial_),
+                      cifrado::copiar(clave_archivos_.bytes()))) {
     return false;
   }
   struct Cargado {
@@ -239,6 +278,9 @@ bool Servidor::escuchar() {
     std::string permitido;
     bool rehacer = false;
     bool bien = false;
+    protocolo::ConfigDeArchivos config_archivos;
+    std::vector<ArchivoGuardado> archivos;
+    std::string carpeta_archivos;
   };
   std::promise<Cargado> cargado;
   auto futuro = cargado.get_future();
@@ -276,16 +318,31 @@ bool Servidor::escuchar() {
             permitido = usuario.nombre;
           }
         }
+        protocolo::ConfigDeArchivos config_archivos;
+        if (!base.leer_config_de_archivos(config_archivos)) {
+          config_archivos = protocolo::ConfigDeArchivos{};
+        }
+        std::vector<ArchivoGuardado> archivos;
+        for (auto estado = static_cast<int>(protocolo::EstadoArchivo::subiendo);
+             estado <= static_cast<int>(protocolo::kUltimoEstadoArchivo); ++estado) {
+          auto en_estado = base.archivos_en(static_cast<protocolo::EstadoArchivo>(estado));
+          bien = en_estado.has_value() && bien;
+          for (auto& archivo : en_estado.value_or(std::vector<ArchivoGuardado>())) {
+            archivos.push_back(std::move(archivo));
+          }
+        }
         cargado.set_value({base.canales(), base.retencion(), std::move(usuarios), base.texto_guardado("nombre"),
                            base.texto_guardado("contrasena"), base.historial_cifrado(), seguridad,
                            base.segundos_pasos(), base.llaves(), base.generaciones_sueltas(), quitado, permitido,
-                           base.texto_guardado("rehacer_contrasena") == "1", bien});
+                           base.texto_guardado("rehacer_contrasena") == "1", bien, config_archivos,
+                           std::move(archivos), base.texto_guardado("carpeta_archivos")});
         return {};
       }, true)) {
     return false;
   }
   auto [canales, retencion, usuarios, nombre, contrasena, cifra, seguridad, segundos, llaves, sueltas, quitado, permitido,
-        rehacer, bien] = futuro.get();
+        rehacer, bien, config_archivos, archivos, carpeta_archivos] = futuro.get();
+  config_archivos_ = config_archivos;
   contrasena_ = contrasena.empty() ? std::nullopt : leer_contrasena(contrasena);
   if (!bien || !usuarios || !segundos || !llaves || !sueltas || (!contrasena.empty() && !contrasena_)) {
     return false;
@@ -352,6 +409,22 @@ bool Servidor::escuchar() {
     escribir_archivo_completo(opciones_.archivo_publico, datos_publicos());
   }
   base_.limitar(opciones_.pedidos_en_la_base);
+  if (!opciones_.archivos.carpeta.empty()) {
+    if (!carpeta_archivos.empty() && !a_utf16(carpeta_archivos).empty()) {
+      opciones_.archivos.carpeta = a_utf16(carpeta_archivos) + kSubcarpetaArchivos;
+    }
+    std::optional<cifrado::Boveda> maestra;
+    if (clave_archivos_.size() == cifrado::kBytesBoveda) {
+      maestra.emplace(cifrado::copiar(clave_archivos_.bytes()));
+    }
+    archivos_ = std::make_unique<Archivos>(
+        opciones_.archivos, [this](ServicioBase::Trabajo trabajo) { return base_.pedir(std::move(trabajo)); },
+        despertador_);
+    canales_enviados_ = canales_;
+    if (!archivos_->arrancar(std::move(archivos), std::move(maestra), reglas_de_archivos(), canales_)) {
+      archivos_.reset();
+    }
+  }
   return true;
 }
 
@@ -439,6 +512,7 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
     vencer_identidades();
     terminar_comprobaciones();
     base_.atender_respuestas();
+    atender_archivos();
     for (std::size_t i = 0; i < conexiones_.size(); ++i) {
       auto& conexion = *conexiones_[i];
       const auto s = static_cast<SOCKET>(conexion.socket.get());
@@ -451,6 +525,8 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
       aceptar_nuevas();
     }
     avisar_novedades();
+    sincronizar_archivos();
+    medir_freno();
 
     const auto despues = Reloj::now();
     for (auto& conexion : conexiones_) {
@@ -488,6 +564,9 @@ void Servidor::quitar_terminadas() {
       se_fueron.push_back(conexion->id);
       avisar(Evento::salio, *conexion);
       anotar_salida(conexion->clave);
+      if (conexion->con_archivos && archivos_) {
+        archivos_->cerrar(conexion->id);
+      }
     }
   }
   conexiones_.erase(std::remove_if(conexiones_.begin(), conexiones_.end(),
@@ -631,7 +710,7 @@ void Servidor::avanzar(Conexion& conexion) {
   std::array<std::uint8_t, 4096> recibido{};
   int lecturas = 0;
   bool corto_por_tope = false;
-  while (!conexion.terminar && conexion.estado != Estado::cerrando) {
+  while (!conexion.terminar && conexion.estado != Estado::cerrando && conexion.estado != Estado::archivos) {
     if (lecturas++ == kLecturasPorVuelta) {
       corto_por_tope = true;
       break;
@@ -646,9 +725,12 @@ void Servidor::avanzar(Conexion& conexion) {
         if (lleva_contrasena(marco->tipo)) {
           cifrado::borrar(marco->cuerpo);
         }
-        if (conexion.terminar || conexion.estado == Estado::cerrando) {
+        if (conexion.terminar || conexion.estado == Estado::cerrando || conexion.estado == Estado::archivos) {
           break;
         }
+      }
+      if (conexion.estado == Estado::archivos) {
+        conexion.sobrante.assign(datos.begin(), datos.end());
       }
       cifrado::borrar(gsl::span<std::uint8_t>(recibido).first(leidos));
       if (conexion.ensamblador.error()) {
@@ -669,6 +751,10 @@ void Servidor::avanzar(Conexion& conexion) {
       conexion.terminar = true;
     }
     break;
+  }
+  if (conexion.estado == Estado::archivos) {
+    entregar_archivos(conexion);
+    return;
   }
   conexion.datos_guardados = corto_por_tope && !conexion.terminar &&
                              conexion.tls->hay_datos_guardados();
@@ -700,6 +786,7 @@ void Servidor::atender(Conexion& conexion, const protocolo::Marco& marco) {
     case Estado::cifrando:
     case Estado::comprobando:
     case Estado::cerrando:
+    case Estado::archivos:
       return;
   }
 }
@@ -763,6 +850,10 @@ void Servidor::atender_hola(Conexion& conexion, const protocolo::Marco& marco) {
 }
 
 void Servidor::atender_presentacion(Conexion& conexion, const protocolo::Marco& marco) {
+  if (marco.tipo == static_cast<std::uint16_t>(TipoMensaje::abrir_con_pase)) {
+    atender_pase(conexion, marco);
+    return;
+  }
   auto presentacion =
       marco.tipo == static_cast<std::uint16_t>(TipoMensaje::presentarse)
           ? protocolo::leer_mensaje<protocolo::Presentarse>(marco.cuerpo)
@@ -951,6 +1042,7 @@ void Servidor::continuar_presentacion(Conexion& conexion, protocolo::Presentarse
   conexion.pedidos = Cubeta(opciones_.rafaga_pedidos, opciones_.pedidos_por_segundo, ahora);
   conexion.historial = Cubeta(opciones_.rafaga_historial, opciones_.historial_por_segundo, ahora);
   conexion.entrar_a_la_voz = Cubeta(opciones_.rafaga_entrar_a_la_voz, opciones_.entrar_a_la_voz_por_segundo, ahora);
+  conexion.pases = Cubeta(opciones_.rafaga_pases, opciones_.pases_por_segundo, ahora);
   conexion.ensamblador.cambiar_maximo(protocolo::kMaximoCuerpo);
   conexion.ve_la_sala = !restringida(conexion);
 
@@ -971,6 +1063,7 @@ void Servidor::continuar_presentacion(Conexion& conexion, protocolo::Presentarse
     }
   }
   encolar(conexion, presentado);
+  encolar(conexion, politica());
   difundir(protocolo::UsuarioEntro{conexion.info()}, conexion.id);
   proteccion_.saludo_completo(conexion.origen.ipv4, ahora);
   avisar(Evento::presentada, conexion);
@@ -990,6 +1083,10 @@ void Servidor::atender_pedido(Conexion& conexion, const protocolo::Marco& marco)
   }
   if (tipo == TipoMensaje::enviar_chat) {
     enviar_chat(conexion, marco);
+    return;
+  }
+  if (tipo == TipoMensaje::pong) {
+    atender_pong(conexion, marco);
     return;
   }
   if (!conexion.pedidos.tomar(Reloj::now()) ||
@@ -1061,6 +1158,15 @@ void Servidor::atender_pedido(Conexion& conexion, const protocolo::Marco& marco)
       return;
     case TipoMensaje::cambiar_config_seguridad:
       cambiar_config_seguridad(conexion, marco);
+      return;
+    case TipoMensaje::pedir_pase:
+      pedir_pase(conexion, marco);
+      return;
+    case TipoMensaje::cambiar_config_de_archivos:
+      cambiar_config_de_archivos(conexion, marco);
+      return;
+    case TipoMensaje::pedir_config_de_archivos:
+      pedir_config_de_archivos(conexion, marco);
       return;
     case TipoMensaje::ping:
       if (const auto ping = protocolo::leer_mensaje<protocolo::Ping>(marco.cuerpo)) {
@@ -1938,6 +2044,10 @@ void Servidor::aplicar_seguridad(const Seguridad& nueva) {
     }
   }
   renovar(con_voz);
+  if (archivos_) {
+    archivos_->reglas(reglas_de_archivos());
+  }
+  difundir(politica());
 }
 
 void Servidor::cambiar_nombre_servidor(Conexion& conexion, const protocolo::Marco& marco) {
@@ -2440,6 +2550,10 @@ void Servidor::vencer_identidades() {
 
 void Servidor::desplazar(Conexion& conexion) {
   const std::uint32_t id = conexion.id;
+  if (conexion.con_archivos && archivos_) {
+    archivos_->cerrar(id);
+  }
+  conexion.con_archivos = false;
   encolar(conexion, protocolo::Desplazado{});
   avisar(Evento::desplazada, conexion);
   cerrar_con_respuesta(conexion);
@@ -2538,6 +2652,345 @@ bool Servidor::enviar_pendiente(Conexion& conexion) {
     conexion.terminar = true;
   }
   return !conexion.terminar;
+}
+
+void Servidor::atender_pase(Conexion& conexion, const protocolo::Marco& marco) {
+  const auto pedido = protocolo::leer_mensaje<protocolo::AbrirConPase>(marco.cuerpo);
+  const auto ahora = Reloj::now();
+  Conexion* duena = nullptr;
+  for (const auto& otra : conexiones_) {
+    if (pedido && archivos_ && otra->estado == Estado::conectada && !otra->terminar && otra->pase &&
+        otra->origen.ipv4 == conexion.origen.ipv4 && ahora < otra->pase_vence && !restringida(*otra) &&
+        iguales_en_tiempo_fijo(*otra->pase, pedido->pase)) {
+      duena = otra.get();
+    }
+  }
+  if (duena == nullptr) {
+    avisar(Evento::pase_invalido, conexion.origen);
+    falla(conexion.origen);
+    conexion.terminar = true;
+    return;
+  }
+  cifrado::borrar(*duena->pase);
+  duena->pase.reset();
+  duena->con_archivos = true;
+  duena->permiso_enviado = permiso_de(*duena);
+  conexion.id = duena->id;
+  conexion.clave = duena->clave;
+  conexion.estado = Estado::archivos;
+  proteccion_.saludo_completo(conexion.origen.ipv4, ahora);
+}
+
+void Servidor::entregar_archivos(Conexion& conexion) {
+  conexion.terminar = true;
+  const Conexion* duena = buscar_conectada(conexion.id);
+  if (!archivos_ || duena == nullptr) {
+    return;
+  }
+  ConexionEntregada entregada;
+  entregada.control = conexion.id;
+  entregada.clave = conexion.clave;
+  entregada.origen = conexion.origen;
+  entregada.socket = std::move(conexion.socket);
+  entregada.tls = std::move(conexion.tls);
+  entregada.sobrante = std::move(conexion.sobrante);
+  entregada.salida.assign(conexion.salida.begin() + static_cast<std::ptrdiff_t>(conexion.enviado),
+                          conexion.salida.end());
+  entregada.permiso = permiso_de(*duena);
+  archivos_->entregar(std::move(entregada));
+}
+
+void Servidor::pedir_pase(Conexion& conexion, const protocolo::Marco& marco) {
+  if (!protocolo::leer_mensaje<protocolo::PedirPase>(marco.cuerpo)) {
+    error_de_protocolo(conexion);
+    return;
+  }
+  if (!archivos_) {
+    negar(conexion, TipoMensaje::pedir_pase, MotivoNegado::sin_permiso);
+    return;
+  }
+  if (!conexion.pases.tomar(Reloj::now())) {
+    negar(conexion, TipoMensaje::pedir_pase, MotivoNegado::demasiado_rapido);
+    return;
+  }
+  protocolo::Pase pase;
+  if (cifrado::aleatorio(nullptr, pase.pase.data(), pase.pase.size()) != 0) {
+    negar(conexion, TipoMensaje::pedir_pase, MotivoNegado::lleno);
+    return;
+  }
+  if (conexion.pase) {
+    cifrado::borrar(*conexion.pase);
+  }
+  conexion.pase = pase.pase;
+  conexion.pase_vence = Reloj::now() + opciones_.pase_vence;
+  encolar(conexion, pase);
+}
+
+void Servidor::cambiar_config_de_archivos(Conexion& conexion, const protocolo::Marco& marco) {
+  const auto pedido = protocolo::leer_mensaje<protocolo::CambiarConfigDeArchivos>(marco.cuerpo);
+  if (!pedido) {
+    error_de_protocolo(conexion);
+    return;
+  }
+  const auto yo = registrado_de(conexion.clave);
+  if (!conexion.es_dueno() || (yo != registrados_.end() && pide_segundo_paso(yo->guardado) &&
+                               !conexion.segundo_paso_listo(*yo) && !conexion.puede_configurar)) {
+    negar(conexion, TipoMensaje::cambiar_config_de_archivos, MotivoNegado::sin_permiso);
+    return;
+  }
+  const std::uint32_t quien = conexion.id;
+  const protocolo::ConfigDeArchivos config = pedido->config;
+  const bool pedido_aceptado = base_.pedir([this, quien, config](Base& base) -> std::function<void()> {
+    const bool sin_historial = base.retencion() == Retencion::no_guardar;
+    const bool hecho = base.guardar_config_de_archivos(config) &&
+                       (sin_historial || base.cambiar_retencion(static_cast<Retencion>(config.retencion)));
+    return [this, quien, config, hecho, retencion = base.retencion()] {
+      if (!hecho) {
+        avisar(Evento::error_base, red::Direccion{});
+        if (Conexion* conexion = buscar_conectada(quien)) {
+          negar(*conexion, TipoMensaje::cambiar_config_de_archivos, MotivoNegado::lleno);
+        }
+        return;
+      }
+      config_archivos_ = config;
+      retencion_ = retencion;
+      if (archivos_) {
+        archivos_->reglas(reglas_de_archivos());
+      }
+      difundir(politica());
+      for (auto& otra : conexiones_) {
+        if (otra->estado == Estado::conectada && !otra->terminar && otra->es_dueno()) {
+          encolar(*otra, config_de_archivos());
+        }
+      }
+    };
+  });
+  if (!pedido_aceptado) {
+    negar(conexion, TipoMensaje::cambiar_config_de_archivos, MotivoNegado::lleno);
+  }
+}
+
+void Servidor::pedir_config_de_archivos(Conexion& conexion, const protocolo::Marco& marco) {
+  if (!protocolo::leer_mensaje<protocolo::PedirConfigDeArchivos>(marco.cuerpo)) {
+    error_de_protocolo(conexion);
+    return;
+  }
+  if (!conexion.es_dueno()) {
+    negar(conexion, TipoMensaje::pedir_config_de_archivos, MotivoNegado::sin_permiso);
+    return;
+  }
+  encolar(conexion, config_de_archivos());
+}
+
+void Servidor::atender_pong(Conexion& conexion, const protocolo::Marco& marco) {
+  const auto pong = protocolo::leer_mensaje<protocolo::Pong>(marco.cuerpo);
+  if (!pong) {
+    error_de_protocolo(conexion);
+    return;
+  }
+  if (!conexion.ping_pendiente || pong->marca != conexion.ping_marca) {
+    return;
+  }
+  const auto ahora = Reloj::now();
+  const std::uint32_t demora = ms_entre(conexion.ping_enviado, ahora);
+  conexion.ping_pendiente = false;
+  if (conexion.demora_base_desde == Reloj::time_point{} || ahora - conexion.demora_base_desde >= opciones_.olvidar_demora ||
+      demora <= conexion.demora_base_ms) {
+    conexion.demora_base_ms = demora;
+    conexion.demora_base_desde = ahora;
+  }
+  conexion.demora_de_mas_ms = std::max(conexion.demora_de_mas_ms, demora - conexion.demora_base_ms);
+}
+
+protocolo::PoliticaDeArchivos Servidor::politica() const {
+  protocolo::PoliticaDeArchivos resultado;
+  resultado.tamano_maximo = archivos_ && config_archivos_.tamano < protocolo::kTamanosMaximos.size()
+                               ? protocolo::kTamanosMaximos[config_archivos_.tamano]
+                               : 0;
+  const ReglasDeArchivos reglas = reglas_de_archivos();
+  resultado.antivirus = archivos_ && reglas.antivirus && static_cast<bool>(opciones_.archivos.antivirus);
+  resultado.si_no_se_puede = config_archivos_.si_no_se_puede;
+  resultado.rechaza_comprimidos = reglas.rechaza_comprimidos;
+  resultado.comparte_base = archivos_ && reglas.comparte_base;
+  resultado.retencion = static_cast<std::uint8_t>(retencion_);
+  return resultado;
+}
+
+protocolo::ConfigDeArchivosDelServidor Servidor::config_de_archivos() const {
+  protocolo::ConfigDeArchivosDelServidor config;
+  config.config = config_archivos_;
+  const std::string carpeta = a_utf8(opciones_.archivos.carpeta);
+  config.carpeta = carpeta.size() <= protocolo::kMaximoBytesCarpeta ? carpeta : std::string();
+  const bool con_antivirus = seguridad_.opciones[Opcion::antivirus] != 0 && archivos_;
+  const bool hay_antivirus = static_cast<bool>(opciones_.archivos.antivirus);
+  config.antivirus = !con_antivirus  ? protocolo::EstadoAntivirus::apagado
+                     : hay_antivirus ? archivos_->estado_antivirus()
+                                     : protocolo::EstadoAntivirus::falta;
+  const std::string_view version = antivirus::version_de_clamav();
+  const bool version_valida =
+      version.size() <= protocolo::kMaximoBytesVersionAntivirus && std::all_of(version.begin(), version.end(), [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '.' || c == '-' ||
+               c == '_';
+      });
+  config.version_antivirus = con_antivirus && hay_antivirus && version_valida ? std::string(version) : std::string();
+  config.fecha_base_ms = archivos_ ? archivos_->fecha_de_la_base_ms() : 0;
+  return config;
+}
+
+ReglasDeArchivos Servidor::reglas_de_archivos() const {
+  ReglasDeArchivos reglas;
+  reglas.config = config_archivos_;
+  reglas.cifrar = historial_cifrado_;
+  reglas.antivirus = seguridad_.opciones[Opcion::antivirus] != 0;
+  reglas.rechaza_comprimidos = seguridad_.opciones[Opcion::rechazar_comprimidos] != 0;
+  reglas.comparte_base = reglas.antivirus && !reglas.rechaza_comprimidos && static_cast<bool>(opciones_.archivos.antivirus) &&
+                         static_cast<bool>(opciones_.archivos.base_de_virus);
+  return reglas;
+}
+
+PermisoDeArchivos Servidor::permiso_de(const Conexion& conexion) const {
+  const auto yo = std::find_if(registrados_.begin(), registrados_.end(),
+                               [&conexion](const Registrado& cual) { return cual.guardado.clave == conexion.clave; });
+  return PermisoDeArchivos{conexion.persona(), restringida(conexion),
+                           yo == registrados_.end() ? 0 : yo->guardado.creado_ms};
+}
+
+void Servidor::atender_archivos() {
+  if (!archivos_) {
+    return;
+  }
+  for (const NovedadDeArchivos& novedad : archivos_->novedades()) {
+    if (const auto* listo = std::get_if<ParaPublicar>(&novedad)) {
+      publicar_archivo(*listo);
+    } else if (const auto* estado = std::get_if<EstadoParaElAutor>(&novedad)) {
+      for (auto& conexion : conexiones_) {
+        if (conexion->estado == Estado::conectada && !conexion->terminar && conexion->clave == estado->autor) {
+          encolar(*conexion, estado->estado);
+        }
+      }
+    } else if (const auto* bloqueo = std::get_if<AvisoDeBloqueo>(&novedad)) {
+      avisar_bloqueo(*bloqueo);
+    } else if (const auto* cerrados = std::get_if<ArchivosCerrados>(&novedad)) {
+      if (Conexion* conexion = buscar_conectada(cerrados->control)) {
+        conexion->con_archivos = false;
+        conexion->permiso_enviado.reset();
+      }
+    }
+  }
+}
+
+void Servidor::publicar_archivo(const ParaPublicar& listo) {
+  const auto yo = registrado_de(listo.autor);
+  Canal* canal = buscar_canal(canales_, listo.canal);
+  if (yo == registrados_.end() || canal == nullptr ||
+      (canal->solo_admins && !yo->guardado.dueno && !yo->guardado.admin)) {
+    archivos_->publicado(listo.id, false);
+    return;
+  }
+  protocolo::MensajeChat mensaje;
+  mensaje.canal = listo.canal;
+  mensaje.numero = ++canal->contador;
+  mensaje.autor = yo->guardado.nombre;
+  mensaje.hora_ms = ahora_ms();
+  mensaje.adjunto = listo.adjunto;
+  for (const auto& conexion : conexiones_) {
+    if (conexion->estado == Estado::conectada && !conexion->terminar && conexion->clave == listo.autor) {
+      mensaje.autor_id = conexion->id;
+    }
+  }
+  const protocolo::IdArchivo id = listo.id;
+  const auto estado = static_cast<protocolo::EstadoArchivo>(listo.adjunto.marca);
+  const bool pedido_aceptado = base_.pedir([this, mensaje, id, estado](Base& base) mutable {
+    const auto guardado = base.publicar_archivo(id, estado, mensaje.numero, mensaje.autor, mensaje.hora_ms);
+    return std::function<void()>([this, mensaje, id, guardado]() mutable {
+      if (archivos_) {
+        archivos_->publicado(id, guardado.has_value());
+      }
+      if (guardado) {
+        mensaje.id = *guardado;
+        difundir_chat(mensaje);
+      }
+    });
+  });
+  if (!pedido_aceptado) {
+    --canal->contador;
+    archivos_->publicado(id, false);
+  }
+}
+
+void Servidor::avisar_bloqueo(const AvisoDeBloqueo& bloqueo) {
+  const auto yo = registrado_de(bloqueo.autor);
+  const std::string quien = yo != registrados_.end() ? yo->guardado.nombre : std::string();
+  const protocolo::AvisoDeSeguridad aviso{protocolo::Seguridad::archivo_bloqueado, ahora_ms(), quien,
+                                          es_nombre_valido(bloqueo.detalle) ? bloqueo.detalle : std::string()};
+  anotar(aviso);
+  for (const Registrado& registrado : registrados_) {
+    if (registrado.guardado.dueno || registrado.guardado.admin) {
+      avisar_a(registrado.guardado.clave, aviso);
+    }
+  }
+  if (avisar_) {
+    avisar_(Evento::archivo_bloqueado, red::Direccion{}, quien);
+  }
+}
+
+void Servidor::sincronizar_archivos() {
+  if (!archivos_) {
+    return;
+  }
+  if (!mismos_canales(canales_, canales_enviados_)) {
+    canales_enviados_ = canales_;
+    archivos_->canales(canales_);
+  }
+  for (auto& conexion : conexiones_) {
+    if (conexion->estado != Estado::conectada || conexion->terminar || !conexion->con_archivos) {
+      continue;
+    }
+    const PermisoDeArchivos permiso = permiso_de(*conexion);
+    if (!conexion->permiso_enviado || !(*conexion->permiso_enviado == permiso)) {
+      conexion->permiso_enviado = permiso;
+      archivos_->permiso(conexion->id, permiso);
+    }
+  }
+}
+
+void Servidor::medir_freno() {
+  const auto ahora = Reloj::now();
+  if (!archivos_ || ahora < proximo_freno_) {
+    return;
+  }
+  proximo_freno_ = ahora + opciones_.cada_cuanto_freno;
+  const bool pasan = archivos_->pasan_archivos();
+  if (!pasan && !freno_activo_) {
+    return;
+  }
+  freno_activo_ = pasan;
+  std::uint32_t de_mas = 0;
+  for (auto& conexion : conexiones_) {
+    if (conexion->estado != Estado::conectada || conexion->terminar || conexion->canal == 0) {
+      conexion->ping_pendiente = false;
+      continue;
+    }
+    if (conexion->ping_pendiente) {
+      const std::uint32_t esperando = ms_entre(conexion->ping_enviado, ahora);
+      de_mas = std::max(de_mas, esperando - std::min(esperando, conexion->demora_base_ms));
+    }
+    de_mas = std::max(de_mas, conexion->demora_de_mas_ms);
+    conexion->demora_de_mas_ms = 0;
+    if (!pasan) {
+      conexion->ping_pendiente = false;
+      continue;
+    }
+    std::uint64_t marca = 0;
+    if (cifrado::aleatorio(nullptr, reinterpret_cast<unsigned char*>(&marca), sizeof(marca)) != 0) {
+      continue;
+    }
+    conexion->ping_marca = marca;
+    conexion->ping_enviado = ahora;
+    conexion->ping_pendiente = true;
+    encolar(*conexion, protocolo::Ping{marca});
+  }
+  archivos_->demora(pasan ? de_mas : 0);
 }
 
 }

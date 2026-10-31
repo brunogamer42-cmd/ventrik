@@ -124,7 +124,9 @@ void revisar(Base& base, const ventrik::protocolo::PedirHistorial& pedido) {
   std::uint64_t anterior = !nuevos && pedido.desde == 0 ? UINT64_MAX : pedido.desde;
   for (const auto& mensaje : historial.mensajes) {
     exigir(nuevos ? mensaje.id > anterior : mensaje.id < anterior);
-    exigir(ventrik::es_nombre_valido(mensaje.autor) && ventrik::es_chat_valido(mensaje.texto));
+    exigir(ventrik::es_nombre_valido(mensaje.autor) &&
+           (ventrik::es_chat_valido(mensaje.texto) || (mensaje.adjunto && mensaje.texto.empty())));
+    exigir(!mensaje.adjunto || ventrik::protocolo::es_nombre_de_adjunto_valido(mensaje.adjunto->nombre));
     anterior = mensaje.id;
   }
   std::vector<std::uint8_t> marco;

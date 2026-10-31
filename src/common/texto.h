@@ -13,6 +13,8 @@ bool es_nombre_valido(std::string_view nombre);
 
 bool es_chat_valido(std::string_view texto);
 
+bool solo_caracteres_visibles(std::string_view texto);
+
 std::wstring nombre_para_comparar(std::string_view nombre);
 
 }

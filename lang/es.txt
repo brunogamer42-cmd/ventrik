@@ -978,3 +978,5 @@ negado_subidas_bloqueadas = El antivirus bloqueó varios archivos tuyos: no pod�
 negado_huella_distinta = El archivo llegó distinto de como salió: mandalo de nuevo.
 negado_ya_no_esta = Ese archivo ya no está en el servidor.
 negado_demasiado_lento = El archivo pasaba demasiado lento y se cortó.
+servidor_archivos_pase_invalido = Pase de archivos inválido o vencido, desde
+servidor_archivos_bloqueado = El antivirus bloqueó un archivo que subió {1}.
