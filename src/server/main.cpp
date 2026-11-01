@@ -671,6 +671,11 @@ int wmain(int cantidad, wchar_t** argumentos) {
   opciones.archivo_base = archivo_base;
   opciones.archivo_publico = carpeta + ventrik::protocolo::kArchivoPublico;
   opciones.archivos.carpeta = carpeta + ventrik::servidor::kSubcarpetaArchivos;
+  ventrik::antivirus::Opciones clamav;
+  clamav.clamav = {ventrik::antivirus::carpeta_de_programas(ventrik::antivirus::kCarpetaClamav),
+                   ventrik::antivirus::huellas_de_clamav()};
+  clamav.carpeta_base = ventrik::antivirus::carpeta_base_de_la_pc();
+  ventrik::servidor::usar_clamav(opciones.archivos, std::move(clamav), !ventrik::es_windows_xp());
   opciones.cifrar_historial = cifrar_historial;
   opciones.segundo_paso = segundo_paso;
   opciones.quitar_segundo_paso = quitar_segundo_paso;

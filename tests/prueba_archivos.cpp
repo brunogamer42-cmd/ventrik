@@ -8,6 +8,7 @@
 
 #include <windows.h>
 
+#include "antivirus_falso.h"
 #include "cliente_de_prueba.h"
 #include "common/archivos.h"
 #include "common/cifrado/codigo_dueno.h"
@@ -18,6 +19,7 @@
 using namespace prueba;
 using namespace ventrik::protocolo;
 using ventrik::servidor::Evento;
+namespace falso = ventrik::antivirus::falso;
 
 namespace {
 class AntivirusDePrueba : public ventrik::antivirus::Antivirus {
@@ -59,13 +61,32 @@ struct Montaje {
   }
   ~Montaje() {
     servidor.reset();
-    borrar_carpeta(carpeta);
+    falso::borrar_recursivo(carpeta);
   }
 
   std::wstring carpeta;
   std::optional<ventrik::cifrado::CodigoDueno> codigo;
   std::unique_ptr<ServidorDePrueba> servidor;
 };
+
+ventrik::Seguridad con_antivirus() {
+  ventrik::Seguridad seguridad;
+  seguridad.nivel = ventrik::Nivel::personalizado;
+  seguridad.opciones[ventrik::Opcion::antivirus] = 1;
+  return seguridad;
+}
+
+std::wstring carpeta_de_analisis(const Montaje& montaje) {
+  return montaje.carpeta + ventrik::servidor::kSubcarpetaArchivos + ventrik::servidor::kSubcarpetaAnalisis;
+}
+
+void modo_del_clamscan(const Montaje& montaje, const std::string& modo) {
+  const std::wstring carpeta = carpeta_de_analisis(montaje);
+  ventrik::crear_carpetas(carpeta);
+  falso::escribir_texto(carpeta + L"\\ventrik_falso.txt", modo);
+}
+
+std::vector<std::uint8_t> bytes_de(const std::string& texto) { return std::vector<std::uint8_t>(texto.begin(), texto.end()); }
 
 Pase32 pedir_pase(Cliente& cliente) {
   cliente.ordenar(PedirPase{});
@@ -607,13 +628,11 @@ TEST_CASE("Con antivirus: lo limpio se publica analizado y lo que tiene virus se
     seguridad.nivel = ventrik::Nivel::personalizado;
     seguridad.opciones[ventrik::Opcion::antivirus] = 1;
     opciones.seguridad = seguridad;
-    opciones.archivos.antivirus = [] { return std::make_unique<AntivirusDePrueba>(); };
+    opciones.archivos.antivirus = [](const ventrik::servidor::ContextoDelAntivirus&) { return std::make_unique<AntivirusDePrueba>(); };
   });
   Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
   ana.entrar();
-  const auto politica = ana.esperar<PoliticaDeArchivos>();
-  REQUIRE(politica);
-  CHECK(politica->antivirus);
+  CHECK(ana.esperar<PoliticaDeArchivos>([](const PoliticaDeArchivos& p) { return p.antivirus; }));
   const std::uint32_t canal = canal_de_texto(ana);
   ana.ordenar(MirarCanal{canal});
   Cliente beto(*montaje.servidor, "Beto");
@@ -651,7 +670,7 @@ TEST_CASE("Si no se pudo analizar vale lo que eligió el dueño") {
     seguridad.nivel = ventrik::Nivel::personalizado;
     seguridad.opciones[ventrik::Opcion::antivirus] = 1;
     opciones.seguridad = seguridad;
-    opciones.archivos.antivirus = [] { return std::make_unique<AntivirusDePrueba>(); };
+    opciones.archivos.antivirus = [](const ventrik::servidor::ContextoDelAntivirus&) { return std::make_unique<AntivirusDePrueba>(); };
   });
   Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
   ana.entrar();
@@ -669,7 +688,9 @@ TEST_CASE("Si no se pudo analizar vale lo que eligió el dueño") {
   ConfigDeArchivos publicar;
   publicar.si_no_se_puede = SiNoSePuedeAnalizar::publicar_sin_analizar;
   ana.ordenar(CambiarConfigDeArchivos{publicar});
-  REQUIRE(ana.esperar<ConfigDeArchivosDelServidor>());
+  REQUIRE(ana.esperar<ConfigDeArchivosDelServidor>([](const ConfigDeArchivosDelServidor& c) {
+    return c.config.si_no_se_puede == SiNoSePuedeAnalizar::publicar_sin_analizar;
+  }));
   const auto segunda = subir(conexion, 2, canal, "roto2.txt", std::vector<std::uint8_t>(roto.begin(), roto.end()));
   REQUIRE(segunda.terminada);
   const auto mensaje = publicado(ana);
@@ -704,4 +725,313 @@ TEST_CASE("Los archivos de los mensajes vencidos se marcan para borrar, y con No
   const auto historial = base->historial({*canal, 0, Sentido::viejos, 10}, kMaximoCuerpo);
   REQUIRE(historial.mensajes.size() == 1);
   CHECK(historial.mensajes[0].adjunto);
+}
+
+
+TEST_CASE("Con ClamAV de mentira en el servidor: lo limpio se publica analizado y lo que tiene virus se bloquea y avisa") {
+  falso::Falso clamav(falso::segundos_de_ahora());
+  REQUIRE(clamav.listo);
+  Montaje montaje([&clamav](ventrik::servidor::Opciones& opciones) {
+    opciones.seguridad = con_antivirus();
+    ventrik::servidor::usar_clamav(opciones.archivos, clamav.opciones(), false);
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  CHECK(ana.esperar<PoliticaDeArchivos>([](const PoliticaDeArchivos& p) { return p.antivirus && p.comparte_base; }));
+  ana.ordenar(PedirConfigDeArchivos{});
+  const auto config = ana.esperar<ConfigDeArchivosDelServidor>(
+      [](const ConfigDeArchivosDelServidor& c) { return c.antivirus == EstadoAntivirus::listo && c.fecha_base_ms > 0; });
+  REQUIRE(config);
+  CHECK(config->version_antivirus == std::string(ventrik::antivirus::version_de_clamav()));
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  Cliente beto(*montaje.servidor, "Beto");
+  beto.entrar();
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(beto));
+  REQUIRE(conexion.abierta());
+  modo_del_clamscan(montaje, "limpio");
+  const auto primera = subir(conexion, 1, canal, "limpio.txt", bytes_de("un texto comun"));
+  REQUIRE(primera.terminada);
+  const auto mensaje = publicado(ana);
+  REQUIRE(mensaje);
+  CHECK(mensaje->adjunto->marca == static_cast<std::uint8_t>(EstadoArchivo::analizado));
+  modo_del_clamscan(montaje, "virus");
+  const auto segunda = subir(conexion, 2, canal, "virus.txt", bytes_de("esto trae algo malo"));
+  REQUIRE(segunda.terminada);
+  CHECK(beto.esperar<EstadoDeArchivo>([&](const EstadoDeArchivo& e) {
+    return e.archivo == segunda.terminada->archivo && e.estado == static_cast<std::uint8_t>(EstadoArchivo::bloqueado);
+  }));
+  const auto aviso = ana.esperar<AvisoDeSeguridad>(
+      [](const AvisoDeSeguridad& a) { return a.tipo == Seguridad::archivo_bloqueado; });
+  REQUIRE(aviso);
+  CHECK(aviso->quien == "Beto");
+  CHECK(aviso->detalle == "Win.Test.Falso-1");
+  CHECK(ana.no_llega<MensajeChat>());
+}
+
+TEST_CASE("Con ClamAV de mentira, si el analisis falla vale lo que eligio el dueno") {
+  falso::Falso clamav(falso::segundos_de_ahora());
+  REQUIRE(clamav.listo);
+  Montaje montaje([&clamav](ventrik::servidor::Opciones& opciones) {
+    opciones.seguridad = con_antivirus();
+    ventrik::servidor::usar_clamav(opciones.archivos, clamav.opciones(), false);
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  REQUIRE(ana.esperar<PoliticaDeArchivos>([](const PoliticaDeArchivos& p) { return p.antivirus; }));
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  modo_del_clamscan(montaje, "error");
+  const auto primera = subir(conexion, 1, canal, "roto.txt", bytes_de("no se puede analizar"));
+  REQUIRE(primera.terminada);
+  CHECK(ana.esperar<EstadoDeArchivo>([&](const EstadoDeArchivo& e) {
+    return e.archivo == primera.terminada->archivo &&
+           e.estado == static_cast<std::uint8_t>(EstadoArchivo::no_se_pudo_analizar);
+  }));
+  CHECK(ana.no_llega<MensajeChat>());
+  ConfigDeArchivos publicar;
+  publicar.si_no_se_puede = SiNoSePuedeAnalizar::publicar_sin_analizar;
+  ana.ordenar(CambiarConfigDeArchivos{publicar});
+  REQUIRE(ana.esperar<ConfigDeArchivosDelServidor>([](const ConfigDeArchivosDelServidor& c) {
+    return c.config.si_no_se_puede == SiNoSePuedeAnalizar::publicar_sin_analizar;
+  }));
+  const auto segunda = subir(conexion, 2, canal, "roto2.txt", bytes_de("tampoco se puede"));
+  REQUIRE(segunda.terminada);
+  const auto mensaje = publicado(ana);
+  REQUIRE(mensaje);
+  REQUIRE(mensaje->adjunto);
+  CHECK(mensaje->adjunto->marca == static_cast<std::uint8_t>(EstadoArchivo::sin_analizar));
+}
+
+TEST_CASE("Si el archivo desaparece mientras ClamAV lo analiza, lo bloqueo el antivirus de Windows") {
+  falso::Falso clamav(falso::segundos_de_ahora());
+  REQUIRE(clamav.listo);
+  Montaje montaje([&clamav](ventrik::servidor::Opciones& opciones) {
+    opciones.seguridad = con_antivirus();
+    ventrik::servidor::usar_clamav(opciones.archivos, clamav.opciones(), false);
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  REQUIRE(ana.esperar<PoliticaDeArchivos>([](const PoliticaDeArchivos& p) { return p.antivirus; }));
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  Cliente beto(*montaje.servidor, "Beto");
+  beto.entrar();
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(beto));
+  REQUIRE(conexion.abierta());
+  modo_del_clamscan(montaje, "desaparece");
+  const auto subida = subir(conexion, 1, canal, "comido.txt", bytes_de("Windows se lo lleva"));
+  REQUIRE(subida.terminada);
+  CHECK(beto.esperar<EstadoDeArchivo>([&](const EstadoDeArchivo& e) {
+    return e.archivo == subida.terminada->archivo &&
+           e.estado == static_cast<std::uint8_t>(EstadoArchivo::bloqueado_por_windows);
+  }));
+  const auto aviso = ana.esperar<AvisoDeSeguridad>(
+      [](const AvisoDeSeguridad& a) { return a.tipo == Seguridad::archivo_bloqueado; });
+  REQUIRE(aviso);
+  CHECK(aviso->quien == "Beto");
+  CHECK(aviso->detalle == "Windows");
+  CHECK(ana.no_llega<MensajeChat>());
+}
+
+TEST_CASE("En Basico el servidor con ClamAV no analiza y todo sale Sin analizar") {
+  falso::Falso clamav(falso::segundos_de_ahora());
+  REQUIRE(clamav.listo);
+  Montaje montaje([&clamav](ventrik::servidor::Opciones& opciones) {
+    ventrik::servidor::usar_clamav(opciones.archivos, clamav.opciones(), false);
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const auto politica = ana.esperar<PoliticaDeArchivos>();
+  REQUIRE(politica);
+  CHECK_FALSE(politica->antivirus);
+  CHECK_FALSE(politica->comparte_base);
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  modo_del_clamscan(montaje, "virus");
+  const auto subida = subir(conexion, 1, canal, "sin_revisar.txt", bytes_de("nadie lo revisa"));
+  REQUIRE(subida.terminada);
+  const auto mensaje = publicado(ana);
+  REQUIRE(mensaje);
+  REQUIRE(mensaje->adjunto);
+  CHECK(mensaje->adjunto->marca == static_cast<std::uint8_t>(EstadoArchivo::sin_analizar));
+  CHECK(ana.no_llega<AvisoDeSeguridad>());
+}
+
+TEST_CASE("En Maximo el servidor rechaza los comprimidos con contrasena") {
+  Montaje montaje([](ventrik::servidor::Opciones& opciones) {
+    opciones.seguridad = ventrik::Seguridad{ventrik::Nivel::maximo, ventrik::opciones_de(ventrik::Nivel::maximo)};
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  activar_segundo_paso(ana);
+  const auto politica = ana.esperar<PoliticaDeArchivos>();
+  REQUIRE(politica);
+  CHECK(politica->rechaza_comprimidos);
+  CHECK_FALSE(politica->comparte_base);
+  const std::uint32_t canal = canal_de_texto(ana);
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  const std::vector<std::uint8_t> zip{0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x00, 0x00, 0x00, 0x0C, 0x00,
+                                      0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x61, 0x2E, 0x74, 0x78, 0x74, 0x5A,
+                                      0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A};
+  Subir pedido;
+  pedido.transferencia = 1;
+  pedido.canal = canal;
+  pedido.nombre = "secreto.zip";
+  pedido.tamano = static_cast<std::uint64_t>(zip.size());
+  pedido.huella = huella_de(zip);
+  pedido.con_contrasena = true;
+  conexion.mandar(pedido);
+  const auto rechazo = conexion.esperar<Rechazada>();
+  REQUIRE(rechazo);
+  CHECK(rechazo->motivo == MotivoNegado::comprimidos_rechazados);
+  const auto escondido = subir(conexion, 2, canal, "escondido.zip", zip);
+  REQUIRE(escondido.rechazada);
+  CHECK(escondido.rechazada->motivo == MotivoNegado::comprimidos_rechazados);
+  const auto texto = subir(conexion, 3, canal, "nota.txt", bytes_de("texto comun"));
+  CHECK(texto.terminada);
+}
+
+TEST_CASE("El servidor da la base de virus a quien la pide y no traba la actualizacion") {
+  falso::Falso clamav(falso::segundos_de_ahora());
+  REQUIRE(clamav.listo);
+  Montaje montaje([&clamav](ventrik::servidor::Opciones& opciones) {
+    opciones.seguridad = con_antivirus();
+    ventrik::servidor::usar_clamav(opciones.archivos, clamav.opciones(), false);
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  REQUIRE(ana.esperar<PoliticaDeArchivos>([](const PoliticaDeArchivos& p) { return p.comparte_base; }));
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  conexion.mandar(PedirBaseDeVirus{1, BaseDeVirus::principal, 0});
+  const auto aceptada = conexion.esperar<BajadaAceptada>();
+  REQUIRE(aceptada);
+  CHECK(aceptada->tamano == 2560);
+  const auto pedazo = conexion.esperar<Pedazo>();
+  REQUIRE(pedazo);
+  REQUIRE(pedazo->datos.size() == aceptada->tamano);
+  CHECK(huella_de(pedazo->datos) == aceptada->huella);
+  const std::string nueva = falso::cabecera_cvd(200, falso::segundos_de_ahora());
+  const std::vector<std::uint8_t> bytes(nueva.begin(), nueva.end());
+  CHECK(ventrik::antivirus::instalar_base(clamav.base.ruta, BaseDeVirus::principal,
+                                          gsl::span<const std::uint8_t>(bytes.data(), bytes.size()),
+                                          falso::segundos_de_ahora() * 1000));
+  conexion.mandar(RecibidoHasta{1, aceptada->tamano});
+  const auto cabecera = ventrik::antivirus::leer_cabecera_cvd(
+      gsl::span<const std::uint8_t>(pedazo->datos.data(), ventrik::antivirus::kBytesCabeceraCvd));
+  REQUIRE(cabecera);
+  CHECK(cabecera->version == 100);
+  conexion.mandar(PedirBaseDeVirus{2, BaseDeVirus::principal, 100});
+  const auto segunda = conexion.esperar<BajadaAceptada>();
+  REQUIRE(segunda);
+  const auto pedazo_nuevo = conexion.esperar<Pedazo>();
+  REQUIRE(pedazo_nuevo);
+  REQUIRE(pedazo_nuevo->datos.size() == segunda->tamano);
+  CHECK(huella_de(pedazo_nuevo->datos) == segunda->huella);
+  const auto cabecera_nueva = ventrik::antivirus::leer_cabecera_cvd(
+      gsl::span<const std::uint8_t>(pedazo_nuevo->datos.data(), ventrik::antivirus::kBytesCabeceraCvd));
+  REQUIRE(cabecera_nueva);
+  CHECK(cabecera_nueva->version == 200);
+  conexion.mandar(RecibidoHasta{2, segunda->tamano});
+  conexion.mandar(PedirBaseDeVirus{3, BaseDeVirus::principal, 200});
+  const auto nada = conexion.esperar<Rechazada>();
+  REQUIRE(nada);
+  CHECK(nada->motivo == MotivoNegado::ya_no_esta);
+}
+
+TEST_CASE("Sin base, el servidor corre freshclam, queda listo y cuenta si ClamAV quedo viejo") {
+  falso::Falso clamav(0);
+  REQUIRE(clamav.listo);
+  Montaje montaje([&clamav](ventrik::servidor::Opciones& opciones) {
+    opciones.seguridad = con_antivirus();
+    const std::wstring datos = opciones.archivos.carpeta + ventrik::servidor::kSubcarpetaAnalisis + L"\\fresh\\datos";
+    ventrik::crear_carpetas(datos);
+    falso::escribir_texto(datos + L"\\ventrik_falso.txt", "fresh_vieja");
+    ventrik::servidor::usar_clamav(opciones.archivos, clamav.opciones(), true);
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  CHECK(ana.esperar<PoliticaDeArchivos>([](const PoliticaDeArchivos& p) { return p.antivirus; },
+                                        std::chrono::seconds(30)));
+  CHECK(falso::existe(clamav.base.ruta + L"\\main.cvd"));
+  CHECK(falso::existe(clamav.base.ruta + L"\\daily.cvd"));
+  CHECK(falso::existe(clamav.base.ruta + L"\\bytecode.cvd"));
+  ana.ordenar(PedirConfigDeArchivos{});
+  const auto config = ana.esperar<ConfigDeArchivosDelServidor>([](const ConfigDeArchivosDelServidor& c) {
+    return c.antivirus == EstadoAntivirus::listo && c.freshclam_avisa_vieja;
+  });
+  REQUIRE(config);
+  CHECK(config->fecha_base_ms > 0);
+}
+
+TEST_CASE("Con ClamAV real, un archivo con la firma de prueba subido al servidor queda bloqueado" *
+          doctest::timeout(300)) {
+  if (!falso::hay_clamav_real()) {
+    MESSAGE("Sin ClamAV real ni base oficial: se saltea");
+    return;
+  }
+  falso::CarpetaTemporal base(L"servidor_real");
+  for (const wchar_t* nombre : {L"main.cvd", L"daily.cvd", L"bytecode.cvd"}) {
+    const std::wstring origen = falso::base_oficial() + L"\\" + nombre;
+    const std::wstring destino = base.ruta + L"\\" + nombre;
+    if (CreateHardLinkW(destino.c_str(), origen.c_str(), nullptr) == 0) {
+      CopyFileW(origen.c_str(), destino.c_str(), FALSE);
+    }
+  }
+  falso::escribir_texto(base.ruta + L"\\prueba.ndb",
+                        "Ventrik.Prueba.Firma-1:0:*:76656e7472696b2d6669726d612d64652d707275656261\n");
+  ventrik::antivirus::Opciones real;
+  real.clamav = ventrik::antivirus::Programas{falso::carpeta_clamav_real(), ventrik::antivirus::huellas_de_clamav()};
+  real.carpeta_base = base.ruta;
+  real.solo_base_oficial = false;
+  real.minimo_firmas = 0;
+  real.techo_de_memoria = 3ull * 1024 * 1024 * 1024;
+  real.espera_por_memoria = std::chrono::minutes(0);
+  real.espera_por_voz = std::chrono::minutes(0);
+  Montaje montaje([&real](ventrik::servidor::Opciones& opciones) {
+    opciones.seguridad = con_antivirus();
+    ventrik::servidor::usar_clamav(opciones.archivos, real, false);
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  REQUIRE(ana.esperar<PoliticaDeArchivos>([](const PoliticaDeArchivos& p) { return p.antivirus; },
+                                          std::chrono::seconds(60)));
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  Cliente beto(*montaje.servidor, "Beto");
+  beto.entrar();
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(beto));
+  REQUIRE(conexion.abierta());
+  const auto subida = subir(conexion, 1, canal, "firma.txt", bytes_de("esto trae ventrik-firma-de-prueba adentro"));
+  REQUIRE(subida.terminada);
+  CHECK(beto.esperar<EstadoDeArchivo>(
+      [&](const EstadoDeArchivo& e) {
+        return e.archivo == subida.terminada->archivo && e.estado == static_cast<std::uint8_t>(EstadoArchivo::bloqueado);
+      },
+      std::chrono::seconds(200)));
+  const auto aviso = ana.esperar<AvisoDeSeguridad>(
+      [](const AvisoDeSeguridad& a) { return a.tipo == Seguridad::archivo_bloqueado; }, std::chrono::seconds(10));
+  REQUIRE(aviso);
+  CHECK(aviso->detalle.find("Ventrik.Prueba.Firma") != std::string::npos);
+}
+
+TEST_CASE("La base se actualiza una vez por dia, de preferencia sin nadie en la voz, y a las 48 horas igual") {
+  constexpr std::uint64_t hora = 60ull * 60 * 1000;
+  constexpr std::uint64_t ahora = 100ull * 24 * hora;
+  using ventrik::servidor::toca_actualizar_la_base;
+  CHECK(toca_actualizar_la_base(ahora, 0, 0, true));
+  CHECK_FALSE(toca_actualizar_la_base(ahora, ahora - 23 * hora, 0, false));
+  CHECK(toca_actualizar_la_base(ahora, ahora - 25 * hora, 0, false));
+  CHECK_FALSE(toca_actualizar_la_base(ahora, ahora - 25 * hora, 0, true));
+  CHECK(toca_actualizar_la_base(ahora, ahora - 49 * hora, 0, true));
+  CHECK_FALSE(toca_actualizar_la_base(ahora, ahora - 49 * hora, ahora + 1, false));
+  CHECK(toca_actualizar_la_base(ahora, ahora - 49 * hora, ahora, false));
+  CHECK_FALSE(toca_actualizar_la_base(ahora, ahora + hora, 0, false));
 }

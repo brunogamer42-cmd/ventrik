@@ -1,7 +1,10 @@
 #include "server/archivos.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <limits>
+#include <memory>
 #include <utility>
 
 #include <winsock2.h>
@@ -59,6 +62,123 @@ antivirus::Resultado uno_solo(antivirus::Antivirus& analizador, const antivirus:
   }
   return resultados.front();
 }
+
+antivirus::Resultado revisar_copia(antivirus::Resultado resultado, const std::wstring& copia) {
+  if (resultado.conclusion == antivirus::Conclusion::virus) {
+    return resultado;
+  }
+  unsigned long error = 0;
+  disco::Archivo archivo = disco::Archivo::abrir_para_leer(copia, error);
+  if (!archivo.valido()) {
+    if (disco::es_del_antivirus_de_windows(error) || disco::no_existe(error)) {
+      return antivirus::Resultado{antivirus::Conclusion::bloqueado_por_windows, std::string()};
+    }
+    return resultado;
+  }
+  if (const auto largo = archivo.largo(); largo && *largo > 0) {
+    std::array<std::uint8_t, 1> primero{};
+    if (!archivo.leer_en(0, primero, error) && disco::es_del_antivirus_de_windows(error)) {
+      return antivirus::Resultado{antivirus::Conclusion::bloqueado_por_windows, std::string()};
+    }
+  }
+  return resultado;
+}
+}
+
+bool toca_actualizar_la_base(std::uint64_t ahora_ms, std::uint64_t fecha_base_ms, std::uint64_t proxima_ms,
+                             bool alguien_en_la_voz) {
+  if (ahora_ms < proxima_ms) {
+    return false;
+  }
+  const std::uint64_t edad = fecha_base_ms == 0         ? std::numeric_limits<std::uint64_t>::max()
+                             : ahora_ms > fecha_base_ms ? ahora_ms - fecha_base_ms
+                                                        : 0;
+  if (edad >= kActualizarBaseIgualMs) {
+    return true;
+  }
+  return edad >= kActualizarBaseCadaMs && !alguien_en_la_voz;
+}
+
+std::optional<protocolo::HuellaArchivo> huella_de_archivo(const std::wstring& ruta, std::uint64_t tamano) {
+  unsigned long error = 0;
+  disco::Archivo archivo = disco::Archivo::abrir_para_leer(ruta, error);
+  if (!archivo.valido()) {
+    return std::nullopt;
+  }
+  const auto largo = archivo.largo();
+  if (!largo || *largo != tamano) {
+    return std::nullopt;
+  }
+  Huella huella;
+  std::vector<std::uint8_t> bloque(64 * 1024);
+  for (std::uint64_t lugar = 0; lugar < tamano;) {
+    const std::size_t n =
+        static_cast<std::size_t>(std::min<std::uint64_t>(static_cast<std::uint64_t>(bloque.size()), tamano - lugar));
+    if (!archivo.leer_en(lugar, gsl::span<std::uint8_t>(bloque).first(n), error)) {
+      return std::nullopt;
+    }
+    huella.sumar(gsl::span<const std::uint8_t>(bloque).first(n));
+    lugar += static_cast<std::uint64_t>(n);
+  }
+  return huella.terminar();
+}
+
+std::optional<BaseParaCompartir> base_para_compartir(const std::wstring& carpeta_base, protocolo::BaseDeVirus cual,
+                                                     std::uint32_t version_que_tengo, HuellasDeBase& recordadas) {
+  const auto dar = antivirus::base_para_dar(carpeta_base, cual, version_que_tengo);
+  if (!dar) {
+    return std::nullopt;
+  }
+  const std::size_t indice = static_cast<std::size_t>(cual);
+  if (indice >= recordadas.size()) {
+    return std::nullopt;
+  }
+  HuellaDeBase& recordada = recordadas[indice];
+  if (recordada.version != dar->cabecera.version || recordada.tamano != dar->tamano) {
+    const auto huella = huella_de_archivo(dar->ruta, dar->tamano);
+    if (!huella) {
+      return std::nullopt;
+    }
+    recordada = HuellaDeBase{dar->cabecera.version, dar->tamano, *huella};
+  }
+  return BaseParaCompartir{dar->ruta, dar->tamano, recordada.huella};
+}
+
+bool es_ntfs(const std::wstring& carpeta) {
+  std::array<wchar_t, MAX_PATH + 1> raiz{};
+  if (GetVolumePathNameW(carpeta.c_str(), raiz.data(), static_cast<DWORD>(raiz.size())) == 0) {
+    return false;
+  }
+  std::array<wchar_t, MAX_PATH + 1> sistema{};
+  if (GetVolumeInformationW(raiz.data(), nullptr, 0, nullptr, nullptr, nullptr, sistema.data(),
+                            static_cast<DWORD>(sistema.size())) == 0) {
+    return false;
+  }
+  return std::wstring(sistema.data()) == L"NTFS";
+}
+
+void usar_clamav(OpcionesArchivos& opciones, antivirus::Opciones clamav, bool con_freshclam) {
+  opciones.antivirus = [clamav](const ContextoDelAntivirus& contexto) -> std::unique_ptr<antivirus::Antivirus> {
+    if (!es_ntfs(contexto.carpeta_de_analisis)) {
+      return nullptr;
+    }
+    antivirus::Opciones copia = clamav;
+    copia.carpeta_trabajo = contexto.carpeta_de_analisis;
+    return antivirus::clamav(std::move(copia), antivirus::entorno_de_la_pc(contexto.alguien_en_la_voz));
+  };
+  if (con_freshclam) {
+    opciones.actualizar_base = [clamav](const ContextoDelAntivirus& contexto, bool& vieja) {
+      antivirus::Opciones copia = clamav;
+      copia.carpeta_trabajo = contexto.carpeta_de_analisis;
+      return antivirus::actualizar_base(copia, &vieja);
+    };
+  } else {
+    opciones.actualizar_base = nullptr;
+  }
+  opciones.base_de_virus = [carpeta = clamav.carpeta_base, recordadas = std::make_shared<HuellasDeBase>()](
+                               protocolo::BaseDeVirus cual, std::uint32_t version) {
+    return base_para_compartir(carpeta, cual, version, *recordadas);
+  };
 }
 
 Archivos::Archivos(OpcionesArchivos opciones, std::function<bool(ServicioBase::Trabajo)> pedir_a_la_base,
@@ -68,9 +188,13 @@ Archivos::Archivos(OpcionesArchivos opciones, std::function<bool(ServicioBase::T
       despertar_servidor_(despertar_servidor),
       analista_(std::make_shared<Analista>()) {
   analista_->fabrica = opciones_.antivirus;
+  analista_->actualizar_base = opciones_.actualizar_base;
+  analista_->contexto = ContextoDelAntivirus{opciones_.carpeta + kSubcarpetaAnalisis,
+                                             [voz = voz_] { return voz->load(std::memory_order_relaxed); }};
   analista_->despertar = &despertador_;
   analista_->estado = &estado_antivirus_;
   analista_->fecha = &fecha_base_;
+  analista_->vieja = &vieja_;
   analista_->tanda_archivos = std::max<std::size_t>(1, opciones_.tanda_archivos);
   analista_->tanda_bytes = opciones_.tanda_bytes;
 }
@@ -106,6 +230,7 @@ bool Archivos::arrancar(std::vector<ArchivoGuardado> guardados, std::optional<ci
   };
   entorno.ahora_ms = milisegundos_de_ahora;
   puesto_ = std::make_unique<Puesto>(opciones_, std::move(entorno));
+  con_antivirus_ = reglas.antivirus;
   hilo_ = std::thread([this, guardados = std::move(guardados), maestra = std::move(maestra), reglas,
                        canales = std::move(canales)]() mutable {
     correr(std::move(guardados), std::move(maestra), reglas, std::move(canales));
@@ -138,7 +263,10 @@ void Archivos::cerrar(std::uint32_t control) {
 }
 
 void Archivos::reglas(ReglasDeArchivos reglas) {
-  en_mi_hilo([reglas](Puesto& puesto) { puesto.reglas(reglas); });
+  en_mi_hilo([this, reglas](Puesto& puesto) {
+    con_antivirus_ = reglas.antivirus;
+    puesto.reglas(reglas);
+  });
 }
 
 void Archivos::demora(std::uint32_t ms) {
@@ -374,7 +502,13 @@ void Archivos::analizar(Instante) {
     for (auto& pedido : puesto_->para_analizar()) {
       analista_->cola.push_back(std::move(pedido));
     }
-    if (!analista_->cola.empty() && !analista_->trabajando) {
+    if (static_cast<bool>(opciones_.actualizar_base) && con_antivirus_ && analista_->antivirus &&
+        !analista_->actualizar &&
+        toca_actualizar_la_base(milisegundos_de_ahora(), fecha_base_.load(std::memory_order_relaxed),
+                                analista_->proxima_actualizacion_ms, voz_->load(std::memory_order_relaxed))) {
+      analista_->actualizar = true;
+    }
+    if ((!analista_->cola.empty() || analista_->actualizar) && !analista_->trabajando) {
       analista_->trabajando = true;
       arrancar_trabajo = true;
     }
@@ -387,10 +521,55 @@ void Archivos::analizar(Instante) {
   }
 }
 
+void Archivos::crear_antivirus(Analista& analista) {
+  if (analista.antivirus || !analista.fabrica) {
+    return;
+  }
+  auto creado = analista.fabrica(analista.contexto);
+  const std::lock_guard<std::mutex> candado(analista.candado);
+  analista.antivirus = std::move(creado);
+}
+
+void Archivos::publicar_estado(Analista& analista) {
+  const protocolo::EstadoAntivirus estado =
+      analista.antivirus ? analista.antivirus->estado() : protocolo::EstadoAntivirus::sin_caja;
+  const std::uint64_t fecha = analista.antivirus ? analista.antivirus->fecha_de_la_base_ms() : 0;
+  const std::lock_guard<std::mutex> candado(analista.candado);
+  if (!analista.abandonado) {
+    analista.estado->store(static_cast<std::uint8_t>(estado), std::memory_order_relaxed);
+    analista.fecha->store(fecha, std::memory_order_relaxed);
+    analista.despertar->despertar();
+  }
+}
+
+void Archivos::actualizar(Analista& analista) {
+  bool vieja = false;
+  const bool hay = analista.antivirus != nullptr && static_cast<bool>(analista.actualizar_base);
+  const antivirus::Actualizacion resultado =
+      hay ? analista.actualizar_base(analista.contexto, vieja) : antivirus::Actualizacion::fallo;
+  const bool bien =
+      resultado == antivirus::Actualizacion::al_dia || resultado == antivirus::Actualizacion::actualizada;
+  const std::uint64_t ahora = milisegundos_de_ahora();
+  {
+    const std::lock_guard<std::mutex> candado(analista.candado);
+    analista.actualizar = false;
+    analista.proxima_actualizacion_ms = ahora + (bien ? kActualizarBaseCadaMs : kReintentarBaseMs);
+    if (bien && !analista.abandonado) {
+      analista.vieja->store(vieja, std::memory_order_relaxed);
+    }
+  }
+  publicar_estado(analista);
+}
+
 void Archivos::trabajar(std::shared_ptr<Analista> analista) {
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
   for (;;) {
+    if (!analista->antivirus && analista->fabrica) {
+      crear_antivirus(*analista);
+      publicar_estado(*analista);
+    }
     std::vector<PedidoDeAnalisis> tanda;
+    bool toca_actualizar = false;
     {
       const std::lock_guard<std::mutex> candado(analista->candado);
       std::uint64_t bytes = 0;
@@ -400,25 +579,17 @@ void Archivos::trabajar(std::shared_ptr<Analista> analista) {
         tanda.push_back(std::move(analista->cola.front()));
         analista->cola.pop_front();
       }
-    }
-    if (!analista->antivirus && analista->fabrica) {
-      auto creado = analista->fabrica();
-      const std::lock_guard<std::mutex> candado(analista->candado);
-      analista->antivirus = std::move(creado);
-      if (!analista->abandonado && analista->antivirus) {
-        analista->estado->store(static_cast<std::uint8_t>(analista->antivirus->estado()), std::memory_order_relaxed);
-        analista->fecha->store(analista->antivirus->fecha_de_la_base_ms(), std::memory_order_relaxed);
-      }
-    }
-    if (tanda.empty()) {
-      const std::lock_guard<std::mutex> candado(analista->candado);
-      if (analista->abandonado || analista->cola.empty()) {
+      toca_actualizar = tanda.empty() && !analista->abandonado && analista->actualizar;
+      if (tanda.empty() && !toca_actualizar) {
         analista->trabajando = false;
         if (!analista->abandonado) {
           analista->despertar->despertar();
         }
         return;
       }
+    }
+    if (toca_actualizar) {
+      actualizar(*analista);
       continue;
     }
     std::vector<Analizado> resultados;
@@ -441,24 +612,23 @@ void Archivos::trabajar(std::shared_ptr<Analista> analista) {
         antivirus::Resultado resultado = bien ? conclusiones[i]
                                          : hay && copias.size() > 1 ? uno_solo(*analista->antivirus, copias[i])
                                                                     : antivirus::Resultado{};
-        resultados.push_back(Analizado{ids[i], std::move(resultado)});
+        resultados.push_back(Analizado{ids[i], revisar_copia(std::move(resultado), copias[i].ruta)});
       }
     }
     for (const PedidoDeAnalisis& pedido : tanda) {
       unsigned long error = 0;
       disco::borrar(pedido.copia, error);
     }
-    const std::lock_guard<std::mutex> candado(analista->candado);
-    for (Analizado& analizado : resultados) {
-      analista->listos.push_back(std::move(analizado));
-    }
-    if (!analista->abandonado) {
-      if (analista->antivirus) {
-        analista->estado->store(static_cast<std::uint8_t>(analista->antivirus->estado()), std::memory_order_relaxed);
-        analista->fecha->store(analista->antivirus->fecha_de_la_base_ms(), std::memory_order_relaxed);
+    {
+      const std::lock_guard<std::mutex> candado(analista->candado);
+      for (Analizado& analizado : resultados) {
+        analista->listos.push_back(std::move(analizado));
       }
-      analista->despertar->despertar();
+      if (!analista->abandonado) {
+        analista->despertar->despertar();
+      }
     }
+    publicar_estado(*analista);
   }
 }
 

@@ -21,6 +21,7 @@
 #include "common/antivirus/caja.h"
 #include "common/archivos.h"
 #include "common/cifrado/secreto.h"
+#include "common/tipos_de_archivo.h"
 
 #include <doctest/doctest.h>
 
@@ -833,6 +834,36 @@ std::string rar5(bool cifrado) {
   return firma + cabecera_rar5(principal) + cabecera_rar5(archivo) + datos + cabecera_rar5(fin);
 }
 
+std::string rar4(bool archivo_cifrado, bool cabeceras_cifradas) {
+  const auto u16 = [](std::string& s, std::uint16_t v) {
+    s.push_back(static_cast<char>(v & 0xFFu));
+    s.push_back(static_cast<char>((v >> 8u) & 0xFFu));
+  };
+  std::string salida("Rar!\x1A\x07\x00", 7);
+  u16(salida, 0);
+  salida.push_back(static_cast<char>(0x73));
+  u16(salida, static_cast<std::uint16_t>(cabeceras_cifradas ? 0x0080 : 0x0000));
+  u16(salida, 13);
+  u16(salida, 0);
+  poner_u32(salida, 0);
+  u16(salida, 0);
+  salida.push_back(static_cast<char>(0x74));
+  u16(salida, static_cast<std::uint16_t>(0x8000 | (archivo_cifrado ? 0x0004 : 0x0000)));
+  u16(salida, 40);
+  poner_u32(salida, 4);
+  poner_u32(salida, 4);
+  salida.push_back(static_cast<char>(2));
+  poner_u32(salida, 0);
+  poner_u32(salida, 0);
+  salida.push_back(static_cast<char>(29));
+  salida.push_back(static_cast<char>(0x30));
+  u16(salida, 8);
+  poner_u32(salida, 0x20);
+  salida.append("hola.txt");
+  salida.append("hola");
+  return salida;
+}
+
 std::wstring armar(const Banco& b, const std::wstring& nombre, const std::vector<std::wstring>& extra,
                    const std::wstring& fuente) {
   const std::wstring ruta = b.datos.ruta + L"\\" + nombre;
@@ -938,6 +969,31 @@ TEST_CASE("7-Zip de verdad: un ZIP con contrasena dentro de un 7z sin contrasena
   const Corrida c = revisar_con(*av, afuera, "lo que sea", opciones_reales(b));
   CHECK(c.revisado.motivo == Motivo::no_se_pudo);
   CHECK(corridas(b.temporales.ruta) == 0);
+}
+
+TEST_CASE("El reconocedor de cabeceras ve los RAR 4 y 5 armados a mano y si tienen contrasena") {
+  const auto ver = [](const std::string& archivo) {
+    const auto bytes = gsl::make_span(reinterpret_cast<const std::uint8_t*>(archivo.data()), archivo.size());
+    const tipos::Reconocido reconocido = tipos::reconocer(bytes);
+    return std::make_pair(reconocido, tipos::contrasena_por_cabecera(reconocido.real, bytes));
+  };
+  const auto plano5 = ver(rar5(false));
+  CHECK(plano5.first.real == tipos::Real::rar5);
+  CHECK(plano5.first.tipo == protocolo::TipoArchivo::comprimido);
+  CHECK(plano5.second == tipos::Contrasena::no);
+  const auto cifrado5 = ver(rar5(true));
+  CHECK(cifrado5.first.real == tipos::Real::rar5);
+  CHECK(cifrado5.second == tipos::Contrasena::si);
+  const auto plano4 = ver(rar4(false, false));
+  CHECK(plano4.first.real == tipos::Real::rar4);
+  CHECK(plano4.first.tipo == protocolo::TipoArchivo::comprimido);
+  CHECK(plano4.second == tipos::Contrasena::no);
+  const auto cifrado4 = ver(rar4(true, false));
+  CHECK(cifrado4.first.real == tipos::Real::rar4);
+  CHECK(cifrado4.second == tipos::Contrasena::si);
+  const auto cabeceras4 = ver(rar4(false, true));
+  CHECK(cabeceras4.first.real == tipos::Real::rar4);
+  CHECK(cabeceras4.second == tipos::Contrasena::si);
 }
 
 TEST_CASE("RAR5 armado a mano: sin contrasena queda listo y con contrasena la pide") {

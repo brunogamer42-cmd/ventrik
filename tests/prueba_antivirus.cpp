@@ -7,8 +7,7 @@
 
 #include <windows.h>
 
-#include <mbedtls/sha256.h>
-
+#include "antivirus_falso.h"
 #include "common/antivirus/antivirus.h"
 #include "common/antivirus/caja.h"
 #include "common/archivos.h"
@@ -16,156 +15,9 @@
 #include <doctest/doctest.h>
 
 namespace ventrik::antivirus {
+using namespace falso;
+
 namespace {
-
-constexpr std::uint64_t kAhoraMs = 1767225600000ull;
-
-std::wstring carpeta_del_exe() {
-  wchar_t ruta[MAX_PATH] = {};
-  const DWORD largo = GetModuleFileNameW(nullptr, ruta, MAX_PATH);
-  const std::wstring exe(ruta, largo);
-  const std::size_t barra = exe.find_last_of(L"\\/");
-  return barra == std::wstring::npos ? std::wstring() : exe.substr(0, barra);
-}
-
-void escribir_bytes(const std::wstring& ruta, const std::string& datos) {
-  std::ofstream salida(ruta.c_str(), std::ios::binary | std::ios::trunc);
-  salida.write(datos.data(), static_cast<std::streamsize>(datos.size()));
-}
-
-void escribir_texto(const std::wstring& ruta, const std::string& texto) { escribir_bytes(ruta, texto); }
-
-std::optional<std::array<std::uint8_t, 32>> sha256_de(const std::wstring& ruta) {
-  std::ifstream entrada(ruta.c_str(), std::ios::binary);
-  if (!entrada) {
-    return std::nullopt;
-  }
-  mbedtls_sha256_context ctx;
-  mbedtls_sha256_init(&ctx);
-  mbedtls_sha256_starts(&ctx, 0);
-  std::array<char, 65536> bloque{};
-  while (entrada) {
-    entrada.read(bloque.data(), static_cast<std::streamsize>(bloque.size()));
-    const std::streamsize leidos = entrada.gcount();
-    if (leidos > 0) {
-      mbedtls_sha256_update(&ctx, reinterpret_cast<const unsigned char*>(bloque.data()),
-                            static_cast<std::size_t>(leidos));
-    }
-  }
-  std::array<std::uint8_t, 32> salida{};
-  mbedtls_sha256_finish(&ctx, salida.data());
-  mbedtls_sha256_free(&ctx);
-  return salida;
-}
-
-bool copiar(const std::wstring& origen, const std::wstring& destino) {
-  return CopyFileW(origen.c_str(), destino.c_str(), FALSE) != 0;
-}
-
-void borrar_recursivo(const std::wstring& carpeta) {
-  WIN32_FIND_DATAW dato{};
-  const HANDLE h = FindFirstFileW((carpeta + L"\\*").c_str(), &dato);
-  if (h != INVALID_HANDLE_VALUE) {
-    do {
-      const std::wstring nombre = dato.cFileName;
-      if (nombre == L"." || nombre == L"..") {
-        continue;
-      }
-      const std::wstring ruta = carpeta + L"\\" + nombre;
-      if ((dato.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-        borrar_recursivo(ruta);
-      } else {
-        SetFileAttributesW(ruta.c_str(), FILE_ATTRIBUTE_NORMAL);
-        DeleteFileW(ruta.c_str());
-      }
-    } while (FindNextFileW(h, &dato) != 0);
-    FindClose(h);
-  }
-  RemoveDirectoryW(carpeta.c_str());
-}
-
-struct CarpetaTemporal {
-  std::wstring ruta;
-  explicit CarpetaTemporal(const std::wstring& etiqueta) {
-    std::array<wchar_t, MAX_PATH> base{};
-    GetTempPathW(static_cast<DWORD>(base.size()), base.data());
-    static LONG contador = 0;
-    ruta = std::wstring(base.data()) + L"ventrik_av_" + etiqueta + L"_" +
-           std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(InterlockedIncrement(&contador));
-    crear_carpetas(ruta);
-  }
-  ~CarpetaTemporal() { borrar_recursivo(ruta); }
-  CarpetaTemporal(const CarpetaTemporal&) = delete;
-  CarpetaTemporal& operator=(const CarpetaTemporal&) = delete;
-};
-
-std::string cabecera_cvd(std::uint32_t version, std::uint64_t fecha_s) {
-  std::string c = "ClamAV-VDB:01 Jan 2026 00-00 +0000:" + std::to_string(version) +
-                  ":5000000:90:00112233445566778899aabbccddeeff:AAAA:prueba:" + std::to_string(fecha_s);
-  c.resize(512, ' ');
-  c.append(2048, 'x');
-  return c;
-}
-
-void escribir_base(const std::wstring& carpeta, std::uint64_t fecha_s, std::uint32_t version = 100) {
-  crear_carpetas(carpeta);
-  escribir_bytes(carpeta + L"\\main.cvd", cabecera_cvd(version, fecha_s));
-  escribir_bytes(carpeta + L"\\daily.cvd", cabecera_cvd(version, fecha_s));
-  escribir_bytes(carpeta + L"\\bytecode.cvd", cabecera_cvd(version, fecha_s));
-}
-
-struct Falso {
-  CarpetaTemporal programas{L"prog"};
-  CarpetaTemporal base{L"base"};
-  CarpetaTemporal trabajo{L"trab"};
-  std::array<HuellaFija, 2> huellas{};
-  bool listo = false;
-
-  Falso() {
-    const std::wstring origen = carpeta_del_exe() + L"\\clamav_falso.exe";
-    const std::wstring clamscan = programas.ruta + L"\\clamscan.exe";
-    const std::wstring freshclam = programas.ruta + L"\\freshclam.exe";
-    if (!copiar(origen, clamscan) || !copiar(origen, freshclam)) {
-      return;
-    }
-    const auto h1 = sha256_de(clamscan);
-    const auto h2 = sha256_de(freshclam);
-    if (!h1 || !h2) {
-      return;
-    }
-    huellas[0] = HuellaFija{L"clamscan.exe", *h1};
-    huellas[1] = HuellaFija{L"freshclam.exe", *h2};
-    escribir_base(base.ruta, kAhoraMs / 1000ull);
-    listo = true;
-  }
-
-  Opciones opciones() const {
-    Opciones o;
-    o.clamav = Programas{programas.ruta, gsl::span<const HuellaFija>(huellas.data(), huellas.size())};
-    o.carpeta_base = base.ruta;
-    o.carpeta_trabajo = trabajo.ruta;
-    o.tiempo_de_carga = std::chrono::milliseconds(10000);
-    o.tiempo_por_mib = std::chrono::milliseconds(50);
-    o.espera_por_memoria = std::chrono::minutes(0);
-    o.espera_por_voz = std::chrono::minutes(0);
-    o.techo_de_memoria = 128ull * 1024 * 1024;
-    o.minimo_firmas = 1000000;
-    o.motor_esperado = "9.9.9-falso";
-    return o;
-  }
-
-  Entorno entorno(std::uint64_t memoria = 8ull * 1024 * 1024 * 1024, unsigned nucleos = 4, bool voz = false) const {
-    Entorno e;
-    e.memoria_libre = [memoria]() { return memoria; };
-    e.memoria_total = []() -> std::uint64_t { return 16ull * 1024 * 1024 * 1024; };
-    e.nucleos = [nucleos]() { return nucleos; };
-    e.alguien_en_la_voz = [voz]() { return voz; };
-    e.ahora_ms = []() -> std::uint64_t { return kAhoraMs; };
-    return e;
-  }
-
-  void modo(const std::string& m) const { escribir_texto(trabajo.ruta + L"\\ventrik_falso.txt", m); }
-};
 
 std::vector<ArchivoAAnalizar> tres_archivos(const Falso& f) {
   std::vector<ArchivoAAnalizar> tanda;
@@ -419,23 +271,62 @@ TEST_CASE("actualizar_base avisa el enfriamiento") {
   CHECK(actualizar_base(o) == Actualizacion::fallo);
 }
 
+TEST_CASE("instalar_base reemplaza un .cvd que el servidor esta mandando") {
+  CarpetaTemporal base(L"reemplazo");
+  escribir_base(base.ruta, kAhoraMs / 1000ull, 100);
+  const std::wstring ruta = base.ruta + L"\\main.cvd";
+  const HANDLE manija = CreateFileW(ruta.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(manija != INVALID_HANDLE_VALUE);
+  const std::string nueva = cabecera_cvd(200, kAhoraMs / 1000ull);
+  const std::vector<std::uint8_t> bytes(nueva.begin(), nueva.end());
+  CHECK(instalar_base(base.ruta, protocolo::BaseDeVirus::principal,
+                      gsl::span<const std::uint8_t>(bytes.data(), bytes.size()), kAhoraMs));
+  std::vector<std::uint8_t> vieja(kBytesCabeceraCvd);
+  DWORD leidos = 0;
+  REQUIRE(ReadFile(manija, vieja.data(), static_cast<DWORD>(vieja.size()), &leidos, nullptr) != 0);
+  REQUIRE(leidos == static_cast<DWORD>(vieja.size()));
+  const auto cabecera_vieja = leer_cabecera_cvd(gsl::span<const std::uint8_t>(vieja.data(), vieja.size()));
+  REQUIRE(cabecera_vieja);
+  CHECK(cabecera_vieja->version == 100u);
+  CloseHandle(manija);
+  const auto instalada = leer_cabecera_de_archivo(ruta);
+  REQUIRE(instalada);
+  CHECK(instalada->version == 200u);
+  CHECK_FALSE(existe(ruta + L".vieja"));
+  CHECK_FALSE(existe(ruta + L".parte"));
+}
+
+TEST_CASE("freshclam avisa cuando ClamAV quedo viejo") {
+  const auto vieja = leer_salida_de_freshclam(
+      "WARNING: Your ClamAV installation is OUTDATED!\nWARNING: Local version: 1.4.6 Recommended version: 1.5.0\n");
+  REQUIRE(vieja.has_value());
+  CHECK(vieja->vieja);
+  const auto al_dia = leer_salida_de_freshclam("daily.cvd database is up-to-date\n");
+  REQUIRE(al_dia.has_value());
+  CHECK_FALSE(al_dia->vieja);
+  Falso f;
+  REQUIRE(f.listo);
+  CarpetaTemporal base(L"fresh_vieja");
+  Opciones o = f.opciones();
+  o.carpeta_base = base.ruta;
+  crear_carpetas(o.carpeta_trabajo + L"\\fresh\\datos");
+  escribir_texto(o.carpeta_trabajo + L"\\fresh\\datos\\ventrik_falso.txt", "fresh_vieja");
+  bool avisa = false;
+  CHECK(actualizar_base(o, &avisa) == Actualizacion::actualizada);
+  CHECK(avisa);
+}
+
+TEST_CASE("estado dice sin memoria en una PC que no tiene la memoria para analizar") {
+  Falso f;
+  REQUIRE(f.listo);
+  Entorno chica = f.entorno();
+  chica.memoria_total = []() -> std::uint64_t { return 1024ull * 1024 * 1024; };
+  CHECK(clamav(f.opciones(), chica)->estado() == protocolo::EstadoAntivirus::sin_memoria);
+  CHECK(clamav(f.opciones(), f.entorno())->estado() == protocolo::EstadoAntivirus::listo);
+}
+
 namespace {
-
-bool existe(const std::wstring& ruta) { return GetFileAttributesW(ruta.c_str()) != INVALID_FILE_ATTRIBUTES; }
-
-std::wstring ruta_absoluta(const std::wstring& ruta) {
-  wchar_t completa[MAX_PATH] = {};
-  const DWORD largo = GetFullPathNameW(ruta.c_str(), MAX_PATH, completa, nullptr);
-  return largo > 0 && largo < MAX_PATH ? std::wstring(completa, largo) : ruta;
-}
-
-std::wstring carpeta_clamav_real() { return carpeta_del_exe() + L"\\clamav"; }
-
-std::wstring base_oficial() { return ruta_absoluta(carpeta_del_exe() + L"\\..\\..\\base_de_virus"); }
-
-bool hay_clamav_real() {
-  return existe(carpeta_clamav_real() + L"\\clamscan.exe") && existe(base_oficial() + L"\\main.cvd");
-}
 
 Opciones opciones_reales(const std::wstring& carpeta_base, const std::wstring& trabajo) {
   Opciones o;

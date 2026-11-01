@@ -597,6 +597,8 @@ El antivirus es uno solo y no se puede cambiar: **ClamAV, que viene con el progr
 2. El servidor verifica las firmas de su ClamAV y lo analiza.
 3. Si está limpio, se publica en el chat. Si ClamAV encuentra algo, se borra y se avisa a quien lo subió y a los administradores.
 
+**ClamAV en el servidor (decidido en la etapa 5, al unir el servidor con ClamAV).** Trabaja en la carpeta de análisis de la carpeta de archivos del servidor, que tiene que estar en NTFS (si no, la caja no se puede armar y vale "Si no se puede analizar"). Si el antivirus de Windows se lleva o traba la copia mientras ClamAV la analiza, cuenta como "Lo bloqueó el antivirus de Windows". La base se actualiza con freshclam una vez por día, de preferencia cuando nadie está en la voz y a las 48 horas igual; si falla, se reintenta a la hora. En XP el servidor no corre freshclam. Lo hace el mismo hilo que espera a ClamAV, nunca el de red ni el de los archivos. La política que ven todos dice "con antivirus" y "comparte la base" solo si ClamAV está listo de verdad (programas con sus huellas, base de menos de 30 días y memoria suficiente en la PC). Al dar la base a un programa, el `.cvd` se abre sin trabar su reemplazo: freshclam aparta el viejo y pone el nuevo, y quien lo estaba bajando termina con el viejo.
+
 **Comprimidos con contraseña (RAR, ZIP, 7z)** (los analiza quien los envía):
 
 1. El programa pide la contraseña.

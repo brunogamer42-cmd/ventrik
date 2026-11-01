@@ -119,6 +119,10 @@ int como_clamscan(int cantidad, wchar_t** argumentos) {
     } else if (modo == "error") {
       std::printf("%s: fallo falso ERROR\n", ruta.c_str());
       hubo_error = true;
+    } else if (modo == "desaparece") {
+      DeleteFileA(ruta.c_str());
+      std::printf("%s: Can't open file or directory ERROR\n", ruta.c_str());
+      hubo_error = true;
     } else if (modo == "grande") {
       std::printf("%s: Heuristics.Limits.Exceeded.MaxFileSize FOUND\n", ruta.c_str());
     } else if (modo == "encriptado") {
@@ -174,6 +178,9 @@ int como_freshclam(int cantidad, wchar_t** argumentos) {
   if (modo == "fresh_falla") {
     std::printf("ERROR: no se pudo bajar la base\n");
     return 1;
+  }
+  if (modo == "fresh_vieja") {
+    std::printf("WARNING: Your ClamAV installation is OUTDATED!\n");
   }
   escribir_cvd(datos + L"\\main.cvd");
   escribir_cvd(datos + L"\\daily.cvd");

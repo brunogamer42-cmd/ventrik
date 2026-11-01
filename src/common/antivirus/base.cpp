@@ -34,6 +34,22 @@ std::optional<std::uint64_t> tamano_de(const std::wstring& ruta, HANDLE& fuera) 
   return static_cast<std::uint64_t>(tamano.QuadPart);
 }
 
+bool reemplazar_archivo(const std::wstring& parte, const std::wstring& ruta) {
+  if (MoveFileExW(parte.c_str(), ruta.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0) {
+    return true;
+  }
+  const std::wstring vieja = ruta + L".vieja";
+  if (MoveFileExW(ruta.c_str(), vieja.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
+    return false;
+  }
+  if (MoveFileExW(parte.c_str(), ruta.c_str(), MOVEFILE_WRITE_THROUGH) == 0) {
+    MoveFileExW(vieja.c_str(), ruta.c_str(), MOVEFILE_WRITE_THROUGH);
+    return false;
+  }
+  DeleteFileW(vieja.c_str());
+  return true;
+}
+
 }
 
 Problema trabar_base(const std::wstring& carpeta_base, std::uint64_t ahora_ms, Trabados& trabados,
@@ -134,7 +150,7 @@ bool instalar_base(const std::wstring& carpeta_base, protocolo::BaseDeVirus cual
   if (!escribir_archivo_completo(parte, contenido)) {
     return false;
   }
-  if (MoveFileExW(parte.c_str(), ruta.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
+  if (!reemplazar_archivo(parte, ruta)) {
     DeleteFileW(parte.c_str());
     return false;
   }

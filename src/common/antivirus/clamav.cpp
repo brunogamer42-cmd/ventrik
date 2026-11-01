@@ -338,6 +338,9 @@ protocolo::EstadoAntivirus ClamavReal::estado() {
   if (pb != Problema::ninguno) {
     return protocolo::EstadoAntivirus::sin_base;
   }
+  if (entorno_.memoria_total && entorno_.memoria_total() < kMemoriaLibreParaAnalizar) {
+    return protocolo::EstadoAntivirus::sin_memoria;
+  }
   if (ahora > fecha && (ahora - fecha) >= static_cast<std::uint64_t>(kDiasBaseVieja) * 86400000ull) {
     return protocolo::EstadoAntivirus::base_vieja;
   }
@@ -361,7 +364,7 @@ std::unique_ptr<Antivirus> clamav(Opciones opciones, Entorno entorno) {
   return p;
 }
 
-Actualizacion actualizar_base(const Opciones& opciones) {
+Actualizacion actualizar_base(const Opciones& opciones, bool* vieja) {
   if (!se_puede_armar_la_caja()) {
     return Actualizacion::sin_caja;
   }
@@ -395,6 +398,9 @@ Actualizacion actualizar_base(const Opciones& opciones) {
   }
   const std::string todo = r.salida + r.errores;
   const auto fc = leer_salida_de_freshclam(todo);
+  if (vieja != nullptr) {
+    *vieja = fc.has_value() && fc->vieja;
+  }
   if (fc && fc->enfriamiento) {
     return Actualizacion::fallo;
   }
