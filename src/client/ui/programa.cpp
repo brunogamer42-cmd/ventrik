@@ -34,8 +34,10 @@ struct IUnknown;
 #include "client/sonidos.h"
 #include "client/avisos.h"
 #include "client/comprimidos.h"
+#include "client/descargas.h"
 #include "client/diagnostico.h"
 #include "client/guardados.h"
+#include "client/hilo_de_archivos.h"
 #include "client/horas.h"
 #include "client/mi_identidad.h"
 #include "client/mis_servidores.h"
@@ -243,6 +245,12 @@ class Programa {
   }
 
   void cerrar() {
+    if (archivos_) {
+      cliente::poner_a_medias(guardados_, pendiente_.direccion, archivos_->parar());
+      archivos_.reset();
+      sin_guardar_ = true;
+    }
+    protegido_id_ = 0;
     if (auto* guardado = sala_ ? cliente::buscar_guardado(guardados_, pendiente_.direccion) : nullptr) {
       guardado->leidos = sala_->leidos();
       guardado->texto = sala_->ultimo_texto();
@@ -414,6 +422,7 @@ class Programa {
     ajustes_.arranca_con_windows = integrar_ && cliente::arranca_con_windows();
     ajustes_.hay_bajar_otros = desde_windows(6, 1);
     ajustes_.un_nucleo = calidad_.frecuencia != cliente::Calidad{}.frecuencia;
+    ajustes_.carpeta_descargas = a_utf8(carpeta_de_descargas());
     listas_de_susurro();
   }
 
@@ -520,6 +529,7 @@ class Programa {
     if (otra_limpieza) {
       aplicar_limpieza();
     }
+    aplicar_descargas();
     sin_guardar_ = true;
   }
 
@@ -1078,6 +1088,9 @@ class Programa {
     }
     if (pedido.agregar_llave) {
       empezar_llave();
+    }
+    if (pedido.elegir_carpeta) {
+      despues_del_cuadro_ = [this] { elegir_carpeta_de_descargas(); };
     }
     if (pedido.cancelar_identidad) {
       if (!llaves_nuevas_.empty() || std::exchange(copia_para_llaves_, false)) {
@@ -1776,6 +1789,7 @@ class Programa {
           avisos_.negado();
         } else if (sala_) {
           atender_configuracion(novedad);
+          archivos_de(novedad);
           sonar(cliente::sonido_de_gente(*sala_, novedad));
           if (const auto* nuevos = std::get_if<protocolo::MensajesNuevos>(&novedad)) {
             sonar(cliente::sonido_de_nuevos(*sala_, *nuevos, servidor_.avisos, cliente::ahora_ms()));
@@ -1802,6 +1816,7 @@ class Programa {
     if (sala_ && entraron_o_salieron) {
       aplicar_personas();
     }
+    cambio = atender_archivos() || cambio;
     if (std::exchange(alerta_, false)) {
       sonar(cliente::Sonido::alerta_seguridad);
     }
@@ -1845,6 +1860,7 @@ class Programa {
     if (sala_) {
       PedidoServidor pedido = dibujar_servidor(servidor_, *sala_);
       ordenar(std::move(pedido.ordenes));
+      pedidos_de_archivos(pedido);
       if (pedido.elegir_tecla && vigia_) {
         vigia_->elegir_tecla();
         servidor_.eligiendo_tecla = true;
@@ -2008,6 +2024,180 @@ class Programa {
     if (orden) {
       ordenar({std::move(*orden)});
     }
+  }
+
+  cliente::OpcionesHilo opciones_de_archivos() {
+    cliente::OpcionesHilo opciones;
+    opciones.destino = pendiente_.direccion;
+    opciones.huella = cifrado::Huella(pendiente_.huella);
+    opciones.motor.carpeta = carpeta_de_descargas();
+    opciones.bajada_por_segundo = cliente::velocidad_de(guardados_, cliente::Ajuste::descargas_velocidad);
+    opciones.subida_por_segundo = cliente::velocidad_de(guardados_, cliente::Ajuste::subidas_velocidad);
+    opciones.al_haber_novedades = [this] { avisar(); };
+    opciones.en_la_voz = [this] { return en_la_voz_.load(); };
+    opciones.antivirus.clamav = {antivirus::carpeta_de_programas(antivirus::kCarpetaClamav), antivirus::huellas_de_clamav()};
+    opciones.antivirus.carpeta_base = antivirus::carpeta_base_de_la_pc();
+    opciones.antivirus.carpeta_trabajo = cliente::carpeta_temporal_de_comprimidos() + L"\\clamav";
+    opciones.antivirus.motor_esperado = std::string(antivirus::version_de_clamav());
+    opciones.antivirus.espera_por_memoria = std::chrono::minutes(0);
+    opciones.antivirus.espera_por_voz = std::chrono::minutes(0);
+    opciones.comprimidos.siete_zip = {antivirus::carpeta_de_programas(antivirus::kCarpeta7zip),
+                                      antivirus::huellas_de_7zip()};
+    opciones.comprimidos.carpeta_temporal = cliente::carpeta_temporal_de_comprimidos();
+    return opciones;
+  }
+
+  std::wstring carpeta_de_descargas() const {
+    const std::string elegida = cliente::ajuste_texto(guardados_, cliente::Ajuste::descargas_carpeta);
+    return elegida.empty()
+               ? cliente::carpeta_de_descargas_de_fabrica(a_utf16(texto(pantalla_.idioma, Clave::descargas_carpeta_xp)))
+               : a_utf16(elegida);
+  }
+
+  void aplicar_descargas() {
+    ajustes_.carpeta_descargas = a_utf8(carpeta_de_descargas());
+    if (archivos_) {
+      archivos_->ajustes(carpeta_de_descargas(), cliente::velocidad_de(guardados_, cliente::Ajuste::descargas_velocidad),
+                         cliente::velocidad_de(guardados_, cliente::Ajuste::subidas_velocidad));
+    }
+  }
+
+  bool atender_archivos() {
+    if (!archivos_) {
+      return false;
+    }
+    en_la_voz_ = sala_ && sala_->tu_canal() != 0;
+    cliente::NovedadesDeArchivos novedades = archivos_->tomar();
+    bool cambio = false;
+    if (novedades.pedir_pase && sesion_) {
+      ordenar({protocolo::PedirPase{}});
+    }
+    if (novedades.vistas) {
+      servidor_.archivos = std::move(*novedades.vistas);
+      cambio = true;
+    }
+    if (novedades.pide_contrasena) {
+      abrir_protegido_de(*novedades.pide_contrasena);
+      cambio = true;
+    }
+    for (const cliente::Etapa etapa : novedades.etapas) {
+      avance_protegido(servidor_.protegido, etapa);
+      cambio = true;
+    }
+    if (novedades.fin_protegido) {
+      if (*novedades.fin_protegido == cliente::Motivo::listo || *novedades.fin_protegido == cliente::Motivo::cancelado) {
+        protegido_id_ = 0;
+      }
+      fin_protegido(pantalla_.idioma, servidor_.protegido, *novedades.fin_protegido);
+      cambio = true;
+    }
+    if (novedades.bajadas_listas > 0) {
+      sonar(cliente::Sonido::archivo_listo);
+    }
+    if (novedades.a_medias) {
+      cliente::poner_a_medias(guardados_, pendiente_.direccion, std::move(*novedades.a_medias));
+      guardar();
+    }
+    return cambio;
+  }
+
+  void abrir_protegido_de(const cliente::PideContrasena& pedido) {
+    const protocolo::CanalInfo* canal = sala_ ? sala_->canal(pedido.canal) : nullptr;
+    servidor_.protegido.al_analizar = [this, id = pedido.id](cifrado::Secreto secreto) {
+      if (archivos_) {
+        archivos_->contrasena(id, std::move(secreto));
+      }
+    };
+    servidor_.protegido.al_cancelar = [this] {
+      if (archivos_) {
+        archivos_->dejar_de_revisar();
+      }
+    };
+    abrir_protegido(servidor_.protegido, pedido.nombre, pedido.tamano, canal != nullptr ? canal->nombre : std::string(),
+                    pedido.rechaza, pedido.falta_base);
+    protegido_id_ = pedido.id;
+  }
+
+  void archivos_de(const cliente::Novedad& novedad) {
+    if (!archivos_) {
+      return;
+    }
+    if (const auto* pase = std::get_if<protocolo::Pase>(&novedad)) {
+      archivos_->pase(pase->pase);
+    } else if (const auto* politica = std::get_if<protocolo::PoliticaDeArchivos>(&novedad)) {
+      archivos_->politica(*politica);
+      servidor_.tamano_maximo = politica->tamano_maximo;
+    } else if (const auto* estado = std::get_if<protocolo::EstadoDeArchivo>(&novedad)) {
+      archivos_->estado_de_archivo(*estado);
+    } else if (const auto* mensaje = std::get_if<protocolo::MensajeChat>(&novedad)) {
+      bajar_solo(*mensaje);
+    }
+  }
+
+  void bajar_solo(const protocolo::MensajeChat& mensaje) {
+    if (!sala_ || !mensaje.adjunto || mensaje.autor_id == sala_->tu_id() || en_ajustes_ ||
+        !ventana_.situacion().dibuja() || sala_->chat().canal != mensaje.canal) {
+      return;
+    }
+    cliente::ServidorGuardado* guardado = cliente::buscar_guardado(guardados_, pendiente_.direccion);
+    if (guardado == nullptr) {
+      return;
+    }
+    const std::uint32_t hoy = cliente::dia_local(cliente::ahora_ms());
+    if (guardado->dia_de_bajadas != hoy) {
+      guardado->dia_de_bajadas = hoy;
+      guardado->bajado_solo_hoy = 0;
+    }
+    if (!cliente::se_baja_solo(*mensaje.adjunto, cliente::tope_de_bajada_sola(guardados_), guardado->bajado_solo_hoy)) {
+      return;
+    }
+    guardado->bajado_solo_hoy += mensaje.adjunto->tamano;
+    guardar();
+    archivos_->bajar(*mensaje.adjunto, mensaje.canal);
+  }
+
+  void pedidos_de_archivos(const PedidoServidor& pedido) {
+    if (protegido_id_ != 0 && !servidor_.protegido.abierto) {
+      if (archivos_) {
+        archivos_->cancelar(protegido_id_);
+      }
+      protegido_id_ = 0;
+    }
+    if (!archivos_) {
+      return;
+    }
+    if (pedido.elegir_archivo && sala_) {
+      const std::uint32_t canal = sala_->chat().canal;
+      despues_del_cuadro_ = [this, canal] {
+        auto ruta = elegir_archivo(Clave::archivo_elegir_para_enviar, Clave::archivo_filtro_todos, L"*.*", false);
+        if (ruta && archivos_) {
+          archivos_->subir(std::move(*ruta), canal);
+        }
+      };
+    }
+    if (pedido.bajar) {
+      archivos_->bajar(pedido.bajar->first, pedido.bajar->second);
+    }
+    if (pedido.cancelar) {
+      archivos_->cancelar(*pedido.cancelar);
+    }
+    if (pedido.mostrar) {
+      cliente::mostrar_en_carpeta(*pedido.mostrar);
+    }
+    if (pedido.abrir) {
+      cliente::abrir_archivo(ventana_.hwnd(), *pedido.abrir);
+    }
+  }
+
+  void elegir_carpeta_de_descargas() {
+    const auto ruta = elegir_carpeta(Clave::archivo_elegir_carpeta);
+    const std::string elegida = ruta ? a_utf8(*ruta) : std::string();
+    if (elegida.empty() || elegida.size() > cliente::kMaximoBytesRuta) {
+      return;
+    }
+    cliente::poner_texto(guardados_, cliente::Ajuste::descargas_carpeta, elegida);
+    guardar();
+    aplicar_descargas();
   }
 
   void avisar_de(const cliente::Novedad& novedad) {
@@ -2280,6 +2470,8 @@ class Programa {
       pendiente_.leidos = guardado->leidos;
       pendiente_.personas = guardado->personas;
       pendiente_.avisos = guardado->avisos;
+      pendiente_.dia_de_bajadas = guardado->dia_de_bajadas;
+      pendiente_.bajado_solo_hoy = guardado->bajado_solo_hoy;
     }
     if (canal_del_aviso_ != 0) {
       pendiente_.texto = std::exchange(canal_del_aviso_, 0);
@@ -2316,6 +2508,8 @@ class Programa {
     servidor_.volumen_salida = guardados_.volumen_salida;
     servidor_.enfocar_mensaje = true;
     servidor_.avisos = pendiente_.avisos;
+    archivos_ = std::make_unique<cliente::HiloDeArchivos>(opciones_de_archivos());
+    archivos_->retomar(cliente::a_medias_de(guardados_, pendiente_.direccion));
     if (intento.cambio) {
       servidor_.seguridad.emplace_back(texto(pantalla_.idioma, Clave::conectar_clave_cambiada));
     }
@@ -2606,6 +2800,9 @@ class Programa {
   std::unique_ptr<cliente::Vigia> vigia_;
   std::unique_ptr<cliente::Sala> sala_;
   std::unique_ptr<cliente::Sesion> sesion_;
+  std::unique_ptr<cliente::HiloDeArchivos> archivos_;
+  std::atomic<bool> en_la_voz_{false};
+  std::uint32_t protegido_id_ = 0;
   const std::wstring raiz_servidores_ = cliente::carpeta_de_mis_servidores(carpeta_, integrar_);
   std::vector<cliente::MiServidorEnDisco> mios_;
   std::map<std::wstring, std::pair<std::string, bool>> notas_;

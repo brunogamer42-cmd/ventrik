@@ -43,14 +43,14 @@ constexpr std::array<Item, kSecciones> kMenu = {{{Seccion::general, Clave::ajust
                                                  {Seccion::audio, Clave::ajustes_audio, Clave::ajustes_grupo_audio, 0},
                                                  {Seccion::avisos, Clave::ajustes_avisos, kSinGrupo, 0},
                                                  {Seccion::red, Clave::ajustes_red, Clave::ajustes_grupo_conexion, 6},
-                                                 {Seccion::descargas, Clave::ajustes_descargas, kSinGrupo, 5},
+                                                 {Seccion::descargas, Clave::ajustes_descargas, kSinGrupo, 0},
                                                  {Seccion::prestar, Clave::ajustes_prestar, kSinGrupo, 13},
                                                  {Seccion::seguridad, Clave::ajustes_seguridad, Clave::ajustes_grupo_privacidad, 0},
                                                  {Seccion::amigos, Clave::ajustes_amigos, kSinGrupo, 14},
                                                  {Seccion::copias, Clave::ajustes_copias, kSinGrupo, 14},
                                                  {Seccion::acerca, Clave::ajustes_acerca, kSinGrupo, 11}}};
 
-constexpr std::array<std::pair<Seccion, Clave>, 38> kBuscables = {{
+constexpr std::array<std::pair<Seccion, Clave>, 42> kBuscables = {{
     {Seccion::general, Clave::ajustes_iniciar_con_windows},
     {Seccion::general, Clave::ajustes_entrar_al_ultimo},
     {Seccion::general, Clave::ajustes_al_cerrar},
@@ -88,7 +88,11 @@ constexpr std::array<std::pair<Seccion, Clave>, 38> kBuscables = {{
     {Seccion::seguridad, Clave::bloqueo},
     {Seccion::seguridad, Clave::seguridad_copia},
     {Seccion::seguridad, Clave::seguridad_exportar},
-    {Seccion::seguridad, Clave::llave}}};
+    {Seccion::seguridad, Clave::llave},
+    {Seccion::descargas, Clave::descargas_carpeta},
+    {Seccion::descargas, Clave::descargas_tope},
+    {Seccion::descargas, Clave::descargas_velocidad_bajada},
+    {Seccion::descargas, Clave::descargas_velocidad_subida}}};
 
 struct Grupo {
   std::size_t primero;
@@ -97,7 +101,7 @@ struct Grupo {
 };
 
 constexpr std::array<Grupo, 4> kGruposDeSonidos = {{{0, 14, 0}, {14, 4, 0}, {18, 5, 14}, {23, 4, 0}}};
-constexpr std::array<std::size_t, 16> kSuenanYa = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 15, 24, 26};
+constexpr std::array<std::size_t, 17> kSuenanYa = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 15, 17, 24, 26};
 
 struct ItemDeSonido {
   Clave nombre;
@@ -399,6 +403,9 @@ class Dibujo {
       case Seccion::seguridad:
         fin = seguridad(ImVec2(x, y), ancho);
         break;
+      case Seccion::descargas:
+        fin = descargas(ImVec2(x, y), ancho);
+        break;
       default:
         fin = futura(ImVec2(x, y), ancho);
         break;
@@ -406,6 +413,56 @@ class Dibujo {
     ImGui::SetCursorScreenPos(ImVec2(x, fin));
     ImGui::Dummy(ImVec2(1, px(kMargen)));
     ImGui::EndChild();
+  }
+
+  float descargas(ImVec2 desde, float ancho) {
+    const float x = desde.x + px(kRelleno);
+    const float interior = ancho - 2 * px(kRelleno);
+    const float media = std::min(interior, px(360));
+    const float alto_notas = alto_envuelto(t(Clave::descargas_nota), interior, medida::letra_chica) + px(8) +
+                             alto_envuelto(t(Clave::descargas_nota_solos), interior, medida::letra_chica);
+    const float alto = px(64) + 3 * px(74) + alto_notas + px(24);
+    panel(desde, ImVec2(desde.x + ancho, desde.y + alto));
+    float y = titulo(desde, Clave::ajustes_descargas);
+    etiqueta(ImVec2(x, y), Clave::descargas_carpeta);
+    const float ancho_cambiar = ancho_boton(t(Clave::ajustes_cambiar), Estilo::contorneado);
+    ImGui::SetCursorScreenPos(ImVec2(x + interior - ancho_cambiar, y + px(18)));
+    if (boton("##descargas_cambiar", t(Clave::ajustes_cambiar), Estilo::contorneado, ImVec2(ancho_cambiar, px(38)))) {
+      pedido_.elegir_carpeta = true;
+    }
+    const float ancho_del_campo = interior - ancho_cambiar - px(8);
+    ImDrawList& dibujo = *ImGui::GetWindowDrawList();
+    dibujo.AddRectFilled(ImVec2(x, y + px(18)), ImVec2(x + ancho_del_campo, y + px(56)), tono(color::pozo));
+    dibujo.AddRect(ImVec2(x, y + px(18)), ImVec2(x + ancho_del_campo, y + px(56)), tono(color::linea));
+    escribir_cortado(ImVec2(x + px(12), y + px(29)), ancho_del_campo - px(24), pantalla_.carpeta_descargas,
+                     color::texto);
+    y += px(74);
+    etiqueta(ImVec2(x, y), Clave::descargas_tope);
+    if (const auto nuevo = lista("##descargas_tope", ImVec2(x, y + px(18)), media,
+                                 {Clave::descargas_tope_nada, Clave::descargas_tope_5, Clave::descargas_tope_10,
+                                  Clave::descargas_tope_25, Clave::descargas_tope_50},
+                                 valor(Ajuste::descargas_tope, cliente::kTopeBajadaSolaDeFabrica))) {
+      fijar(Ajuste::descargas_tope, static_cast<std::uint8_t>(*nuevo));
+    }
+    y += px(74);
+    const float columna = (interior - px(kRelleno)) / 2;
+    for (const auto& [ajuste, clave, id, columna_x] :
+         {std::make_tuple(Ajuste::descargas_velocidad, Clave::descargas_velocidad_bajada, "##descargas_velocidad", x),
+          std::make_tuple(Ajuste::subidas_velocidad, Clave::descargas_velocidad_subida, "##subidas_velocidad",
+                          x + columna + px(kRelleno))}) {
+      etiqueta(ImVec2(columna_x, y), clave);
+      if (const auto nuevo = lista(id, ImVec2(columna_x, y + px(18)), columna,
+                                   {Clave::descargas_sin_limite, Clave::descargas_256, Clave::descargas_512,
+                                    Clave::descargas_1024, Clave::descargas_2048, Clave::descargas_5120},
+                                   valor(ajuste, 0))) {
+        fijar(ajuste, static_cast<std::uint8_t>(*nuevo));
+      }
+    }
+    y += px(74);
+    nota(ImVec2(x, y), interior, Clave::descargas_nota);
+    y += alto_envuelto(t(Clave::descargas_nota), interior, medida::letra_chica) + px(8);
+    nota(ImVec2(x, y), interior, Clave::descargas_nota_solos);
+    return desde.y + alto;
   }
 
   float futura(ImVec2 desde, float ancho) {

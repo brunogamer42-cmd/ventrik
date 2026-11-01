@@ -20,7 +20,18 @@
 
 namespace ventrik::cliente {
 constexpr std::size_t kMaximoServidoresGuardados = 32;
-constexpr std::size_t kMaximoArchivoGuardados = 163840;
+constexpr std::size_t kMaximoArchivoGuardados = 262144;
+constexpr std::size_t kMaximoSubidasAMedias = 8;
+constexpr std::size_t kMaximoBajadasAMedias = 32;
+constexpr std::size_t kMaximoBytesRuta = 1024;
+constexpr std::uint64_t kTopeBajadaSolaPorDia = 200 * protocolo::kMiB;
+constexpr std::array<std::uint64_t, 5> kTopesBajadaSola = {0, 5 * protocolo::kMiB, 10 * protocolo::kMiB,
+                                                           25 * protocolo::kMiB, 50 * protocolo::kMiB};
+#if defined(VENTRIK_CLASICA)
+constexpr std::uint8_t kTopeBajadaSolaDeFabrica = 0;
+#else
+constexpr std::uint8_t kTopeBajadaSolaDeFabrica = 2;
+#endif
 constexpr std::size_t kMaximoLeidosPorServidor = 64;
 constexpr std::size_t kMaximoPersonasPorServidor = 16;
 constexpr std::size_t kMaximoHuellasAtras = 16;
@@ -69,7 +80,11 @@ enum class Ajuste : std::uint16_t {
   bloqueo = 27,
   maestra = 28,
   sonido_1 = 30,
-  propio_1 = 60
+  propio_1 = 60,
+  descargas_carpeta = 90,
+  descargas_tope = 91,
+  descargas_velocidad = 92,
+  subidas_velocidad = 93
 };
 constexpr std::array<std::uint16_t, 4> kSeguirAlSoltarMs = {0, 200, 500, 1000};
 constexpr std::uint8_t kBloqueoConWindows = 1;
@@ -113,6 +128,20 @@ struct ServidorGuardado {
   AvisosDelServidor avisos;
   std::vector<cifrado::Huella::Bytes> atras;
   cifrado::Huella::Bytes original{};
+  std::uint32_t dia_de_bajadas = 0;
+  std::uint64_t bajado_solo_hoy = 0;
+};
+
+struct TransferenciaGuardada {
+  red::Direccion servidor;
+  bool subida = false;
+  std::uint32_t canal = 0;
+  protocolo::IdArchivo archivo{};
+  protocolo::NumeroDeSubida numero{};
+  std::string nombre;
+  std::uint64_t tamano = 0;
+  protocolo::HuellaArchivo huella{};
+  std::string ruta;
 };
 
 struct AjustesDeVoz {
@@ -130,6 +159,7 @@ struct Guardados {
   std::string nombre;
   std::vector<ServidorGuardado> servidores;
   std::map<std::uint16_t, std::vector<std::uint8_t>> ajustes;
+  std::vector<TransferenciaGuardada> a_medias;
 };
 
 enum class LecturaGuardados { leidos, danados, version_nueva, error };
@@ -160,6 +190,11 @@ std::vector<cifrado::Huella> huellas_atras(const ServidorGuardado& servidor);
 void ajustar_persona(std::vector<PersonaGuardada>& personas, PersonaGuardada persona);
 AjustesDeVoz ajustes_de_voz(const std::vector<PersonaGuardada>& personas,
                             const std::map<std::uint32_t, protocolo::UsuarioInfo>& usuarios);
+bool es_valida(const TransferenciaGuardada& transferencia);
+std::vector<TransferenciaGuardada> a_medias_de(const Guardados& guardados, const red::Direccion& servidor);
+void poner_a_medias(Guardados& guardados, const red::Direccion& servidor, std::vector<TransferenciaGuardada> nuevas);
+std::uint64_t tope_de_bajada_sola(const Guardados& guardados);
+std::uint32_t velocidad_de(const Guardados& guardados, Ajuste ajuste);
 
 LecturaGuardados cargar_guardados(Guardados& guardados, const std::wstring& carpeta);
 bool guardar_guardados(const Guardados& guardados, const std::wstring& carpeta);

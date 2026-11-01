@@ -3,8 +3,10 @@
 #include <cmath>
 #include <functional>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -1608,8 +1610,8 @@ TEST_CASE("En Ajustes, Agregar susurro suma uno y abre a quién; con cuatro ya n
 TEST_CASE("En Ajustes, las secciones que llegan más adelante no tienen controles") {
   SinPantalla sin_pantalla(1.0f, ImVec2(1280, 900));
   const Guardados guardados = muchos();
-  for (const auto seccion : {ui::Seccion::apariencia, ui::Seccion::red, ui::Seccion::descargas, ui::Seccion::prestar,
-                             ui::Seccion::seguridad, ui::Seccion::amigos, ui::Seccion::copias, ui::Seccion::acerca}) {
+  for (const auto seccion : {ui::Seccion::apariencia, ui::Seccion::red, ui::Seccion::prestar, ui::Seccion::seguridad,
+                             ui::Seccion::amigos, ui::Seccion::copias, ui::Seccion::acerca}) {
     auto pantalla = pantalla_ajustes();
     pantalla.seccion = seccion;
     for (float y = 70; y < 400; y += 23) {
@@ -1649,7 +1651,7 @@ TEST_CASE("Ajustes no se anima con el mouse quieto") {
 TEST_CASE("banco de ajustes" * doctest::skip()) {
   SinPantalla sin_pantalla(1.0f, ImVec2(1376, 768));
   const Guardados guardados = muchos();
-  for (const auto seccion : {ui::Seccion::general, ui::Seccion::audio, ui::Seccion::avisos}) {
+  for (const auto seccion : {ui::Seccion::general, ui::Seccion::audio, ui::Seccion::avisos, ui::Seccion::descargas}) {
     auto pantalla = pantalla_ajustes();
     pantalla.seccion = seccion;
     for (int i = 0; i < 30; ++i) {
@@ -3346,6 +3348,297 @@ TEST_CASE("banco del diálogo de enviar con contraseña" * doctest::skip()) {
     cuadro();
   }
   MESSAGE("diálogo de enviar con contraseña: "
+          << std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - desde).count() / 1000
+          << " us por cuadro, " << ImGui::GetDrawData()->TotalVtxCount << " vertices");
+}
+
+namespace {
+ventrik::cliente::Sala sala_con_archivos(std::size_t mensajes) {
+  Presentado presentado;
+  presentado.tu_id = 1;
+  presentado.servidor = "Servidor";
+  presentado.canales = {CanalInfo{1, "General"}, CanalInfo{2, "charla", TipoCanal::texto}};
+  presentado.usuarios = {UsuarioInfo{1, "Ana", 1}, UsuarioInfo{2, "Beto", 1}};
+  ventrik::cliente::Sala sala(presentado);
+  sala.empezar();
+  Historial historial{1, sala.chat().pedido.desde, sala.chat().pedido.sentido, false, {}};
+  const char* const nombres[] = {"foto.png",      "juego.exe",
+                                 "un nombre de archivo muy largo que no entra en la tarjeta de ninguna manera posible.docx",
+                                 "sin_extension", "musica.mp3", "planilla.xlsx"};
+  for (std::uint64_t id = mensajes; id >= 1; --id) {
+    MensajeGuardado mensaje{id, static_cast<std::uint32_t>(id), id % 2 == 1 ? "Beto" : "Ana", 1761234567890 + id * 60000,
+                            id % 4 == 0 ? std::string() : "mensaje " + std::to_string(id), std::nullopt};
+    if (id % 2 == 0) {
+      Adjunto adjunto;
+      adjunto.id.fill(static_cast<std::uint8_t>(id));
+      adjunto.nombre = nombres[id % 6];
+      adjunto.tamano = id * 12345;
+      adjunto.marca = static_cast<std::uint8_t>(id % 12);
+      mensaje.adjunto = adjunto;
+    }
+    historial.mensajes.push_back(mensaje);
+  }
+  sala.aplicar(historial);
+  return sala;
+}
+
+std::vector<ventrik::cliente::VistaDeArchivo> vistas_de_prueba() {
+  using ventrik::cliente::Fase;
+  using ventrik::cliente::Falla;
+  std::vector<ventrik::cliente::VistaDeArchivo> vistas;
+  const Fase fases[] = {Fase::contrasena, Fase::preparando, Fase::en_cola, Fase::pasando,
+                        Fase::analizando, Fase::fallo,      Fase::fallo};
+  for (std::uint32_t id = 101; id <= 107; ++id) {
+    ventrik::cliente::VistaDeArchivo vista{};
+    vista.id = id;
+    vista.subida = true;
+    vista.canal = 1;
+    vista.nombre = "subida " + std::to_string(id) + ".zip";
+    vista.tamano = 50ull * 1024 * 1024;
+    vista.hecho = 20ull * 1024 * 1024;
+    vista.fase = fases[id - 101];
+    vista.estado = id == 106 ? static_cast<std::uint8_t>(6) : static_cast<std::uint8_t>(0);
+    vista.falla = id == 107 ? Falla::rechazada : Falla::ninguna;
+    vista.motivo = MotivoNegado::demasiado_grande;
+    vistas.push_back(vista);
+  }
+  const std::tuple<std::uint8_t, Fase, Falla> bajadas[] = {
+      {2, Fase::pasando, Falla::ninguna}, {4, Fase::lista, Falla::ninguna}, {6, Fase::fallo, Falla::huella_distinta}};
+  for (const auto& [cual, fase, falla] : bajadas) {
+    ventrik::cliente::VistaDeArchivo vista{};
+    vista.id = cual;
+    vista.canal = 1;
+    vista.archivo.emplace();
+    vista.archivo->fill(cual);
+    vista.nombre = "bajada";
+    vista.tamano = cual * 12345ull;
+    vista.hecho = vista.tamano / 2;
+    vista.fase = fase;
+    vista.falla = falla;
+    vista.ruta = fase == Fase::lista ? L"C:\\x\\foto.png" : L"";
+    vistas.push_back(vista);
+  }
+  return vistas;
+}
+
+std::optional<ui::PedidoServidor> tocar_hasta(SinPantalla& sin_pantalla, ui::PantallaServidor& pantalla,
+                                              ventrik::cliente::Sala& sala, ImVec2 desde, ImVec2 hasta, float paso,
+                                              const std::function<bool(const ui::PedidoServidor&)>& sirve) {
+  for (float y = desde.y; y <= hasta.y; y += paso) {
+    for (float x = desde.x; x <= hasta.x; x += paso) {
+      for (const bool clic : {false, true, false}) {
+        auto pedido = sin_pantalla.cuadro(pantalla, sala, ImVec2(x, y), clic);
+        if (sirve(pedido)) {
+          return pedido;
+        }
+      }
+    }
+  }
+  return std::nullopt;
+}
+}
+
+TEST_CASE("Las tarjetas de archivos se dibujan sin errores a cualquier tamaño, en todos sus estados, y no se animan con el mouse quieto") {
+  for (const auto& [escala, tamano] : {std::make_pair(1.0f, ImVec2(1376, 768)), std::make_pair(1.0f, ImVec2(1100, 640)),
+                                       std::make_pair(1.25f, ImVec2(1720, 960)), std::make_pair(1.5f, ImVec2(1650, 960))}) {
+    CAPTURE(escala);
+    SinPantalla sin_pantalla(escala, tamano);
+    auto sala = sala_con_archivos(40);
+    auto pantalla = pantalla_servidor();
+    pantalla.archivos = vistas_de_prueba();
+    pantalla.tamano_maximo = 500ull * 1024 * 1024;
+    recorrer(sin_pantalla, pantalla, sala);
+    sala.elegir_texto(2);
+    recorrer(sin_pantalla, pantalla, sala);
+  }
+  SinPantalla sin_pantalla(1.0f, ImVec2(1376, 768));
+  auto sala = sala_con_archivos(40);
+  auto pantalla = pantalla_servidor();
+  pantalla.archivos = vistas_de_prueba();
+  pantalla.tamano_maximo = 500ull * 1024 * 1024;
+  for (int i = 0; i < 3; ++i) {
+    sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+  }
+  ui::Zonas zonas;
+  zonas.cambiadas(*ImGui::GetDrawData());
+  std::size_t cambios = 0;
+  for (int i = 0; i < 60; ++i) {
+    sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+    cambios += zonas.cambiadas(*ImGui::GetDrawData()).size();
+  }
+  CHECK(cambios == 0u);
+}
+
+TEST_CASE("La tarjeta dice qué pasa con el archivo y un estado desconocido se muestra como Sin analizar") {
+  using ventrik::protocolo::EstadoArchivo;
+  const auto es = ventrik::elegir_idioma("es");
+  ventrik::protocolo::Adjunto adjunto{};
+  adjunto.id.fill(1);
+  adjunto.nombre = "foto.png";
+  adjunto.tamano = 4096;
+  const auto con = [&adjunto](std::uint8_t marca) {
+    auto copia = adjunto;
+    copia.marca = marca;
+    return copia;
+  };
+  const auto marcado = [&](std::uint8_t marca) {
+    const auto copia = con(marca);
+    return ui::tarjeta_de(es, &copia, nullptr).detalle;
+  };
+  CHECK(marcado(static_cast<std::uint8_t>(EstadoArchivo::analizado)) == "4 KB");
+  CHECK(marcado(static_cast<std::uint8_t>(EstadoArchivo::sin_analizar)) == "4 KB \xC2\xB7 Sin analizar");
+  CHECK(marcado(200) == "4 KB \xC2\xB7 Sin analizar");
+  CHECK(marcado(0) == "4 KB \xC2\xB7 Sin analizar");
+  CHECK(marcado(static_cast<std::uint8_t>(EstadoArchivo::con_contrasena)) ==
+        "4 KB \xC2\xB7 Con contrase\xC3\xB1" "a: lo analiz\xC3\xB3 quien lo envi\xC3\xB3");
+  CHECK(marcado(static_cast<std::uint8_t>(EstadoArchivo::bloqueado)) == "El antivirus lo bloque\xC3\xB3");
+  CHECK(marcado(static_cast<std::uint8_t>(EstadoArchivo::ya_no_esta)) == "Ya no est\xC3\xA1 en el servidor");
+  const auto analizado = con(static_cast<std::uint8_t>(EstadoArchivo::analizado));
+  CHECK(ui::tarjeta_de(es, &analizado, nullptr).boton == ui::Boton::descargar);
+  const auto bloqueado = con(static_cast<std::uint8_t>(EstadoArchivo::bloqueado));
+  CHECK(ui::tarjeta_de(es, &bloqueado, nullptr).boton == ui::Boton::ninguno);
+  CHECK(ui::tarjeta_de(es, &bloqueado, nullptr).color == ui::color::rojo);
+  const auto sin_poder = con(static_cast<std::uint8_t>(EstadoArchivo::no_se_pudo_analizar));
+  CHECK(ui::tarjeta_de(es, &sin_poder, nullptr).color == ui::color::amarillo);
+
+  ventrik::cliente::VistaDeArchivo vista{};
+  vista.archivo = adjunto.id;
+  vista.tamano = 4096;
+  vista.hecho = 2048;
+  vista.fase = ventrik::cliente::Fase::pasando;
+  const ui::Tarjeta pasando = ui::tarjeta_de(es, &analizado, &vista);
+  CHECK(pasando.boton == ui::Boton::cancelar);
+  REQUIRE(pasando.avance);
+  CHECK(*pasando.avance == 0.5f);
+  CHECK(pasando.detalle == "2 KB de 4 KB \xC2\xB7 50 %");
+  vista.fase = ventrik::cliente::Fase::lista;
+  vista.ruta = L"C:\\x\\foto.png";
+  const ui::Tarjeta lista = ui::tarjeta_de(es, &analizado, &vista);
+  CHECK(lista.boton == ui::Boton::mostrar);
+  CHECK(lista.ruta == L"C:\\x\\foto.png");
+  vista.fase = ventrik::cliente::Fase::fallo;
+  vista.falla = ventrik::cliente::Falla::huella_distinta;
+  CHECK(ui::tarjeta_de(es, &analizado, &vista).color == ui::color::rojo);
+  CHECK(ui::tarjeta_de(es, &analizado, &vista).boton == ui::Boton::descargar);
+  vista.falla = ventrik::cliente::Falla::rechazada;
+  vista.motivo = ventrik::protocolo::MotivoNegado::ya_no_esta;
+  CHECK(ui::tarjeta_de(es, &analizado, &vista).boton == ui::Boton::ninguno);
+
+  ventrik::cliente::VistaDeArchivo subida{};
+  subida.subida = true;
+  subida.fase = ventrik::cliente::Fase::contrasena;
+  CHECK(ui::tarjeta_de(es, nullptr, &subida).boton == ui::Boton::cancelar);
+  subida.fase = ventrik::cliente::Fase::fallo;
+  subida.estado = 6;
+  const ui::Tarjeta fallo = ui::tarjeta_de(es, nullptr, &subida);
+  CHECK(fallo.color == ui::color::rojo);
+  CHECK(fallo.boton == ui::Boton::quitar);
+  CHECK(fallo.detalle == "El antivirus lo bloque\xC3\xB3");
+  const ui::Tarjeta nula = ui::tarjeta_de(es, nullptr, nullptr);
+  CHECK(nula.detalle.empty());
+  CHECK(nula.boton == ui::Boton::ninguno);
+}
+
+TEST_CASE("En la tarjeta, Descargar pide bajar, Cancelar pide cortar, el nombre de un programa bajado pide confirmación y el clip elige un archivo") {
+  SinPantalla sin_pantalla(1.0f, ImVec2(1376, 768));
+  auto sala = sala_con_archivos(2);
+  EstadoDeArchivo analizado;
+  analizado.archivo.fill(2);
+  analizado.canal = 1;
+  analizado.estado = static_cast<std::uint8_t>(EstadoArchivo::analizado);
+  sala.aplicar(analizado);
+  auto pantalla = pantalla_servidor();
+  pantalla.tamano_maximo = 500ull * 1024 * 1024;
+  for (int i = 0; i < 3; ++i) {
+    sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+  }
+  const ImVec2 desde(380, 380);
+  const ImVec2 hasta(760, 665);
+  const auto bajar = tocar_hasta(sin_pantalla, pantalla, sala, desde, hasta, 8,
+                                 [](const ui::PedidoServidor& p) { return p.bajar.has_value(); });
+  REQUIRE(bajar);
+  CHECK(bajar->bajar->second == 1u);
+  CHECK(bajar->bajar->first.id[0] == 2);
+
+  ventrik::cliente::VistaDeArchivo vista{};
+  vista.canal = 1;
+  vista.id = 77;
+  vista.archivo.emplace();
+  vista.archivo->fill(2);
+  vista.nombre = "documento.docx";
+  vista.tamano = 24690;
+  vista.hecho = 1000;
+  vista.fase = ventrik::cliente::Fase::pasando;
+  pantalla.archivos = {vista};
+  for (int i = 0; i < 3; ++i) {
+    sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+  }
+  const auto cancelar = tocar_hasta(sin_pantalla, pantalla, sala, desde, hasta, 8,
+                                    [](const ui::PedidoServidor& p) { return p.cancelar.has_value(); });
+  REQUIRE(cancelar);
+  CHECK(*cancelar->cancelar == 77u);
+
+  vista.fase = ventrik::cliente::Fase::lista;
+  vista.ruta = L"C:\\x\\juego.exe";
+  pantalla.archivos = {vista};
+  for (int i = 0; i < 3; ++i) {
+    sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+  }
+  REQUIRE(tocar_hasta(sin_pantalla, pantalla, sala, desde, hasta, 6,
+                      [&pantalla](const ui::PedidoServidor&) { return !pantalla.por_abrir.empty(); }));
+  CHECK(pantalla.por_abrir == L"C:\\x\\juego.exe");
+  const auto abrir = tocar_hasta(sin_pantalla, pantalla, sala, ImVec2(480, 380), ImVec2(900, 480), 8,
+                                 [](const ui::PedidoServidor& p) { return p.abrir.has_value(); });
+  REQUIRE(abrir);
+  CHECK(*abrir->abrir == L"C:\\x\\juego.exe");
+  sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+  CHECK(pantalla.por_abrir.empty());
+
+  pantalla.por_abrir = L"C:\\x\\juego.exe";
+  sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+  sin_pantalla.apretar(ImGuiKey_Escape);
+  CHECK_FALSE(sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5)).abrir);
+  CHECK_FALSE(sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5)).abrir);
+  CHECK(pantalla.por_abrir.empty());
+
+  const auto elige = [](const ui::PedidoServidor& p) { return p.elegir_archivo; };
+  pantalla.tamano_maximo = 0;
+  CHECK_FALSE(tocar_hasta(sin_pantalla, pantalla, sala, ImVec2(323, 694), ImVec2(323, 694), 1, elige));
+  pantalla.tamano_maximo = 500ull * 1024 * 1024;
+  CHECK(tocar_hasta(sin_pantalla, pantalla, sala, ImVec2(323, 694), ImVec2(323, 694), 1, elige));
+}
+
+TEST_CASE("En Ajustes, Descargas muestra la carpeta y Cambiar la pide") {
+  SinPantalla sin_pantalla(1.0f, ImVec2(1280, 800));
+  const Guardados guardados = muchos();
+  auto pantalla = pantalla_ajustes();
+  pantalla.seccion = ui::Seccion::descargas;
+  pantalla.carpeta_descargas = "C:\\Usuarios\\Tano\\Descargas\\Ventrik";
+  sin_pantalla.cuadro(pantalla, guardados, ImVec2(5, 5));
+  bool pidio = false;
+  for (float x = 1150; x <= 1240 && !pidio; x += 10) {
+    for (const bool clic : {false, true, false}) {
+      pidio = sin_pantalla.cuadro(pantalla, guardados, ImVec2(x, 180), clic).elegir_carpeta || pidio;
+    }
+  }
+  CHECK(pidio);
+  CHECK(pantalla.seccion == ui::Seccion::descargas);
+}
+
+TEST_CASE("banco de las tarjetas de archivos" * doctest::skip()) {
+  SinPantalla sin_pantalla(1.0f, ImVec2(1376, 768));
+  auto sala = sala_con_archivos(300);
+  auto pantalla = pantalla_servidor();
+  pantalla.archivos = vistas_de_prueba();
+  pantalla.tamano_maximo = 500ull * 1024 * 1024;
+  for (int i = 0; i < 30; ++i) {
+    sin_pantalla.cuadro(pantalla, sala, ImVec2(900, 400));
+  }
+  const auto desde = std::chrono::steady_clock::now();
+  for (int i = 0; i < 1000; ++i) {
+    sin_pantalla.cuadro(pantalla, sala, ImVec2(900, 400));
+  }
+  MESSAGE("servidor con 150 tarjetas de archivos y 7 subidas en curso: "
           << std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - desde).count() / 1000
           << " us por cuadro, " << ImGui::GetDrawData()->TotalVtxCount << " vertices");
 }

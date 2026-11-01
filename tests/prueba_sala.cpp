@@ -750,3 +750,66 @@ TEST_CASE("Lo leído mientras se veía la sala no se pierde al quedar restringid
   CHECK(leidos[0].canal == 3);
   CHECK(leidos[0].numero == 5);
 }
+
+TEST_CASE("Un mensaje con archivo guarda su tarjeta, cuenta sus bytes y el estado que manda el servidor le cambia la marca") {
+  Sala sala(presentado());
+  sala.empezar();
+  sala.elegir_texto(3);
+  Adjunto adjunto;
+  adjunto.id.fill(5);
+  adjunto.nombre = "foto.png";
+  adjunto.tamano = 4000;
+  adjunto.marca = static_cast<std::uint8_t>(EstadoArchivo::analizando);
+  MensajeChat con_archivo = mensaje(10, 3, 6, "");
+  con_archivo.adjunto = adjunto;
+  sala.aplicar(con_archivo);
+  sala.aplicar(mensaje(11, 3, 7, "y este sin archivo"));
+  REQUIRE(sala.chat().mensajes.size() == 2);
+  REQUIRE(sala.chat().mensajes[0].adjunto);
+  CHECK(sala.chat().mensajes[0].adjunto->nombre == "foto.png");
+  CHECK(sala.chat().mensajes[0].texto.empty());
+  CHECK_FALSE(sala.chat().mensajes[1].adjunto);
+  CHECK(sala.chat().bytes == bytes_de(adjunto) + std::string("y este sin archivo").size());
+  EstadoDeArchivo estado;
+  estado.archivo = adjunto.id;
+  estado.canal = 3;
+  estado.estado = static_cast<std::uint8_t>(EstadoArchivo::sin_analizar);
+  CHECK(sala.aplicar(estado).empty());
+  CHECK(sala.chat().mensajes[0].adjunto->marca == static_cast<std::uint8_t>(EstadoArchivo::sin_analizar));
+  EstadoDeArchivo otro = estado;
+  otro.archivo.fill(6);
+  otro.estado = static_cast<std::uint8_t>(EstadoArchivo::bloqueado);
+  CHECK(sala.aplicar(otro).empty());
+  CHECK(sala.chat().mensajes[0].adjunto->marca == static_cast<std::uint8_t>(EstadoArchivo::sin_analizar));
+  EstadoDeArchivo desconocido = estado;
+  desconocido.estado = 200;
+  CHECK(sala.aplicar(desconocido).empty());
+  CHECK(sala.chat().mensajes[0].adjunto->marca == 200);
+}
+
+TEST_CASE("Un historial de 256 mensajes con archivos de nombre máximo entra en la sala sin pasar su tope de memoria") {
+  Sala sala(presentado());
+  sala.empezar();
+  sala.elegir_texto(3);
+  REQUIRE(sala.chat().pidiendo);
+  Historial historial{3, sala.chat().pedido.desde, sala.chat().pedido.sentido, false, {}};
+  const std::string nombre = std::string(508, 'a') + ".bin";
+  for (std::uint32_t i = 1; i <= kMaximoMensajesEnHistorial; ++i) {
+    MensajeGuardado guardado{i, i, "Beto", 1000, std::string(1000, 'x'), Adjunto{}};
+    guardado.adjunto->id.fill(static_cast<std::uint8_t>(i));
+    guardado.adjunto->nombre = nombre;
+    guardado.adjunto->tamano = 1000;
+    historial.mensajes.push_back(guardado);
+  }
+  sala.aplicar(historial);
+  CHECK_FALSE(sala.chat().mensajes.empty());
+  CHECK(sala.chat().bytes <= ventrik::cliente::kTopeBytesPorChat);
+  CHECK(sala.chat().mensajes.size() <= ventrik::cliente::kVentanaChat);
+  std::size_t suma = 0;
+  for (const auto& guardado : sala.chat().mensajes) {
+    REQUIRE(guardado.adjunto);
+    CHECK(guardado.adjunto->nombre.size() == kMaximoBytesNombreArchivo);
+    suma += ventrik::cliente::bytes_de(guardado);
+  }
+  CHECK(sala.chat().bytes == suma);
+}

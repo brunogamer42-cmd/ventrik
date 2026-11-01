@@ -49,7 +49,8 @@ enum class Icono {
   flecha_izquierda,
   reproducir,
   atras,
-  adelante
+  adelante,
+  archivo
 };
 
 using Campo = std::array<char, 128>;

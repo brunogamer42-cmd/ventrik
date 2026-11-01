@@ -8,12 +8,13 @@
 #include "common/archivos.h"
 #include "common/protocol/bytes.h"
 #include "common/texto.h"
+#include "common/tipos_de_archivo.h"
 #include "common/utf.h"
 
 namespace ventrik::cliente {
 namespace {
 constexpr std::uint32_t kMarca = 0x52504B56;
-constexpr std::uint16_t kVersion = 9;
+constexpr std::uint16_t kVersion = 10;
 constexpr std::uint16_t kVersionConLeidos = 2;
 constexpr std::uint16_t kVersionConModo = 3;
 constexpr std::uint16_t kVersionConSilencio = 4;
@@ -22,15 +23,18 @@ constexpr std::uint16_t kVersionConAvisos = 6;
 constexpr std::uint16_t kVersionConAjustes = 7;
 constexpr std::uint16_t kVersionConAtras = 8;
 constexpr std::uint16_t kVersionConOriginal = 9;
+constexpr std::uint16_t kVersionConArchivos = 10;
 constexpr std::size_t kTexto = 2 + kMaximoBytesNombre;
 constexpr std::size_t kAjuste = 10;
 constexpr std::size_t kHuella = std::tuple_size<cifrado::Huella::Bytes>::value;
+constexpr std::size_t kAMedias = 6 + 1 + 4 + 16 + 16 + 2 + protocolo::kMaximoBytesNombreArchivo + 8 + 32 + 2 + kMaximoBytesRuta;
 static_assert(kMaximoArchivoGuardados >=
               13 + kTexto + kMaximoServidoresGuardados *
                                 (6 + kHuella + 2 * kTexto + 14 + kMaximoLeidosPorServidor * 8 +
                                  kMaximoPersonasPorServidor * (kTexto + 2) + kAjuste + 3 +
-                                 protocolo::kMaximoCanales * (4 + kAjuste) + 1 + (kMaximoHuellasAtras + 1) * kHuella) +
-                  2 + kMaximoAjustes * 4 + kMaximoBloqueDeAjustes);
+                                 protocolo::kMaximoCanales * (4 + kAjuste) + 1 + (kMaximoHuellasAtras + 1) * kHuella + 12) +
+                  2 + kMaximoAjustes * 4 + kMaximoBloqueDeAjustes + 1 +
+                  (kMaximoSubidasAMedias + kMaximoBajadasAMedias) * kAMedias);
 
 struct MaximoDeAjuste {
   Ajuste ajuste;
@@ -38,7 +42,7 @@ struct MaximoDeAjuste {
   std::size_t texto;
 };
 
-constexpr std::array<MaximoDeAjuste, 24> kMaximos = {
+constexpr std::array<MaximoDeAjuste, 28> kMaximos = {
     {{Ajuste::ruido, static_cast<std::uint8_t>(Ruido::alta), 0},
      {Ajuste::eco, static_cast<std::uint8_t>(Eco::prendido), 0},
      {Ajuste::volumen_automatico, 1, 0},
@@ -62,7 +66,11 @@ constexpr std::array<MaximoDeAjuste, 24> kMaximos = {
      {Ajuste::no_molestar, kNoMolestarSiempre, 0},
      {Ajuste::copia_de_identidad, 0, 80},
      {Ajuste::bloqueo, static_cast<std::uint8_t>(kMinutosDeBloqueo.size() - 1), 0},
-     {Ajuste::maestra, 1, 0}}};
+     {Ajuste::maestra, 1, 0},
+     {Ajuste::descargas_carpeta, 0, kMaximoBytesRuta},
+     {Ajuste::descargas_tope, static_cast<std::uint8_t>(kTopesBajadaSola.size() - 1), 0},
+     {Ajuste::descargas_velocidad, static_cast<std::uint8_t>(protocolo::kVelocidades.size() - 1), 0},
+     {Ajuste::subidas_velocidad, static_cast<std::uint8_t>(protocolo::kVelocidades.size() - 1), 0}}};
 constexpr std::array<std::size_t, 3> kSonidosApagados = {8, 9, 22};
 
 bool es_valido(const MaximoDeAjuste& regla, const std::vector<std::uint8_t>& valor) {
@@ -181,7 +189,59 @@ bool es_valido(const ServidorGuardado& servidor) {
   return servidor.direccion.ipv4 != 0 && servidor.direccion.puerto != 0 && es_nombre_valido(servidor.nombre) &&
          nombre_opcional(servidor.nombre_canal) && leidos.size() <= kMaximoLeidosPorServidor &&
          personas.size() <= kMaximoPersonasPorServidor && son_validos(servidor.avisos) &&
-         servidor.atras.size() <= kMaximoHuellasAtras;
+         servidor.atras.size() <= kMaximoHuellasAtras && servidor.bajado_solo_hoy <= kTopeBajadaSolaPorDia;
+}
+
+bool son_validas(const std::vector<TransferenciaGuardada>& a_medias) {
+  const auto subidas = static_cast<std::size_t>(
+      std::count_if(a_medias.begin(), a_medias.end(), [](const TransferenciaGuardada& una) { return una.subida; }));
+  return std::all_of(a_medias.begin(), a_medias.end(),
+                     [](const TransferenciaGuardada& una) { return es_valida(una); }) &&
+         subidas <= kMaximoSubidasAMedias && a_medias.size() - subidas <= kMaximoBajadasAMedias;
+}
+
+bool leer_a_medias(protocolo::Lector& lector, std::vector<TransferenciaGuardada>& a_medias) {
+  const std::size_t cuantas = lector.leer_u8();
+  for (std::size_t i = 0; i < cuantas && lector.ok(); ++i) {
+    TransferenciaGuardada una;
+    una.servidor.ipv4 = lector.leer_u32();
+    una.servidor.puerto = lector.leer_u16();
+    una.subida = lector.leer_booleano();
+    una.canal = lector.leer_u32();
+    const auto archivo = lector.leer_bytes(una.archivo.size());
+    if (lector.ok()) {
+      std::copy(archivo.begin(), archivo.end(), una.archivo.begin());
+    }
+    const auto numero = lector.leer_bytes(una.numero.size());
+    if (lector.ok()) {
+      std::copy(numero.begin(), numero.end(), una.numero.begin());
+    }
+    una.nombre = lector.leer_texto(protocolo::kMaximoBytesNombreArchivo);
+    una.tamano = lector.leer_u64();
+    const auto huella = lector.leer_bytes(una.huella.size());
+    if (lector.ok()) {
+      std::copy(huella.begin(), huella.end(), una.huella.begin());
+    }
+    una.ruta = lector.leer_texto(kMaximoBytesRuta);
+    a_medias.push_back(std::move(una));
+  }
+  return lector.ok();
+}
+
+void escribir_a_medias(protocolo::Escritor& escritor, const std::vector<TransferenciaGuardada>& a_medias) {
+  escritor.escribir_u8(static_cast<std::uint8_t>(a_medias.size()));
+  for (const TransferenciaGuardada& una : a_medias) {
+    escritor.escribir_u32(una.servidor.ipv4);
+    escritor.escribir_u16(una.servidor.puerto);
+    escritor.escribir_booleano(una.subida);
+    escritor.escribir_u32(una.canal);
+    escritor.escribir_bytes(una.archivo);
+    escritor.escribir_bytes(una.numero);
+    escritor.escribir_texto(una.nombre, protocolo::kMaximoBytesNombreArchivo);
+    escritor.escribir_u64(una.tamano);
+    escritor.escribir_bytes(una.huella);
+    escritor.escribir_texto(una.ruta, kMaximoBytesRuta);
+  }
 }
 
 bool son_validos(const Guardados& guardados) {
@@ -195,7 +255,7 @@ bool son_validos(const Guardados& guardados) {
     }
   }
   return servidores.size() <= kMaximoServidoresGuardados && nombre_opcional(guardados.nombre) &&
-         son_validos(guardados.ajustes) &&
+         son_validos(guardados.ajustes) && son_validas(guardados.a_medias) &&
          es_tecla_valida(guardados.tecla_hablar) && guardados.sensibilidad <= kSensibilidadMaxima &&
          protocolo::es_silencio_valido(guardados.silencio) && guardados.volumen_microfono <= kVolumenMaximo &&
          guardados.volumen_salida <= kVolumenMaximo;
@@ -276,6 +336,10 @@ LecturaGuardados leer_guardados(gsl::span<const std::uint8_t> datos, Guardados& 
       const auto original = lector.leer_bytes(kHuella);
       std::copy(original.begin(), original.end(), servidor.original.begin());
     }
+    if (version >= kVersionConArchivos) {
+      servidor.dia_de_bajadas = lector.leer_u32();
+      servidor.bajado_solo_hoy = lector.leer_u64();
+    }
     leidos.servidores.push_back(std::move(servidor));
   }
   const std::size_t ajustes = version >= kVersionConAjustes ? lector.leer_u16() : 0;
@@ -289,6 +353,9 @@ LecturaGuardados leer_guardados(gsl::span<const std::uint8_t> datos, Guardados& 
       return LecturaGuardados::danados;
     }
     leidos.ajustes.emplace(clave, std::vector<std::uint8_t>(valor.begin(), valor.end()));
+  }
+  if (version >= kVersionConArchivos && !leer_a_medias(lector, leidos.a_medias)) {
+    return LecturaGuardados::danados;
   }
   if (version == 0 || !lector.terminado() || !son_validos(leidos)) {
     return LecturaGuardados::danados;
@@ -344,6 +411,8 @@ std::vector<std::uint8_t> armar_guardados(const Guardados& guardados) {
       escritor.escribir_bytes(huella);
     }
     escritor.escribir_bytes(servidor.original);
+    escritor.escribir_u32(servidor.dia_de_bajadas);
+    escritor.escribir_u64(servidor.bajado_solo_hoy);
   }
   escritor.escribir_u16(static_cast<std::uint16_t>(guardados.ajustes.size()));
   for (const auto& [clave, valor] : guardados.ajustes) {
@@ -351,6 +420,7 @@ std::vector<std::uint8_t> armar_guardados(const Guardados& guardados) {
     escritor.escribir_u16(static_cast<std::uint16_t>(valor.size()));
     escritor.escribir_bytes(valor);
   }
+  escribir_a_medias(escritor, guardados.a_medias);
   return escritor.datos();
 }
 
@@ -530,6 +600,57 @@ AjustesDeVoz ajustes_de_voz(const std::vector<PersonaGuardada>& personas,
     }
   }
   return ajustes;
+}
+
+bool es_valida(const TransferenciaGuardada& transferencia) {
+  return transferencia.servidor.ipv4 != 0 && transferencia.servidor.puerto != 0 &&
+         tipos::es_nombre_de_archivo_valido(transferencia.nombre) &&
+         protocolo::es_tamano_de_archivo_valido(transferencia.tamano) && !transferencia.ruta.empty() &&
+         transferencia.ruta.size() <= kMaximoBytesRuta && es_utf8_valido(transferencia.ruta) &&
+         (!transferencia.subida || transferencia.canal != 0);
+}
+
+std::vector<TransferenciaGuardada> a_medias_de(const Guardados& guardados, const red::Direccion& servidor) {
+  std::vector<TransferenciaGuardada> resultado;
+  for (const TransferenciaGuardada& una : guardados.a_medias) {
+    if (una.servidor == servidor) {
+      resultado.push_back(una);
+    }
+  }
+  return resultado;
+}
+
+void poner_a_medias(Guardados& guardados, const red::Direccion& servidor, std::vector<TransferenciaGuardada> nuevas) {
+  auto& a_medias = guardados.a_medias;
+  a_medias.erase(std::remove_if(a_medias.begin(), a_medias.end(),
+                                [&servidor](const TransferenciaGuardada& una) { return una.servidor == servidor; }),
+                 a_medias.end());
+  std::size_t subidas = 0;
+  std::size_t bajadas = 0;
+  for (const TransferenciaGuardada& una : a_medias) {
+    ++(una.subida ? subidas : bajadas);
+  }
+  for (TransferenciaGuardada& una : nuevas) {
+    if (!es_valida(una) || !(una.servidor == servidor)) {
+      continue;
+    }
+    std::size_t& cuantas = una.subida ? subidas : bajadas;
+    if (cuantas >= (una.subida ? kMaximoSubidasAMedias : kMaximoBajadasAMedias)) {
+      continue;
+    }
+    ++cuantas;
+    a_medias.push_back(std::move(una));
+  }
+}
+
+std::uint64_t tope_de_bajada_sola(const Guardados& guardados) {
+  const std::uint8_t indice = ajuste_o(guardados, Ajuste::descargas_tope, kTopeBajadaSolaDeFabrica);
+  return kTopesBajadaSola[indice < kTopesBajadaSola.size() ? indice : kTopeBajadaSolaDeFabrica];
+}
+
+std::uint32_t velocidad_de(const Guardados& guardados, Ajuste ajuste) {
+  const std::uint8_t indice = ajuste_o(guardados, ajuste, 0);
+  return indice < protocolo::kVelocidades.size() ? protocolo::kVelocidades[indice] : 0;
 }
 
 LecturaGuardados cargar_guardados(Guardados& guardados, const std::wstring& carpeta) {

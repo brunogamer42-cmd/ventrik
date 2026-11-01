@@ -24,7 +24,10 @@ struct MensajeDeChat {
   std::uint32_t numero = 0;
   std::uint32_t autor = 0;
   std::string texto;
+  std::optional<protocolo::Adjunto> adjunto;
 };
+
+std::size_t bytes_de(const MensajeDeChat& mensaje);
 
 struct Chat {
   std::uint32_t canal = 0;
@@ -102,6 +105,7 @@ class Sala {
   std::vector<Orden> atender(const protocolo::Negado& negado);
   std::vector<Orden> atender(const protocolo::EstadoSegundoPaso& estado);
   std::vector<Orden> atender(const PingMedido& ping);
+  std::vector<Orden> atender(const protocolo::EstadoDeArchivo& estado);
 
   std::vector<Orden> cambiar_voz(std::uint32_t canal);
   Chat& visible() { return texto_.canal != 0 ? texto_ : voz_; }

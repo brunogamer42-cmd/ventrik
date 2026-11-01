@@ -121,4 +121,9 @@ struct ResultadoConexion {
 ResultadoConexion conectar(const red::Direccion& destino, const cifrado::Huella& huella,
                            const Presentacion& quien, const OpcionesConexion& opciones = {});
 
+std::unique_ptr<ConexionAbierta> abrir_conexion_de_archivos(const red::Direccion& destino, const cifrado::Huella& huella,
+                                                            const protocolo::Pase32& pase,
+                                                            const OpcionesConexion& opciones,
+                                                            std::uint8_t& pedazos_en_vuelo);
+
 }

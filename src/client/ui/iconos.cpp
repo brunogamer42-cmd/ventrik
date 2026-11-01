@@ -166,6 +166,10 @@ void dibujar_icono(ImDrawList& dibujo, Icono icono, ImVec2 centro, float lado, I
       trazo({ImVec2(-6.2f, 0.8f), ImVec2(-6.8f, 3.5f), ImVec2(-3, 4), ImVec2(-2.6f, 2)}, false);
       trazo({ImVec2(6.2f, 0.8f), ImVec2(6.8f, 3.5f), ImVec2(3, 4), ImVec2(2.6f, 2)}, false);
       break;
+    case Icono::archivo:
+      trazo({ImVec2(-4.5f, -7), ImVec2(1.5f, -7), ImVec2(5, -3.5f), ImVec2(5, 7), ImVec2(-4.5f, 7)}, true);
+      trazo({ImVec2(1.5f, -7), ImVec2(1.5f, -3.5f), ImVec2(5, -3.5f)}, false);
+      break;
     case Icono::ninguno:
       break;
   }

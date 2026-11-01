@@ -179,6 +179,81 @@ std::wstring ruta_completa(const std::wstring& ruta) {
   return largo == 0 || largo >= necesario ? ruta : std::wstring(completa.data(), largo);
 }
 
+SumaSha256::SumaSha256() {
+  mbedtls_sha256_init(&contexto_);
+  mbedtls_sha256_starts(&contexto_, 0);
+}
+
+SumaSha256::~SumaSha256() { mbedtls_sha256_free(&contexto_); }
+
+void SumaSha256::reiniciar() {
+  mbedtls_sha256_free(&contexto_);
+  mbedtls_sha256_init(&contexto_);
+  mbedtls_sha256_starts(&contexto_, 0);
+}
+
+void SumaSha256::sumar(gsl::span<const std::uint8_t> datos) {
+  if (!datos.empty()) {
+    mbedtls_sha256_update(&contexto_, datos.data(), datos.size());
+  }
+}
+
+std::array<std::uint8_t, 32> SumaSha256::terminar() {
+  std::array<std::uint8_t, 32> resultado{};
+  mbedtls_sha256_finish(&contexto_, resultado.data());
+  reiniciar();
+  return resultado;
+}
+
+bool leer_tramo(void* archivo, std::uint64_t desde, gsl::span<std::uint8_t> destino) {
+  std::uint64_t posicion = desde;
+  while (!destino.empty()) {
+    OVERLAPPED donde{};
+    donde.Offset = static_cast<DWORD>(posicion & 0xFFFFFFFFu);
+    donde.OffsetHigh = static_cast<DWORD>(posicion >> 32);
+    DWORD leidos = 0;
+    const auto pedir = static_cast<DWORD>(std::min(destino.size(), kPedazo));
+    if (!ReadFile(static_cast<HANDLE>(archivo), destino.data(), pedir, &leidos, &donde) || leidos == 0) {
+      return false;
+    }
+    destino = destino.subspan(leidos);
+    posicion += leidos;
+  }
+  return true;
+}
+
+bool escribir_tramo(void* archivo, std::uint64_t desde, gsl::span<const std::uint8_t> datos) {
+  std::uint64_t posicion = desde;
+  while (!datos.empty()) {
+    OVERLAPPED donde{};
+    donde.Offset = static_cast<DWORD>(posicion & 0xFFFFFFFFu);
+    donde.OffsetHigh = static_cast<DWORD>(posicion >> 32);
+    DWORD escritos = 0;
+    const auto pedir = static_cast<DWORD>(std::min(datos.size(), kPedazo));
+    if (!WriteFile(static_cast<HANDLE>(archivo), datos.data(), pedir, &escritos, &donde) || escritos == 0) {
+      return false;
+    }
+    datos = datos.subspan(escritos);
+    posicion += escritos;
+  }
+  return true;
+}
+
+std::optional<std::uint64_t> largo_de(void* archivo) {
+  LARGE_INTEGER largo = {};
+  if (!GetFileSizeEx(static_cast<HANDLE>(archivo), &largo) || largo.QuadPart < 0) {
+    return std::nullopt;
+  }
+  return static_cast<std::uint64_t>(largo.QuadPart);
+}
+
+bool cortar_en(void* archivo, std::uint64_t largo) {
+  LARGE_INTEGER hasta = {};
+  hasta.QuadPart = static_cast<LONGLONG>(largo);
+  return SetFilePointerEx(static_cast<HANDLE>(archivo), hasta, nullptr, FILE_BEGIN) &&
+         SetEndOfFile(static_cast<HANDLE>(archivo));
+}
+
 Candado::Candado(const std::wstring& ruta)
     : manija_(CreateFileW(ruta.c_str(), DELETE, 0, nullptr, OPEN_ALWAYS,
                           FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_DELETE_ON_CLOSE, nullptr)) {}
