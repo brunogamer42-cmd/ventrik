@@ -18,6 +18,7 @@ namespace ventrik::protocolo {
 constexpr std::size_t kMaximoContrasenaDeArranque = 1024;
 constexpr std::size_t kMaximoEntradaPorCano = 4096;
 constexpr std::size_t kMaximoDatosPublicos = 256;
+constexpr std::size_t kMaximoLetrasCarpetaDeArchivos = 180;
 constexpr wchar_t kArchivoPublico[] = L"\\publico.dat";
 constexpr wchar_t kArchivoExportada[] = L"\\exportada.dat";
 constexpr wchar_t kArchivoRegistro[] = L"\\registro.txt";
@@ -57,6 +58,7 @@ struct DatosPublicos {
 };
 
 bool es_contrasena_valida(std::string_view texto, std::size_t maximo = kMaximoBytesContrasena);
+bool es_carpeta_de_archivos_valida(std::string_view carpeta);
 
 cifrado::Secreto armar_servidor_nuevo(const ServidorNuevo& nuevo);
 std::optional<ServidorNuevo> leer_servidor_nuevo(gsl::span<const std::uint8_t> datos);

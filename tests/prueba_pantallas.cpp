@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -2167,7 +2168,8 @@ std::vector<ui::PedidoHostear> tocar_hostear(SinPantalla& sin_pantalla, ui::Pant
 
 bool vacio(const ui::PedidoHostear& pedido) {
   return !pedido.cerrar && !pedido.crear && !pedido.nombre && !pedido.contrasena && !pedido.seguridad &&
-         !pedido.exportar && !pedido.importar && !pedido.cambiar_clave && !pedido.sacar_admin;
+         !pedido.exportar && !pedido.importar && !pedido.cambiar_clave && !pedido.sacar_admin && !pedido.archivos &&
+         !pedido.elegir_carpeta;
 }
 
 bool todos_vacios(const std::vector<ui::PedidoHostear>& pedidos) {
@@ -2222,6 +2224,14 @@ TEST_CASE("Hostear y la configuración del servidor se dibujan sin errores en ca
           pantalla.error = std::string(300, 'e');
           pantalla.aviso = "Se guardó la identidad del servidor.";
           ui::poner(pantalla.nombre, "Un nombre bastante largo, de 32");
+          pantalla.carpeta = paso % 2 == 0 ? std::string()
+                                           : std::string("D:\\Una carpeta con un nombre bastante largo\\para ver si se corta");
+          pantalla.revision.pendrive = pantalla.revision.sin_ntfs = pantalla.revision.onedrive = paso % 2 == 1;
+          pantalla.antivirus = paso % 2 == 0 ? ventrik::protocolo::EstadoAntivirus::listo
+                                             : ventrik::protocolo::EstadoAntivirus::sin_base_en_xp;
+          pantalla.fecha_base_ms = 1761000000000;
+          pantalla.version_antivirus = "1.4.6";
+          pantalla.clamav_viejo = paso % 2 == 1;
           for (float y = 5; y < tamano.y; y += 61) {
             for (float x = 5; x < tamano.x; x += 97) {
               CHECK(vacio(hostear(sin_pantalla, pantalla, ImVec2(x, y))));
@@ -2264,7 +2274,8 @@ TEST_CASE("banco de hostear" * doctest::skip()) {
                    << std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - desde).count() / 1000
                    << " us por cuadro, " << ImGui::GetDrawData()->TotalVtxCount << " vertices");
   };
-  for (const auto paso : {ui::Paso::nombre, ui::Paso::conexion, ui::Paso::seguridad, ui::Paso::revisar}) {
+  for (const auto paso :
+       {ui::Paso::nombre, ui::Paso::conexion, ui::Paso::seguridad, ui::Paso::chat, ui::Paso::revisar}) {
     auto pantalla = asistente_es();
     pantalla.paso = paso;
     medir("asistente, paso " + std::to_string(static_cast<int>(paso) + 1), pantalla);
@@ -2274,6 +2285,14 @@ TEST_CASE("banco de hostear" * doctest::skip()) {
   opciones.ver_opciones = true;
   ventrik::elegir_nivel(opciones.seguridad, ventrik::Nivel::reforzado);
   medir("asistente, paso 4 con las opciones abiertas", opciones);
+  auto con_carpeta = asistente_es();
+  con_carpeta.paso = ui::Paso::chat;
+  ventrik::elegir_nivel(con_carpeta.seguridad, ventrik::Nivel::reforzado);
+  con_carpeta.carpeta = "D:\\Archivos del servidor";
+  con_carpeta.revision.pendrive = con_carpeta.revision.sin_ntfs = con_carpeta.revision.onedrive = true;
+  con_carpeta.antivirus = ventrik::protocolo::EstadoAntivirus::listo;
+  con_carpeta.fecha_base_ms = 1761000000000;
+  medir("asistente, paso 5 con carpeta, avisos y ClamAV listo", con_carpeta);
   auto configuracion = configuracion_llena(true);
   configuracion.paso = ui::Paso::nombre;
   medir("configuracion, nombre y acceso", configuracion);
@@ -2286,6 +2305,140 @@ TEST_CASE("banco de hostear" * doctest::skip()) {
   configuracion.cargando = false;
   ui::pedir_contrasenas(configuracion.dialogo, ui::PideContrasena::exportar, true);
   medir("configuracion, dialogo de exportar abierto", configuracion);
+  configuracion.dialogo.cual = ui::PideContrasena::ninguna;
+  configuracion.paso = ui::Paso::chat;
+  configuracion.antivirus = ventrik::protocolo::EstadoAntivirus::listo;
+  configuracion.version_antivirus = "1.4.6";
+  configuracion.clamav_viejo = true;
+  configuracion.carpeta = "C:\\Users\\Tano\\AppData\\Roaming\\Ventrik\\Servidores\\Casa\\archivos_ventrik";
+  medir("configuracion, chat y archivos", configuracion);
+}
+
+TEST_CASE("El resumen de Chat y archivos dice el tamaño, el historial y el antivirus como en la captura") {
+  const auto idioma = ventrik::elegir_idioma("es");
+  const auto resumen = [&](ventrik::Nivel nivel, std::uint8_t tamano, std::uint8_t retencion, bool largo) {
+    ventrik::Seguridad seguridad;
+    ventrik::elegir_nivel(seguridad, nivel);
+    ventrik::protocolo::ConfigDeArchivos archivos;
+    archivos.tamano = tamano;
+    archivos.retencion = retencion;
+    return ui::resumen_de_archivos(idioma, seguridad, archivos, largo);
+  };
+  using ventrik::Nivel;
+  CHECK(resumen(Nivel::reforzado, 2, 0, true) ==
+        "500 MB por archivo \xc2\xb7 historial siempre \xc2\xb7 antivirus antes de publicar");
+  CHECK(resumen(Nivel::reforzado, 2, 0, false) == "500 MB \xc2\xb7 siempre \xc2\xb7 antivirus");
+  CHECK(resumen(Nivel::basico, 0, 2, true) == "25 MB por archivo \xc2\xb7 historial de 7 d\xc3\xad" "as \xc2\xb7 sin antivirus");
+  CHECK(resumen(Nivel::basico, 0, 2, false) == "25 MB \xc2\xb7 7 d\xc3\xad" "as \xc2\xb7 sin antivirus");
+  CHECK(resumen(Nivel::maximo, 3, 1, true) == "1 GB por archivo \xc2\xb7 sin historial \xc2\xb7 antivirus antes de publicar");
+  CHECK(resumen(Nivel::reforzado, 4, 1, false) == "2 GB \xc2\xb7 30 d\xc3\xad" "as \xc2\xb7 antivirus");
+}
+
+TEST_CASE("En Hostear, el paso 5 cambia tamaño, historial, velocidad y antivirus sin pedir nada; Cambiar pide elegir la carpeta y De fábrica la borra") {
+  SinPantalla sin_pantalla(1.0f, ImVec2(1280, 1300));
+  auto pantalla = asistente_es();
+  pantalla.paso = ui::Paso::chat;
+  ventrik::elegir_nivel(pantalla.seguridad, ventrik::Nivel::reforzado);
+  hostear(sin_pantalla, pantalla, ImVec2(5, 5));
+  const auto elegir = [&](ImVec2 lista, int opcion) {
+    auto pedidos = tocar_hostear(sin_pantalla, pantalla, lista);
+    auto de_la_opcion =
+        tocar_hostear(sin_pantalla, pantalla, ImVec2(lista.x, lista.y + 31 + 22 * static_cast<float>(opcion)));
+    pedidos.insert(pedidos.end(), std::make_move_iterator(de_la_opcion.begin()),
+                   std::make_move_iterator(de_la_opcion.end()));
+    return pedidos;
+  };
+  const auto hay_carpeta = [](const std::vector<ui::PedidoHostear>& pedidos) {
+    return std::any_of(pedidos.begin(), pedidos.end(), [](const ui::PedidoHostear& pedido) { return pedido.elegir_carpeta; });
+  };
+  using ventrik::Nivel;
+  using ventrik::Opcion;
+  using ventrik::protocolo::SiNoSePuedeAnalizar;
+  CHECK(todos_vacios(elegir(ImVec2(500, 240), 4)));
+  CHECK(pantalla.archivos.tamano == 4);
+  CHECK(todos_vacios(elegir(ImVec2(1000, 240), 1)));
+  CHECK(pantalla.archivos.retencion == 1);
+  CHECK(todos_vacios(elegir(ImVec2(500, 400), 3)));
+  CHECK(pantalla.archivos.velocidad == 3);
+  CHECK(todos_vacios(elegir(ImVec2(1000, 530), 1)));
+  CHECK(pantalla.archivos.si_no_se_puede == SiNoSePuedeAnalizar::publicar_sin_analizar);
+  CHECK(todos_vacios(elegir(ImVec2(500, 653), 1)));
+  CHECK(pantalla.seguridad.opciones[Opcion::rechazar_comprimidos] == 1);
+  CHECK(pantalla.seguridad.nivel == Nivel::personalizado);
+  CHECK(todos_vacios(elegir(ImVec2(500, 653), 0)));
+  CHECK(pantalla.seguridad.opciones[Opcion::rechazar_comprimidos] == 0);
+  CHECK(pantalla.seguridad.nivel == Nivel::reforzado);
+  CHECK(todos_vacios(tocar_hostear(sin_pantalla, pantalla, ImVec2(351, 467))));
+  CHECK(pantalla.seguridad.opciones[Opcion::antivirus] == 0);
+  CHECK(pantalla.seguridad.nivel == Nivel::personalizado);
+  CHECK(todos_vacios(elegir(ImVec2(1000, 530), 0)));
+  CHECK(pantalla.archivos.si_no_se_puede == SiNoSePuedeAnalizar::publicar_sin_analizar);
+  CHECK(todos_vacios(tocar_hostear(sin_pantalla, pantalla, ImVec2(351, 467))));
+  CHECK(pantalla.seguridad.opciones[Opcion::antivirus] == 1);
+  CHECK(pantalla.seguridad.nivel == Nivel::reforzado);
+  CHECK(hay_carpeta(tocar_hostear(sin_pantalla, pantalla, ImVec2(1200, 313))));
+  pantalla.carpeta = "D:\\Juegos";
+  pantalla.revision.pendrive = true;
+  hostear(sin_pantalla, pantalla, ImVec2(5, 5));
+  CHECK_FALSE(hay_carpeta(tocar_hostear(sin_pantalla, pantalla, ImVec2(1110, 313))));
+  CHECK(pantalla.carpeta.empty());
+  CHECK_FALSE(pantalla.revision.pendrive);
+}
+
+TEST_CASE("En la configuración del servidor, Chat y archivos manda en vivo los cambios de archivos y del antivirus, y la carpeta no se cambia") {
+  SinPantalla sin_pantalla(1.0f, ImVec2(1280, 1300));
+  auto pantalla = configuracion_llena(true);
+  pantalla.paso = ui::Paso::chat;
+  ventrik::elegir_nivel(pantalla.seguridad, ventrik::Nivel::reforzado);
+  hostear(sin_pantalla, pantalla, ImVec2(5, 5));
+  const auto elegir = [&](ImVec2 lista, int opcion) {
+    auto pedidos = tocar_hostear(sin_pantalla, pantalla, lista);
+    auto de_la_opcion =
+        tocar_hostear(sin_pantalla, pantalla, ImVec2(lista.x, lista.y + 31 + 22 * static_cast<float>(opcion)));
+    pedidos.insert(pedidos.end(), std::make_move_iterator(de_la_opcion.begin()),
+                   std::make_move_iterator(de_la_opcion.end()));
+    return pedidos;
+  };
+  const auto archivos_de = [](const std::vector<ui::PedidoHostear>& pedidos) {
+    std::optional<ventrik::protocolo::ConfigDeArchivos> ultimo;
+    for (const auto& pedido : pedidos) {
+      if (pedido.archivos) {
+        ultimo = pedido.archivos;
+      }
+    }
+    return ultimo;
+  };
+  const auto seguridad_de = [](const std::vector<ui::PedidoHostear>& pedidos) {
+    std::optional<ventrik::Seguridad> ultima;
+    for (const auto& pedido : pedidos) {
+      if (pedido.seguridad) {
+        ultima = pedido.seguridad;
+      }
+    }
+    return ultima;
+  };
+  const auto tamano = archivos_de(elegir(ImVec2(500, 213), 0));
+  REQUIRE(tamano);
+  CHECK(tamano->tamano == 0);
+  CHECK(pantalla.archivos.tamano == 0);
+  const auto velocidad = archivos_de(elegir(ImVec2(500, 374), 5));
+  REQUIRE(velocidad);
+  CHECK(velocidad->velocidad == 5);
+  CHECK(velocidad->tamano == 0);
+  CHECK_FALSE(archivos_de(elegir(ImVec2(500, 374), 5)));
+  const auto comprimidos = seguridad_de(elegir(ImVec2(500, 627), 1));
+  REQUIRE(comprimidos);
+  CHECK(comprimidos->opciones[ventrik::Opcion::rechazar_comprimidos] == 1);
+  const auto antivirus = seguridad_de(tocar_hostear(sin_pantalla, pantalla, ImVec2(351, 441)));
+  REQUIRE(antivirus);
+  CHECK(antivirus->opciones[ventrik::Opcion::antivirus] == 0);
+  const auto donde_estaria_cambiar = tocar_hostear(sin_pantalla, pantalla, ImVec2(1200, 287));
+  CHECK(std::none_of(donde_estaria_cambiar.begin(), donde_estaria_cambiar.end(),
+                     [](const ui::PedidoHostear& pedido) { return pedido.elegir_carpeta; }));
+  pantalla.cargando_archivos = true;
+  hostear(sin_pantalla, pantalla, ImVec2(5, 5));
+  CHECK_FALSE(archivos_de(elegir(ImVec2(500, 213), 2)));
+  CHECK(pantalla.archivos.tamano == 0);
 }
 
 TEST_CASE("En Hostear, Siguiente y Atrás recorren los pasos con clic, Dejar el resto lleva a Revisar y la lista salta a cualquiera") {
@@ -2411,7 +2564,7 @@ TEST_CASE("En Hostear, lo que llega en otras etapas está apagado y no hace nada
   for (const float y : {601.0f, 647.0f, 693.0f}) {
     tocar(ImVec2(338, y));
   }
-  for (const auto paso : {ui::Paso::conexion, ui::Paso::capacidad, ui::Paso::chat, ui::Paso::pantallas}) {
+  for (const auto paso : {ui::Paso::conexion, ui::Paso::capacidad, ui::Paso::pantallas}) {
     pantalla.paso = paso;
     for (float y = 185; y < 380; y += 23) {
       for (float x = 320; x < 1260; x += 71) {

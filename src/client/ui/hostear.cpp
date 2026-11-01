@@ -10,6 +10,7 @@
 
 #include <imgui_internal.h>
 
+#include "client/horas.h"
 #include "client/mi_identidad.h"
 #include "client/mis_servidores.h"
 #include "client/ui/servidor.h"
@@ -61,15 +62,7 @@ constexpr std::array<DatosDePaso, kPasos> kDatos = {{
        {kNada, kNada}}},
      Clave::hostear_capacidad_nota},
     {Clave::hostear_paso_seguridad, Clave::hostear_seguridad_ayuda, kNada, kNada, 0, kSinFilas, kNada},
-    {Clave::hostear_paso_chat,
-     Clave::hostear_chat_ayuda,
-     Clave::hostear_chat_abajo,
-     Clave::hostear_chat_resumen,
-     5,
-     {{{Clave::hostear_historial, Clave::hostear_historial_valor},
-       {Clave::hostear_archivos, Clave::hostear_archivos_valor},
-       {kNada, kNada}}},
-     Clave::hostear_chat_nota},
+    {Clave::hostear_paso_chat, Clave::hostear_chat_ayuda, kNada, kNada, 0, kSinFilas, kNada},
     {Clave::hostear_paso_pantallas,
      Clave::hostear_pantallas_ayuda,
      Clave::hostear_pantallas_abajo,
@@ -109,16 +102,20 @@ constexpr std::array<Lista, 5> kListas = {{
     {Opcion::programa_minimo, Clave::opcion_minimo, {Clave::minimo_compatible, Clave::minimo_arreglos, kNada, kNada}},
 }};
 
-constexpr std::array<std::pair<Opcion, Clave>, 8> kCasillas = {{
+constexpr std::array<std::pair<Opcion, Clave>, 6> kCasillas = {{
     {Opcion::historial_cifrado, Clave::opcion_historial},
     {Opcion::sin_historial, Clave::opcion_sin_historial},
     {Opcion::avisos_de_admins, Clave::opcion_avisos},
     {Opcion::voz_fija, Clave::opcion_voz_fija},
     {Opcion::reconocer_equipos, Clave::opcion_equipos},
-    {Opcion::antivirus, Clave::opcion_antivirus},
-    {Opcion::rechazar_comprimidos, Clave::opcion_comprimidos},
     {Opcion::invitaciones_de_un_uso, Clave::opcion_un_uso},
 }};
+
+struct EstadoVisible {
+  std::string texto;
+  ImU32 color;
+  bool bien;
+};
 
 struct ParteDelResumen {
   Opcion opcion;
@@ -230,6 +227,10 @@ class Dibujo {
       return con_datos(t(con_contrasena() ? Clave::hostear_abajo_con : Clave::hostear_abajo_sin),
                        {pantalla_.nombre.data()});
     }
+    if (paso == Paso::chat) {
+      return pantalla_.configurando && pantalla_.cargando_archivos ? std::string(t(Clave::hostear_cargando))
+                                                                   : resumen_de_archivos(false);
+    }
     return std::string(t(paso != Paso::seguridad ? datos(paso).abajo
                          : pantalla_.cargando    ? Clave::hostear_cargando
                                                  : kNombreDeNivel[nivel()]));
@@ -321,6 +322,9 @@ class Dibujo {
         break;
       case Paso::seguridad:
         y = seguridad(x, y, ancho);
+        break;
+      case Paso::chat:
+        y = chat_y_archivos(x, y, ancho);
         break;
       case Paso::revisar:
         y = revisar(x, y, ancho);
@@ -419,6 +423,201 @@ class Dibujo {
       ImGui::EndDisabled();
       return paso.nota == kNada ? cy : nota(ImVec2(cx, cy + px(4)), interior, t(paso.nota));
     });
+  }
+
+  void cambiar_archivos(const protocolo::ConfigDeArchivos& nueva) {
+    if (nueva == pantalla_.archivos) {
+      return;
+    }
+    pantalla_.archivos = nueva;
+    if (pantalla_.configurando) {
+      pedido_.archivos = nueva;
+    }
+  }
+
+  float chat_y_archivos(float x, float y, float ancho) {
+    return seccion(x, y, ancho, t(Clave::hostear_paso_chat), false, [&](float cx, float cy, float interior) {
+      if (pantalla_.configurando && pantalla_.cargando_archivos) {
+        return nota(ImVec2(cx, cy), interior, t(Clave::hostear_cargando));
+      }
+      const float mitad = (interior - px(kHueco)) / 2;
+      const float derecha = cx + mitad + px(kHueco);
+      etiqueta(ImVec2(cx, cy), Clave::hostear_archivos_tamano);
+      if (const auto nuevo = desplegable("##tamano_archivos", ImVec2(cx, cy + px(18)), mitad, pantalla_.idioma,
+                                         {Clave::hostear_archivos_25, Clave::hostear_archivos_100,
+                                          Clave::hostear_archivos_500, Clave::hostear_archivos_1g,
+                                          Clave::hostear_archivos_2g},
+                                         pantalla_.archivos.tamano)) {
+        auto copia = pantalla_.archivos;
+        copia.tamano = static_cast<std::uint8_t>(*nuevo);
+        cambiar_archivos(copia);
+      }
+      etiqueta(ImVec2(derecha, cy), Clave::hostear_historial);
+      if (valor(Opcion::sin_historial) != 0) {
+        ImGui::BeginDisabled();
+        static_cast<void>(desplegable("##historial_archivos", ImVec2(derecha, cy + px(18)), mitad, pantalla_.idioma,
+                                      {Clave::hostear_archivos_no_se_guarda}, 0));
+        ImGui::EndDisabled();
+      } else if (const auto nuevo = desplegable(
+                     "##historial_archivos", ImVec2(derecha, cy + px(18)), mitad, pantalla_.idioma,
+                     {Clave::hostear_archivos_siempre, Clave::hostear_archivos_30, Clave::hostear_archivos_7},
+                     pantalla_.archivos.retencion)) {
+        auto copia = pantalla_.archivos;
+        copia.retencion = static_cast<std::uint8_t>(*nuevo);
+        cambiar_archivos(copia);
+      }
+      cy = carpeta_de_archivos(cx, cy + px(68), interior);
+      etiqueta(ImVec2(cx, cy + px(14)), Clave::hostear_archivos_velocidad);
+      if (const auto nuevo = desplegable("##velocidad_archivos", ImVec2(cx, cy + px(32)), mitad, pantalla_.idioma,
+                                         {Clave::hostear_archivos_automatico, Clave::hostear_archivos_256k,
+                                          Clave::hostear_archivos_512k, Clave::hostear_archivos_1m,
+                                          Clave::hostear_archivos_2m, Clave::hostear_archivos_5m},
+                                         pantalla_.archivos.velocidad)) {
+        auto copia = pantalla_.archivos;
+        copia.velocidad = static_cast<std::uint8_t>(*nuevo);
+        cambiar_archivos(copia);
+      }
+      const float fin_nota = nota(ImVec2(derecha, cy + px(32)), mitad, t(Clave::hostear_archivos_velocidad_nota));
+      cy = std::max(cy + px(32) + px(kAltoCampo), fin_nota);
+      return caja_del_antivirus(cx, cy + px(16), interior);
+    });
+  }
+
+  float carpeta_de_archivos(float cx, float cy, float interior) {
+    etiqueta(ImVec2(cx, cy), Clave::hostear_archivos_carpeta);
+    const float arriba = cy + px(18);
+    float derecha = cx + interior;
+    if (!pantalla_.configurando) {
+      if (boton_a_la_izquierda("##cambiar_carpeta", t(Clave::ajustes_cambiar), Estilo::contorneado, derecha, arriba,
+                               kAltoCampo)) {
+        pedido_.elegir_carpeta = true;
+      }
+      if (!pantalla_.carpeta.empty() && boton_a_la_izquierda("##carpeta_de_fabrica", t(Clave::hostear_archivos_volver),
+                                                             Estilo::esquineros, derecha, arriba, kAltoCampo)) {
+        pantalla_.carpeta.clear();
+        pantalla_.revision = RevisionDeCarpeta{};
+      }
+      derecha += px(4);
+    }
+    const ImVec2 desde(cx, arriba);
+    const ImVec2 hasta(derecha, arriba + px(kAltoCampo));
+    ImDrawList& dibujo = *ImGui::GetWindowDrawList();
+    dibujo.AddRectFilled(desde, hasta, tono(color::pozo));
+    dibujo.AddRect(desde, hasta, tono(color::linea));
+    const bool de_fabrica = pantalla_.carpeta.empty();
+    escribir_en(cx + px(12), arriba + px(kAltoCampo) / 2,
+                de_fabrica ? t(Clave::hostear_archivos_de_fabrica) : std::string_view(pantalla_.carpeta),
+                de_fabrica ? color::apagado : color::texto, Letra::normal, medida::letra, hasta.x - cx - px(24));
+    float y = nota(ImVec2(cx, hasta.y + px(8)), interior,
+                   t(pantalla_.configurando ? Clave::config_archivos_carpeta_fija : Clave::hostear_archivos_carpeta_nota));
+    if (!pantalla_.configurando && !de_fabrica) {
+      for (const auto& [prendido, clave] : {std::make_pair(pantalla_.revision.pendrive, Clave::hostear_archivos_pendrive),
+                                            std::make_pair(pantalla_.revision.sin_ntfs, Clave::hostear_archivos_fat32),
+                                            std::make_pair(pantalla_.revision.onedrive, Clave::hostear_archivos_onedrive)}) {
+        if (prendido) {
+          y = nota(ImVec2(cx, y + px(6)), interior, t(clave), color::amarillo);
+        }
+      }
+    }
+    return y;
+  }
+
+  EstadoVisible estado_del_antivirus() const {
+    if (valor(Opcion::antivirus) == 0) {
+      return {std::string(t(Clave::hostear_archivos_apagado)), color::apagado, false};
+    }
+    if (!pantalla_.antivirus) {
+      return {std::string(t(Clave::hostear_archivos_revisando)), color::apagado, false};
+    }
+    const std::string fecha = cliente::fecha_local(pantalla_.fecha_base_ms);
+    switch (*pantalla_.antivirus) {
+      case protocolo::EstadoAntivirus::listo:
+        return {con_datos(t(Clave::hostear_archivos_listo), {fecha}), color::texto, true};
+      case protocolo::EstadoAntivirus::base_vieja:
+        return {con_datos(t(Clave::hostear_archivos_base_vieja), {fecha}), color::amarillo, false};
+      case protocolo::EstadoAntivirus::base_vencida:
+        return {con_datos(t(Clave::hostear_archivos_base_vencida), {fecha}), color::rojo, false};
+      case protocolo::EstadoAntivirus::sin_base:
+        return {std::string(t(Clave::hostear_archivos_sin_base)), color::amarillo, false};
+      case protocolo::EstadoAntivirus::sin_base_en_xp:
+        return {std::string(t(Clave::hostear_archivos_sin_base_xp)), color::amarillo, false};
+      case protocolo::EstadoAntivirus::sin_memoria:
+        return {std::string(t(Clave::hostear_archivos_sin_memoria)), color::amarillo, false};
+      case protocolo::EstadoAntivirus::falta:
+        return {std::string(t(Clave::hostear_archivos_falta)), color::rojo, false};
+      case protocolo::EstadoAntivirus::huella_distinta:
+        return {std::string(t(Clave::hostear_archivos_huella)), color::rojo, false};
+      case protocolo::EstadoAntivirus::sin_caja:
+        return {std::string(t(Clave::hostear_archivos_sin_caja)), color::rojo, false};
+      case protocolo::EstadoAntivirus::apagado:
+        break;
+    }
+    return {std::string(t(Clave::hostear_archivos_apagado)), color::apagado, false};
+  }
+
+  float caja_del_antivirus(float cx, float cy, float interior) {
+    const float x = cx + px(13);
+    const float ancho = interior - px(26);
+    const float mitad = (ancho - px(kHueco)) / 2;
+    const float derecha = x + mitad + px(kHueco);
+    const bool con_antivirus = valor(Opcion::antivirus) != 0;
+    float y = cy + px(18);
+    ImGui::BeginDisabled(pantalla_.cargando);
+    if (casilla(t(Clave::hostear_archivos_antivirus), ImVec2(x, y), con_antivirus)) {
+      cambiar(Opcion::antivirus, con_antivirus ? 0 : 1);
+    }
+    ImGui::EndDisabled();
+    y += px(40);
+    etiqueta(ImVec2(x, y), Clave::hostear_archivos_antivirus_titulo);
+    etiqueta(ImVec2(derecha, y), Clave::hostear_archivos_si_no);
+    const EstadoVisible estado = estado_del_antivirus();
+    const float lugar = mitad - px(44);
+    const float alto_texto = alto_envuelto(estado.texto, lugar);
+    const float alto = std::max(px(kAltoCampo), alto_texto + px(16));
+    const ImVec2 desde(x, y + px(18));
+    const ImVec2 hasta(x + mitad, desde.y + alto);
+    ImDrawList& dibujo = *ImGui::GetWindowDrawList();
+    dibujo.AddRectFilled(desde, hasta, tono(color::pozo));
+    dibujo.AddRect(desde, hasta, tono(color::linea));
+    if (estado.bien) {
+      dibujar_icono(dibujo, Icono::verificado, ImVec2(desde.x + px(18), desde.y + alto / 2), px(13), tono(color::verde));
+    }
+    escribir_envuelto(ImVec2(desde.x + px(34), desde.y + (alto - alto_texto) / 2), estado.texto, estado.color, lugar);
+    ImGui::BeginDisabled(!con_antivirus);
+    if (const auto nuevo = desplegable("##si_no_se_puede", ImVec2(derecha, y + px(18)), mitad, pantalla_.idioma,
+                                       {Clave::hostear_archivos_no_publicar, Clave::hostear_archivos_publicar},
+                                       static_cast<int>(pantalla_.archivos.si_no_se_puede))) {
+      auto copia = pantalla_.archivos;
+      copia.si_no_se_puede = static_cast<protocolo::SiNoSePuedeAnalizar>(*nuevo);
+      cambiar_archivos(copia);
+    }
+    ImGui::EndDisabled();
+    const float izquierda = nota(ImVec2(x, hasta.y + px(8)), mitad, t(Clave::hostear_archivos_antivirus_nota));
+    float lado = y + px(18) + px(kAltoCampo);
+    if (pantalla_.configurando && !pantalla_.version_antivirus.empty()) {
+      lado = nota(ImVec2(derecha, lado + px(10)), mitad,
+                  con_datos(t(Clave::config_archivos_version), {pantalla_.version_antivirus}), color::texto2);
+    }
+    if (pantalla_.configurando && pantalla_.clamav_viejo) {
+      lado = nota(ImVec2(derecha, lado + px(6)), mitad, t(Clave::config_archivos_vieja), color::amarillo);
+    }
+    y = std::max(izquierda, lado) + px(16);
+    etiqueta(ImVec2(x, y), Clave::hostear_archivos_comprimidos);
+    ImGui::BeginDisabled(pantalla_.cargando);
+    if (const auto nuevo = desplegable("##comprimidos", ImVec2(x, y + px(18)), ancho, pantalla_.idioma,
+                                       {Clave::hostear_archivos_los_analiza, Clave::hostear_archivos_rechazar},
+                                       valor(Opcion::rechazar_comprimidos))) {
+      cambiar(Opcion::rechazar_comprimidos, static_cast<std::uint8_t>(*nuevo));
+    }
+    ImGui::EndDisabled();
+    y = nota(ImVec2(x, y + px(18) + px(kAltoCampo) + px(4)), ancho, t(Clave::hostear_archivos_comprimidos_nota));
+    y = nota(ImVec2(x, y + px(10)), ancho, t(Clave::hostear_archivos_analizando_nota));
+    caja_ = std::make_pair(ImVec2(cx, cy), ImVec2(cx + interior, y + px(14)));
+    return y + px(14);
+  }
+
+  std::string resumen_de_archivos(bool largo) const {
+    return ui::resumen_de_archivos(pantalla_.idioma, pantalla_.seguridad, pantalla_.archivos, largo);
   }
 
   float seguridad(float x, float y, float ancho) {
@@ -677,6 +876,9 @@ class Dibujo {
       return con_datos(t(con_contrasena() ? Clave::hostear_resumen_con : Clave::hostear_resumen_sin),
                        {pantalla_.nombre.data()});
     }
+    if (paso == Paso::chat) {
+      return resumen_de_archivos(true);
+    }
     if (paso != Paso::seguridad) {
       return std::string(t(datos(paso).resumen));
     }
@@ -815,7 +1017,8 @@ class Dibujo {
       }
     }
     pedido_.crear = Creacion{nombre, tomar(pantalla_.contrasena),
-                             con_arranque ? tomar(pantalla_.arranque) : cifrado::Secreto(), pantalla_.seguridad};
+                             con_arranque ? tomar(pantalla_.arranque) : cifrado::Secreto(), pantalla_.seguridad,
+                             pantalla_.archivos, pantalla_.carpeta};
     borrar_contrasenas(pantalla_);
   }
 
@@ -971,6 +1174,30 @@ std::optional<Contrasenas> dibujar_dialogo(Idioma idioma, DialogoDeServidor& dia
 }
 
 PedidoHostear dibujar_hostear(PantallaHostear& pantalla) { return Dibujo(pantalla).dibujar(); }
+
+std::string resumen_de_archivos(Idioma idioma, const Seguridad& seguridad, const protocolo::ConfigDeArchivos& archivos,
+                                bool largo) {
+  static constexpr std::array<Clave, 5> kTamanos = {Clave::hostear_archivos_25, Clave::hostear_archivos_100,
+                                                    Clave::hostear_archivos_500, Clave::hostear_archivos_1g,
+                                                    Clave::hostear_archivos_2g};
+  static constexpr std::array<Clave, 3> kLargos = {Clave::hostear_archivos_historial_siempre,
+                                                   Clave::hostear_archivos_historial_30,
+                                                   Clave::hostear_archivos_historial_7};
+  static constexpr std::array<Clave, 3> kCortos = {Clave::hostear_archivos_corto_siempre, Clave::hostear_archivos_30,
+                                                   Clave::hostear_archivos_7};
+  const auto t = [idioma](Clave clave) { return texto(idioma, clave); };
+  const std::size_t tamano = std::min<std::size_t>(archivos.tamano, kTamanos.size() - 1);
+  const std::size_t retencion = std::min<std::size_t>(archivos.retencion, kLargos.size() - 1);
+  const std::string_view historial = seguridad.opciones[Opcion::sin_historial] != 0
+                                         ? t(Clave::resumen_sin_historial)
+                                         : t((largo ? kLargos : kCortos)[retencion]);
+  const std::string_view antivirus =
+      seguridad.opciones[Opcion::antivirus] == 0
+          ? t(Clave::hostear_archivos_sin_antivirus)
+          : t(largo ? Clave::hostear_archivos_con_antivirus : Clave::hostear_archivos_corto_antivirus);
+  return con_datos(t(largo ? Clave::hostear_archivos_resumen : Clave::hostear_archivos_abajo),
+                   {t(kTamanos[tamano]), historial, antivirus});
+}
 
 std::string pregunta_al_salir(Idioma idioma, const std::vector<cliente::MiServidorEnDisco>& andando) {
   std::vector<std::string> nombres;

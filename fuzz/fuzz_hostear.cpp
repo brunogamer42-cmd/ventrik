@@ -35,6 +35,9 @@ void probar_servidor_nuevo(gsl::span<const std::uint8_t> datos) {
   exigir(protocolo::es_contrasena_valida(cifrado::texto_de(nuevo->contrasena)));
   exigir(nuevo->arranque.size() == 0 ||
          cantidad_de_letras(cifrado::texto_de(nuevo->arranque)) >= cifrado::kMinimoContrasena);
+  exigir(protocolo::es_valida(nuevo->archivos));
+  exigir(protocolo::es_carpeta_de_archivos_valida(nuevo->carpeta_archivos));
+  exigir(a_utf16(nuevo->carpeta_archivos).size() <= protocolo::kMaximoLetrasCarpetaDeArchivos);
   exigir(iguales(protocolo::armar_servidor_nuevo(*nuevo).bytes(), datos));
 }
 

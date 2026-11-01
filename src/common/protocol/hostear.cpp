@@ -91,10 +91,52 @@ bool es_contrasena_valida(std::string_view texto, std::size_t maximo) {
                       [](char letra) { return static_cast<unsigned char>(letra) < 0x20 || letra == 0x7F; });
 }
 
+bool es_carpeta_de_archivos_valida(std::string_view carpeta) {
+  if (carpeta.empty()) {
+    return true;
+  }
+  const std::wstring ruta = a_utf16(carpeta);
+  if (ruta.empty() || ruta.size() < 2 || ruta.size() > kMaximoLetrasCarpetaDeArchivos) {
+    return false;
+  }
+  const wchar_t primera = ruta[0];
+  if (!((primera >= L'A' && primera <= L'Z') || (primera >= L'a' && primera <= L'z')) || ruta[1] != L':' ||
+      (ruta.size() != 2 && ruta[2] != L'\\')) {
+    return false;
+  }
+  if (!std::none_of(ruta.begin() + 2, ruta.end(), [](wchar_t c) {
+        if (c < 0x20) {
+          return true;
+        }
+        switch (c) {
+          case L'/':
+          case L':':
+          case L'*':
+          case L'?':
+          case L'"':
+          case L'<':
+          case L'>':
+          case L'|':
+            return true;
+          default:
+            return false;
+        }
+      })) {
+    return false;
+  }
+  const wchar_t ultima = ruta.back();
+  if (ultima == L'\\' || ultima == L'.' || ultima == L' ') {
+    return false;
+  }
+  return ruta.find(L"\\\\") == std::wstring::npos && ruta.find(L".\\") == std::wstring::npos &&
+         ruta.find(L" \\") == std::wstring::npos;
+}
+
 cifrado::Secreto armar_servidor_nuevo(const ServidorNuevo& nuevo) {
   return armar_secreto([&nuevo](Escritor& escritor) {
     if (!es_nombre_valido(nuevo.nombre) || !es_nombre_valido(nuevo.nombre_dueno) || !es_valida(nuevo.seguridad) ||
-        !es_arranque_valido(nuevo.arranque) || !es_valida(nuevo.archivos)) {
+        !es_arranque_valido(nuevo.arranque) || !es_valida(nuevo.archivos) ||
+        !es_carpeta_de_archivos_valida(nuevo.carpeta_archivos)) {
       escritor.marcar_error();
       return;
     }
@@ -130,7 +172,8 @@ std::optional<ServidorNuevo> leer_servidor_nuevo(gsl::span<const std::uint8_t> d
   std::copy(valores.begin(), valores.end(), nuevo.seguridad.opciones.valores.begin());
   std::copy(dueno.begin(), dueno.end(), nuevo.dueno.begin());
   if (!es_nombre_valido(nuevo.nombre) || !es_nombre_valido(nuevo.nombre_dueno) || !es_valida(nuevo.seguridad) ||
-      nuevo.dueno[0] != 0x04 || !es_arranque_valido(nuevo.arranque)) {
+      nuevo.dueno[0] != 0x04 || !es_arranque_valido(nuevo.arranque) ||
+      !es_carpeta_de_archivos_valida(nuevo.carpeta_archivos)) {
     return std::nullopt;
   }
   return nuevo;

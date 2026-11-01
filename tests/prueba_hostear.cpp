@@ -12,6 +12,8 @@
 
 #include <windows.h>
 
+#include <aclapi.h>
+
 #include <gsl/gsl>
 
 #include "client/conexion.h"
@@ -19,6 +21,9 @@
 #include "client/ui/hostear.h"
 #include "client/ui/ventana.h"
 #include "common/archivos.h"
+#include "common/carpeta_de_archivos.h"
+#include "common/utf.h"
+#include "server/almacen.h"
 #include "common/cifrado/boveda.h"
 #include "common/cifrado/cadena.h"
 #include "common/cifrado/identidad.h"
@@ -313,6 +318,245 @@ TEST_CASE("El servidor nuevo, las contraseñas por el caño y los datos público
   CHECK(publicos_leidos->nombre == "Casa de Tano");
   CHECK(armar_datos_publicos({publicos.huella, 0, "Casa"}).empty());
   CHECK_FALSE(leer_datos_publicos(gsl::span<const std::uint8_t>(bytes).first(bytes.size() - 1)));
+}
+
+TEST_CASE("El servidor nuevo lleva la configuración de archivos y la carpeta, y se rechaza si vienen rotas") {
+  using namespace ventrik::protocolo;
+  for (std::uint8_t tamano = 0; tamano <= 4; ++tamano) {
+    for (std::uint8_t retencion = 0; retencion <= 2; ++retencion) {
+      for (std::uint8_t si_no_se_puede = 0; si_no_se_puede <= 1; ++si_no_se_puede) {
+        for (std::uint8_t velocidad = 0; velocidad <= 5; ++velocidad) {
+          auto nuevo = servidor_nuevo("Casa");
+          nuevo.archivos.tamano = tamano;
+          nuevo.archivos.retencion = retencion;
+          nuevo.archivos.si_no_se_puede = static_cast<SiNoSePuedeAnalizar>(si_no_se_puede);
+          nuevo.archivos.velocidad = velocidad;
+          nuevo.carpeta_archivos = tamano % 2 == 0 ? std::string() : std::string(R"(D:\Archivos de Tano)");
+          const auto armado = armar_servidor_nuevo(nuevo);
+          REQUIRE(armado.size() > 0);
+          const auto leido = leer_servidor_nuevo(armado.bytes());
+          REQUIRE(leido);
+          CHECK(leido->archivos == nuevo.archivos);
+          CHECK(leido->carpeta_archivos == nuevo.carpeta_archivos);
+        }
+      }
+    }
+  }
+
+  const auto no_arma = [](auto rompe) {
+    auto roto = servidor_nuevo("Casa");
+    rompe(roto);
+    return armar_servidor_nuevo(roto).size() == 0;
+  };
+  CHECK(no_arma([](ServidorNuevo& roto) { roto.archivos.tamano = 5; }));
+  CHECK(no_arma([](ServidorNuevo& roto) { roto.archivos.retencion = 3; }));
+  CHECK(no_arma([](ServidorNuevo& roto) { roto.archivos.velocidad = 6; }));
+  CHECK(no_arma([](ServidorNuevo& roto) { roto.archivos.si_no_se_puede = static_cast<SiNoSePuedeAnalizar>(2); }));
+  CHECK(no_arma([](ServidorNuevo& roto) { roto.carpeta_archivos = "\\\\servidor\\compartida"; }));
+  CHECK(no_arma([](ServidorNuevo& roto) { roto.carpeta_archivos = "D:\\Juegos\\"; }));
+  CHECK(no_arma([](ServidorNuevo& roto) { roto.carpeta_archivos = "relativa"; }));
+
+  const auto armado = armar_servidor_nuevo(servidor_nuevo("Casa"));
+  const Bytes bytes(armado.bytes().begin(), armado.bytes().end());
+  for (const auto& [desde_el_final, valor] : {std::make_pair(6, 9), std::make_pair(5, 3), std::make_pair(4, 2),
+                                              std::make_pair(3, 6)}) {
+    auto copia = bytes;
+    copia[copia.size() - static_cast<std::size_t>(desde_el_final)] = static_cast<std::uint8_t>(valor);
+    CHECK_FALSE(leer_servidor_nuevo(copia));
+  }
+
+  auto con_carpeta = servidor_nuevo("Casa");
+  con_carpeta.carpeta_archivos = "D:\\Abc";
+  const auto armado_carpeta = armar_servidor_nuevo(con_carpeta);
+  const Bytes bytes_carpeta(armado_carpeta.bytes().begin(), armado_carpeta.bytes().end());
+  for (const auto& [desde_el_final, letra] : {std::make_pair(2, '/'), std::make_pair(1, '\\')}) {
+    auto copia = bytes_carpeta;
+    copia[copia.size() - static_cast<std::size_t>(desde_el_final)] = static_cast<std::uint8_t>(letra);
+    CHECK_FALSE(leer_servidor_nuevo(copia));
+  }
+}
+
+TEST_CASE("La carpeta para los archivos: una local sirve; de red, inexistente u ocupada no; y avisa OneDrive") {
+  Raiz raiz;
+  const auto local = ventrik::revisar_carpeta(raiz.ruta());
+  CHECK(local.existe);
+  CHECK_FALSE(local.de_red);
+  CHECK_FALSE(local.ocupada);
+  CHECK_FALSE(local.sin_ntfs);
+  CHECK(ventrik::sirve(local));
+  CHECK(local.ruta.back() != L'\\');
+  CHECK(ventrik::revisar_carpeta(raiz.ruta() + L"\\").ruta == local.ruta);
+
+  const auto unidad = ventrik::revisar_carpeta(L"C:\\");
+  CHECK(unidad.ruta == L"C:");
+  CHECK(unidad.existe);
+
+  const auto red = ventrik::revisar_carpeta(L"\\\\servidor\\compartida");
+  CHECK(red.de_red);
+  CHECK_FALSE(ventrik::sirve(red));
+
+  const auto inexistente = ventrik::revisar_carpeta(raiz.de(L"no existe"));
+  CHECK_FALSE(inexistente.existe);
+  CHECK_FALSE(ventrik::sirve(inexistente));
+
+  REQUIRE(ventrik::crear_carpetas(raiz.de(L"usada\\archivos_ventrik")));
+  const auto usada = ventrik::revisar_carpeta(raiz.de(L"usada"));
+  CHECK(usada.ocupada);
+  CHECK(usada.existe);
+  CHECK_FALSE(ventrik::sirve(usada));
+
+  std::wstring anterior(32768, L'\0');
+  const DWORD largo = GetEnvironmentVariableW(L"OneDrive", &anterior[0], static_cast<DWORD>(anterior.size()));
+  const bool habia = largo != 0;
+  anterior.resize(largo);
+  const auto restaurar = gsl::finally([&] { SetEnvironmentVariableW(L"OneDrive", habia ? anterior.c_str() : nullptr); });
+  REQUIRE(SetEnvironmentVariableW(L"OneDrive", raiz.de(L"Nube").c_str()) != 0);
+  REQUIRE(ventrik::crear_carpetas(raiz.de(L"Nube\\Fotos")));
+  REQUIRE(ventrik::crear_carpetas(raiz.de(L"Nube2")));
+  CHECK(ventrik::revisar_carpeta(raiz.de(L"Nube\\Fotos")).onedrive);
+  CHECK(ventrik::revisar_carpeta(raiz.de(L"Nube")).onedrive);
+  CHECK_FALSE(ventrik::revisar_carpeta(raiz.de(L"Nube2")).onedrive);
+  CHECK(ventrik::sirve(ventrik::revisar_carpeta(raiz.de(L"Nube\\Fotos"))));
+
+  using ventrik::protocolo::es_carpeta_de_archivos_valida;
+  CHECK(es_carpeta_de_archivos_valida(""));
+  CHECK(es_carpeta_de_archivos_valida("D:"));
+  CHECK(es_carpeta_de_archivos_valida("D:\\Juegos"));
+  CHECK(es_carpeta_de_archivos_valida("d:\\Juegos\\Ventrik \xc3\xb1"));
+  CHECK(es_carpeta_de_archivos_valida(ventrik::a_utf8(local.ruta)));
+  for (const std::string& mala :
+       {std::string("D:\\"), std::string("D:\\Juegos\\"), std::string("\\\\servidor\\x"), std::string("relativa\\x"),
+        std::string("D:/x"), std::string("D:\\a\\..\\b"), std::string("D:\\a\\.\\b"), std::string("D:\\a.\\b"),
+        std::string("D:\\a \\b"), std::string("D:\\a\\\\b"), std::string("D:\\a*b"), std::string("D:\\a:b"),
+        std::string("D:\\a\tb"), std::string("1:\\x"), "D:\\" + std::string(200, 'a'), std::string("D:\\x") + '\xff'}) {
+    CAPTURE(mala);
+    CHECK_FALSE(es_carpeta_de_archivos_valida(mala));
+  }
+}
+
+TEST_CASE("Crear guarda la configuración de archivos, la retención y la carpeta elegida, con su subcarpeta solo para el dueño") {
+  Raiz raiz;
+  const std::wstring elegida = raiz.de(L"Disco grande");
+  REQUIRE(ventrik::crear_carpetas(elegida));
+  const auto solo_para_el_dueno = [](const std::wstring& carpeta) {
+    PACL dacl = nullptr;
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (GetNamedSecurityInfoW(carpeta.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl,
+                              nullptr, &descriptor) != ERROR_SUCCESS) {
+      return false;
+    }
+    const auto soltar = gsl::finally([descriptor] { LocalFree(descriptor); });
+    SECURITY_DESCRIPTOR_CONTROL control = 0;
+    DWORD revision = 0;
+    if (GetSecurityDescriptorControl(descriptor, &control, &revision) == 0 || (control & SE_DACL_PROTECTED) == 0 ||
+        dacl == nullptr || dacl->AceCount == 0) {
+      return false;
+    }
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+      return false;
+    }
+    const auto cerrar = gsl::finally([token] { CloseHandle(token); });
+    DWORD largo = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &largo);
+    std::vector<std::uint8_t> datos(largo);
+    if (!GetTokenInformation(token, TokenUser, datos.data(), largo, &largo)) {
+      return false;
+    }
+    const PSID usuario = reinterpret_cast<const TOKEN_USER*>(datos.data())->User.Sid;
+    std::array<std::uint8_t, SECURITY_MAX_SID_SIZE> sistema{};
+    DWORD largo_sistema = static_cast<DWORD>(sistema.size());
+    if (!CreateWellKnownSid(WinLocalSystemSid, nullptr, sistema.data(), &largo_sistema)) {
+      return false;
+    }
+    for (DWORD i = 0; i < dacl->AceCount; ++i) {
+      void* ace = nullptr;
+      if (!GetAce(dacl, i, &ace) || static_cast<const ACE_HEADER*>(ace)->AceType != ACCESS_ALLOWED_ACE_TYPE) {
+        return false;
+      }
+      const PSID de_quien = &static_cast<ACCESS_ALLOWED_ACE*>(ace)->SidStart;
+      if (!EqualSid(de_quien, usuario) && !EqualSid(de_quien, sistema.data())) {
+        return false;
+      }
+    }
+    return true;
+  };
+  for (std::uint8_t retencion = 0; retencion < 3; ++retencion) {
+    const bool con_elegida = retencion == 1;
+    const std::wstring carpeta = raiz.de(L"Casa " + std::to_wstring(retencion));
+    auto nuevo = servidor_nuevo("Casa");
+    nuevo.archivos.tamano = static_cast<std::uint8_t>(retencion + 1);
+    nuevo.archivos.retencion = retencion;
+    nuevo.archivos.si_no_se_puede = con_elegida ? ventrik::protocolo::SiNoSePuedeAnalizar::publicar_sin_analizar
+                                                : ventrik::protocolo::SiNoSePuedeAnalizar::no_publicar;
+    nuevo.archivos.velocidad = static_cast<std::uint8_t>(retencion * 2);
+    if (con_elegida) {
+      nuevo.carpeta_archivos = ventrik::a_utf8(elegida);
+    }
+    CAPTURE(retencion);
+    REQUIRE(ventrik::servidor::crear_servidor(carpeta, nuevo, "General") == Creado::hecho);
+    const std::wstring subcarpeta = (con_elegida ? elegida : carpeta) + ventrik::servidor::kSubcarpetaArchivos;
+    CHECK(existe(subcarpeta + ventrik::servidor::kArchivoMarcaCarpeta));
+    CHECK(solo_para_el_dueno(subcarpeta));
+    auto base = abrir_base(carpeta);
+    ventrik::protocolo::ConfigDeArchivos leida;
+    REQUIRE(base->leer_config_de_archivos(leida));
+    CHECK(leida == nuevo.archivos);
+    CHECK(base->retencion() == static_cast<ventrik::servidor::Retencion>(retencion));
+    CHECK(base->texto_guardado("carpeta_archivos") == (con_elegida ? ventrik::a_utf8(elegida) : std::string()));
+  }
+
+  auto maximo = servidor_nuevo("Máximo", {}, {}, ventrik::Nivel::maximo);
+  maximo.archivos.retencion = 1;
+  REQUIRE(ventrik::servidor::crear_servidor(raiz.de(L"Maximo"), maximo, "General") == Creado::hecho);
+  auto base_maximo = abrir_base(raiz.de(L"Maximo"));
+  ventrik::protocolo::ConfigDeArchivos leida_maximo;
+  REQUIRE(base_maximo->leer_config_de_archivos(leida_maximo));
+  CHECK(base_maximo->retencion() == ventrik::servidor::Retencion::no_guardar);
+  CHECK(leida_maximo.retencion == 1);
+
+  auto otro = servidor_nuevo("Otro");
+  otro.carpeta_archivos = ventrik::a_utf8(elegida);
+  CHECK(ventrik::servidor::crear_servidor(raiz.de(L"Otro"), otro, "General") == Creado::carpeta_ocupada);
+  CHECK_FALSE(existe(raiz.de(L"Otro")));
+}
+
+TEST_CASE("Crear rechaza una carpeta de archivos de red, inexistente o rota sin dejar nada, e importar vuelve a la de fábrica") {
+  using ventrik::servidor::crear_servidor;
+  Raiz raiz;
+  const auto con_carpeta = [](std::string carpeta) {
+    auto nuevo = servidor_nuevo("Casa");
+    nuevo.carpeta_archivos = std::move(carpeta);
+    return nuevo;
+  };
+  CHECK(crear_servidor(raiz.de(L"red"), con_carpeta("\\\\servidor\\compartida"), "General") == Creado::datos_rotos);
+  CHECK_FALSE(existe(raiz.de(L"red")));
+  CHECK(crear_servidor(raiz.de(L"sin"), con_carpeta(ventrik::a_utf8(raiz.de(L"no hay"))), "General") ==
+        Creado::datos_rotos);
+  CHECK_FALSE(existe(raiz.de(L"sin")));
+  auto rota = servidor_nuevo("Casa");
+  rota.archivos.velocidad = 99;
+  CHECK(crear_servidor(raiz.de(L"rota"), rota, "General") == Creado::datos_rotos);
+  CHECK_FALSE(existe(raiz.de(L"rota")));
+
+  const std::wstring elegida = raiz.de(L"Elegida");
+  REQUIRE(ventrik::crear_carpetas(elegida));
+  REQUIRE(crear_servidor(raiz.de(L"Origen"), con_carpeta(ventrik::a_utf8(elegida)), "General") == Creado::hecho);
+  REQUIRE(abrir_base(raiz.de(L"Origen"))->texto_guardado("carpeta_archivos") == ventrik::a_utf8(elegida));
+  const ventrik::cifrado::Argon2 rapido{ventrik::cifrado::kMinimoMemoriaArgon2, 1};
+  {
+    auto cargada = ventrik::cifrado::cargar_o_crear_identidad(raiz.de(L"Origen"), std::nullopt, true);
+    REQUIRE(cargada.identidad);
+    REQUIRE(cargada.boveda);
+    REQUIRE(ventrik::servidor::exportar_servidor(raiz.de(L"Origen"), *cargada.identidad, *cargada.boveda,
+                                                 raiz.de(L"casa.vkservidor"), "respaldo de prueba",
+                                                 rapido) == ventrik::servidor::Mudanza::hecha);
+  }
+  REQUIRE(ventrik::crear_carpetas(raiz.de(L"Destino")));
+  REQUIRE(ventrik::servidor::importar_servidor(raiz.de(L"Destino"), raiz.de(L"casa.vkservidor"), "respaldo de prueba",
+                                               "General")
+              .resultado == ventrik::servidor::Mudanza::hecha);
+  CHECK(abrir_base(raiz.de(L"Destino"))->texto_guardado("carpeta_archivos").empty());
 }
 
 TEST_CASE("Los pedidos de la configuración del servidor van y vuelven por el protocolo") {

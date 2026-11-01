@@ -8,8 +8,10 @@
 #include <vector>
 
 #include "client/ui/piezas.h"
+#include "common/carpeta_de_archivos.h"
 #include "common/cifrado/secreto.h"
 #include "common/niveles.h"
+#include "common/protocol/pedidos.h"
 #include "common/textos.h"
 
 namespace ventrik::cliente {
@@ -77,6 +79,14 @@ struct PantallaHostear {
   bool ocupado = false;
   bool cargando = false;
   DialogoDeServidor dialogo;
+  protocolo::ConfigDeArchivos archivos;
+  bool cargando_archivos = false;
+  std::string carpeta;
+  RevisionDeCarpeta revision;
+  std::optional<protocolo::EstadoAntivirus> antivirus;
+  std::uint64_t fecha_base_ms = 0;
+  std::string version_antivirus;
+  bool clamav_viejo = false;
 };
 
 struct Creacion {
@@ -84,6 +94,8 @@ struct Creacion {
   cifrado::Secreto contrasena;
   cifrado::Secreto arranque;
   Seguridad seguridad;
+  protocolo::ConfigDeArchivos archivos;
+  std::string carpeta_archivos;
 };
 
 struct PedidoHostear {
@@ -97,6 +109,8 @@ struct PedidoHostear {
   bool cambiar_clave = false;
   std::optional<std::size_t> sacar_admin;
   std::optional<Contrasenas> contrasenas;
+  std::optional<protocolo::ConfigDeArchivos> archivos;
+  bool elegir_carpeta = false;
 };
 
 PantallaHostear asistente(Idioma idioma);
@@ -106,6 +120,8 @@ void borrar_contrasenas(DialogoDeServidor& dialogo);
 void pedir_contrasenas(DialogoDeServidor& dialogo, PideContrasena cual, bool con_arranque, bool andando = false);
 std::optional<Contrasenas> dibujar_dialogo(Idioma idioma, DialogoDeServidor& dialogo);
 PedidoHostear dibujar_hostear(PantallaHostear& pantalla);
+std::string resumen_de_archivos(Idioma idioma, const Seguridad& seguridad, const protocolo::ConfigDeArchivos& archivos,
+                                bool largo);
 std::string pregunta_al_salir(Idioma idioma, const std::vector<cliente::MiServidorEnDisco>& andando);
 
 }

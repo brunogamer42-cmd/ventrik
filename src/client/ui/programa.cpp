@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <type_traits>
@@ -19,9 +20,11 @@
 #include <variant>
 #include <vector>
 
+struct IUnknown;
 #include <windows.h>
 
 #include <commdlg.h>
+#include <shlobj.h>
 
 #include <cwchar>
 
@@ -54,6 +57,7 @@
 #include "common/cifrado/secreto.h"
 #include "common/cifrado/tls.h"
 #include "common/archivos.h"
+#include "common/carpeta_de_archivos.h"
 #include "common/proceso.h"
 #include "common/protocol/hostear.h"
 #include "common/texto.h"
@@ -122,6 +126,11 @@ struct TrabajoDeCopia {
   std::wstring nombre;
   std::vector<cliente::IdDeLlave> excluir;
   cliente::RespuestaDeWebAuthn<cifrado::LlaveCreada> creada;
+  std::atomic<bool> listo{false};
+};
+
+struct RevisionDelAntivirus {
+  cliente::AntivirusParaHostear resultado;
   std::atomic<bool> listo{false};
 };
 
@@ -196,6 +205,9 @@ class Programa {
     }
     if (hilo_de_copia_.joinable()) {
       hilo_de_copia_.join();
+    }
+    if (hilo_del_antivirus_.joinable()) {
+      hilo_del_antivirus_.join();
     }
   }
 
@@ -527,6 +539,7 @@ class Programa {
     }
     carpeta_config_.clear();
     abrir_hostear(std::move(pantalla));
+    revisar_antivirus_aca();
   }
 
   const cliente::MiServidorEnDisco* buscar_mio(const std::wstring& carpeta) const {
@@ -551,9 +564,10 @@ class Programa {
     pantalla.limitado = aca && servidor_limitado();
     carpeta_config_ = aca ? mio->carpeta : std::wstring();
     pantalla.cargando = true;
+    pantalla.cargando_archivos = true;
     abrir_hostear(std::move(pantalla));
     config_recibida_ = false;
-    ordenar({protocolo::PedirConfigSeguridad{}, protocolo::PedirRegistro{}});
+    ordenar({protocolo::PedirConfigSeguridad{}, protocolo::PedirRegistro{}, protocolo::PedirConfigDeArchivos{}});
   }
 
   void refrescar_mios() {
@@ -633,6 +647,8 @@ class Programa {
     protocolo::ServidorNuevo nuevo;
     nuevo.nombre = creacion.nombre;
     nuevo.seguridad = creacion.seguridad;
+    nuevo.archivos = creacion.archivos;
+    nuevo.carpeta_archivos = creacion.carpeta_archivos;
     nuevo.dueno = identidad_ ? identidad_->publica() : en_llave() ? mis_llaves_->identidad : cifrado::ClavePublica{};
     nuevo.nombre_dueno = nombre_propio();
     nuevo.contrasena = std::move(creacion.contrasena);
@@ -781,6 +797,78 @@ class Programa {
     }
   }
 
+  void revisar_antivirus_aca() {
+    if (revision_antivirus_) {
+      return;
+    }
+    auto revision = std::make_shared<RevisionDelAntivirus>();
+    try {
+      hilo_del_antivirus_ = std::thread([revision, ventana = ventana_.hwnd()] {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+        revision->resultado = cliente::antivirus_para_hostear();
+        revision->listo = true;
+        PostMessageW(ventana, kMensajeNovedades, 0, 0);
+      });
+    } catch (const std::system_error&) {
+      hostear_.antivirus = protocolo::EstadoAntivirus::falta;
+      return;
+    }
+    revision_antivirus_ = std::move(revision);
+  }
+
+  bool recoger_antivirus_aca() {
+    if (!revision_antivirus_ || !revision_antivirus_->listo) {
+      return false;
+    }
+    hilo_del_antivirus_.join();
+    const auto hecha = std::exchange(revision_antivirus_, nullptr);
+    if (en_hostear_ && !hostear_.configurando) {
+      hostear_.antivirus = hecha->resultado.estado;
+      hostear_.fecha_base_ms = hecha->resultado.fecha_base_ms;
+    }
+    return true;
+  }
+
+  std::optional<std::wstring> elegir_carpeta(Clave titulo) {
+    const std::wstring titulo_ventana = a_utf16(texto(ajustes_.idioma, titulo));
+    BROWSEINFOW pedido = {};
+    pedido.hwndOwner = ventana_.hwnd();
+    pedido.lpszTitle = titulo_ventana.c_str();
+    pedido.ulFlags = BIF_RETURNONLYFSDIRS | BIF_DONTGOBELOWDOMAIN;
+    const PIDLIST_ABSOLUTE elegida = SHBrowseForFolderW(&pedido);
+    if (elegida == nullptr) {
+      return std::nullopt;
+    }
+    std::vector<wchar_t> ruta(MAX_PATH + 1, L'\0');
+    const bool bien = SHGetPathFromIDListW(elegida, ruta.data()) != FALSE;
+    CoTaskMemFree(elegida);
+    if (!bien || ruta[0] == L'\0') {
+      return std::nullopt;
+    }
+    return std::wstring(ruta.data());
+  }
+
+  void elegir_carpeta_de_archivos() {
+    const auto ruta = elegir_carpeta(Clave::hostear_archivos_elegir);
+    if (!ruta) {
+      return;
+    }
+    const RevisionDeCarpeta revision = revisar_carpeta(*ruta);
+    const std::string carpeta = a_utf8(revision.ruta);
+    const bool no_sirve = !revision.existe || !protocolo::es_carpeta_de_archivos_valida(carpeta);
+    const Clave problema = revision.de_red    ? Clave::hostear_archivos_de_red
+                           : revision.ocupada ? Clave::hostear_archivos_ocupada
+                           : no_sirve         ? Clave::hostear_archivos_no_sirve
+                                              : Clave::titulo_ventana;
+    if (problema != Clave::titulo_ventana) {
+      hostear_.error = std::string(texto(hostear_.idioma, problema));
+      return;
+    }
+    hostear_.error.clear();
+    hostear_.carpeta = carpeta;
+    hostear_.revision = revision;
+  }
+
   void elegir_importacion() {
     const auto ruta = elegir_archivo(Clave::archivo_importar_servidor, Clave::archivo_filtro_servidor, L"*.vkservidor",
                                      false, Clave::archivo_servidor_nuevo, L".vkservidor");
@@ -849,6 +937,10 @@ class Programa {
       hostear_.error.clear();
       ordenar({protocolo::CambiarConfigSeguridad{*pedido.seguridad}});
     }
+    if (pedido.archivos && en_vivo) {
+      hostear_.error.clear();
+      ordenar({protocolo::CambiarConfigDeArchivos{*pedido.archivos}});
+    }
     if (pedido.sacar_admin && en_vivo && *pedido.sacar_admin < hostear_.admins.size()) {
       ordenar({protocolo::SacarAdminGuardado{hostear_.admins[*pedido.sacar_admin].nombre}});
     }
@@ -857,6 +949,9 @@ class Programa {
     }
     if (pedido.importar) {
       despues_del_cuadro_ = [this] { elegir_importacion(); };
+    }
+    if (pedido.elegir_carpeta) {
+      despues_del_cuadro_ = [this] { elegir_carpeta_de_archivos(); };
     }
     if (pedido.cambiar_clave && !carpeta_config_.empty()) {
       pedir_contrasenas(hostear_.dialogo, PideContrasena::cambiar_clave, cliente::pide_arranque(carpeta_config_),
@@ -1630,6 +1725,7 @@ class Programa {
                                   [](const auto& sesion) { return !sesion->tocando_llave(); }),
                    tocando_.end());
     cambio = atender_encargo() || cambio;
+    cambio = recoger_antivirus_aca() || cambio;
     cambio = mirar_mios() || cambio;
     const Situacion& situacion = ventana_.situacion();
     const std::uint32_t sin_usar = ventana_.tomar_sin_usar_ms();
@@ -1981,6 +2077,22 @@ class Programa {
       hostear_.xp = config->xp;
       hostear_.cargando = false;
       config_recibida_ = true;
+    } else if (negado != nullptr && (negado->pedido == protocolo::TipoMensaje::pedir_config_de_archivos ||
+                                     negado->pedido == protocolo::TipoMensaje::cambiar_config_de_archivos)) {
+      hostear_.error = cliente::explicar(pantalla_.idioma, negado->motivo);
+      if (negado->pedido == protocolo::TipoMensaje::cambiar_config_de_archivos) {
+        hostear_.cargando_archivos = true;
+        ordenar({protocolo::PedirConfigDeArchivos{}});
+      }
+    } else if (const auto* archivos = std::get_if<protocolo::ConfigDeArchivosDelServidor>(&novedad);
+               archivos != nullptr && en_hostear_ && hostear_.configurando) {
+      hostear_.archivos = archivos->config;
+      hostear_.carpeta = archivos->carpeta;
+      hostear_.antivirus = archivos->antivirus;
+      hostear_.fecha_base_ms = archivos->fecha_base_ms;
+      hostear_.version_antivirus = archivos->version_antivirus;
+      hostear_.clamav_viejo = archivos->freshclam_avisa_vieja;
+      hostear_.cargando_archivos = false;
     }
   }
 
@@ -2450,6 +2562,8 @@ class Programa {
   cifrado::Secreto copia_leida_;
   std::shared_ptr<TrabajoDeCopia> copia_;
   std::thread hilo_de_copia_;
+  std::shared_ptr<RevisionDelAntivirus> revision_antivirus_;
+  std::thread hilo_del_antivirus_;
   std::shared_ptr<const cliente::MisLlaves> mis_llaves_;
   std::vector<cliente::LlaveRegistrada> llaves_nuevas_;
   bool copia_para_llaves_ = false;

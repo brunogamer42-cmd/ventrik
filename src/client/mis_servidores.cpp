@@ -4,6 +4,7 @@
 #include <cwchar>
 #include <iterator>
 
+#include "common/antivirus/antivirus.h"
 #include "common/antivirus/caja.h"
 #include "common/archivos.h"
 #include "common/cifrado/boveda.h"
@@ -257,6 +258,24 @@ bool salir_con_mis_servidores(const std::wstring& raiz,
   const DecisionAlSalir decision = decidir_al_salir(andando, andando.empty() ? IDNO : preguntar(andando));
   std::for_each(decision.detener.begin(), decision.detener.end(), detener_servidor);
   return decision.salir;
+}
+
+AntivirusParaHostear antivirus_para_hostear() {
+  antivirus::Entorno entorno = antivirus::entorno_de_la_pc(nullptr);
+  if (entorno.memoria_total() < kMemoriaParaHostearConAntivirus) {
+    return {protocolo::EstadoAntivirus::sin_memoria, 0};
+  }
+  antivirus::Opciones opciones;
+  opciones.clamav = {antivirus::carpeta_de_programas(antivirus::kCarpetaClamav), antivirus::huellas_de_clamav()};
+  opciones.carpeta_base = antivirus::carpeta_base_de_la_pc();
+  const auto clamav = antivirus::clamav(std::move(opciones), std::move(entorno));
+  if (!clamav) {
+    return {};
+  }
+  AntivirusParaHostear resultado;
+  resultado.estado = clamav->estado();
+  resultado.fecha_base_ms = clamav->fecha_de_la_base_ms();
+  return resultado;
 }
 
 }

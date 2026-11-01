@@ -75,12 +75,25 @@ TEST_CASE("las opciones de otras etapas no se cambian a mano ni aceptan valores 
     }
   }
   CHECK(seguridad.opciones == Opciones{});
-  CHECK(etapa_de(Opcion::antivirus) == 5);
-  CHECK(etapa_de(Opcion::rechazar_comprimidos) == 5);
+  CHECK(etapa_de(Opcion::antivirus) == 0);
+  CHECK(etapa_de(Opcion::rechazar_comprimidos) == 0);
   CHECK(etapa_de(Opcion::invitaciones_de_un_uso) == 6);
   CHECK(etapa_de(Opcion::aprobar_nuevos) == 9);
   CHECK(etapa_de(Opcion::reconocer_equipos) == 9);
   CHECK(etapa_de(Opcion::voz_fija) == 0);
+
+  Seguridad archivos;
+  elegir_nivel(archivos, Nivel::basico);
+  CHECK(cambiar_opcion(archivos, Opcion::antivirus, 1));
+  CHECK(archivos.nivel == Nivel::personalizado);
+  CHECK(cambiar_opcion(archivos, Opcion::rechazar_comprimidos, 1));
+  CHECK(archivos.opciones[Opcion::antivirus] == 1);
+  CHECK(archivos.opciones[Opcion::rechazar_comprimidos] == 1);
+  elegir_nivel(archivos, Nivel::reforzado);
+  CHECK(cambiar_opcion(archivos, Opcion::antivirus, 0));
+  CHECK(archivos.nivel == Nivel::personalizado);
+  CHECK(cambiar_opcion(archivos, Opcion::antivirus, 1));
+  CHECK(archivos.nivel == Nivel::reforzado);
 }
 
 TEST_CASE("una seguridad es válida con cada valor en su rango y un nivel fijo con sus opciones exactas") {

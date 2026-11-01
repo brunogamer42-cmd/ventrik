@@ -36,7 +36,7 @@ using Valores = std::array<std::uint8_t, kOpciones>;
 constexpr std::array<std::uint32_t, 4> kRenovarVozCada = {15 * 60, 30 * 60, 60 * 60, 4 * 60 * 60};
 constexpr VersionPrograma kUltimaConArreglos{0, 5, 1};
 constexpr Valores kValoresPorOpcion = {3, 4, 2, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2};
-constexpr Valores kEtapaDeOpcion = {0, 0, 9, 0, 0, 0, 0, 9, 0, 0, 5, 5, 6};
+constexpr Valores kEtapaDeOpcion = {0, 0, 9, 0, 0, 0, 0, 9, 0, 0, 0, 0, 6};
 constexpr std::array<Valores, 3> kValoresDeNivel = {{{0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
                                                      {0, 2, 1, 1, 1, 1, 0, 1, 1, 0, 1, 0, 0},
                                                      {0, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1}}};
