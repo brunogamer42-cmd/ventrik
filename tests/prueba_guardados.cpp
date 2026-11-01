@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -42,6 +43,13 @@ Guardados ejemplo() {
   guardados.servidores[1].nombre_canal.clear();
   guardados.servidores[0].leidos = {{1, 14}, {3, 0}, {9, 4000000000u}};
   return guardados;
+}
+
+std::vector<std::uint8_t> a_la_9(std::vector<std::uint8_t> bytes) {
+  bytes[4] = 9;
+  bytes.pop_back();
+  bytes.erase(bytes.end() - 2 - 12, bytes.end() - 2);
+  return bytes;
 }
 
 LecturaGuardados leer_sin_tocar(const std::vector<std::uint8_t>& bytes) {
@@ -95,7 +103,7 @@ TEST_CASE("el archivo de servidores rechaza lo que no armó Ventrik") {
   marca[0] ^= 1;
   CHECK(leer_sin_tocar(marca) == LecturaGuardados::danados);
   auto version = bien;
-  version[4] = 10;
+  version[4] = 11;
   CHECK(leer_sin_tocar(version) == LecturaGuardados::version_nueva);
   version[4] = 0;
   CHECK(leer_sin_tocar(version) == LecturaGuardados::danados);
@@ -154,8 +162,8 @@ TEST_CASE("una lista de la versión 3 se lee sin silencio y con los volúmenes a
   CHECK(leidos.volumen_microfono == ventrik::cliente::kVolumenPorDefecto);
   CHECK(leidos.volumen_salida == ventrik::cliente::kVolumenPorDefecto);
   const auto nuevo = armar_guardados(leidos);
-  REQUIRE(nuevo.size() == escritor.datos().size() + 5);
-  CHECK(nuevo[4] == 9);
+  REQUIRE(nuevo.size() == escritor.datos().size() + 6);
+  CHECK(nuevo[4] == 10);
   CHECK(nuevo[9] == 0);
   CHECK(nuevo[10] == 100);
   CHECK(nuevo[11] == 100);
@@ -174,8 +182,8 @@ TEST_CASE("una lista de la versión 2 se lee con la tecla para hablar y la sensi
   CHECK_FALSE(leidos.por_voz);
   CHECK(leidos.sensibilidad == ventrik::cliente::kSensibilidadPorDefecto);
   const auto nuevo = armar_guardados(leidos);
-  REQUIRE(nuevo.size() == escritor.datos().size() + 7);
-  CHECK(nuevo[4] == 9);
+  REQUIRE(nuevo.size() == escritor.datos().size() + 8);
+  CHECK(nuevo[4] == 10);
   CHECK(nuevo[7] == 0);
   CHECK(nuevo[8] == ventrik::cliente::kSensibilidadPorDefecto);
 }
@@ -274,9 +282,9 @@ TEST_CASE("una lista de la versión 1 se lee con sus servidores y sin lo leído"
   CHECK(leidos.servidores[0].nombre == "Tano");
   CHECK(leidos.servidores[0].leidos.empty());
   const auto nuevo = armar_guardados(leidos);
-  REQUIRE(nuevo.size() == escritor.datos().size() + 23 + Huella::kBytes);
+  REQUIRE(nuevo.size() == escritor.datos().size() + 36 + Huella::kBytes);
   CHECK(leidos.servidores[0].original == viejo.huella);
-  CHECK(nuevo[4] == 9);
+  CHECK(nuevo[4] == 10);
   auto con_leidos = escritor.datos();
   con_leidos.push_back(0);
   CHECK(leer_sin_tocar(con_leidos) == LecturaGuardados::danados);
@@ -406,7 +414,7 @@ TEST_CASE("los avisos de cada servidor se guardan con sus canales, y lo fuera de
   sin_armar([](auto& a) { a.canales = {{0, {}}}; });
   sin_armar([](auto& a) { a.canales.assign(ventrik::protocolo::kMaximoCanales + 1, {}); });
 
-  const std::size_t fin = bytes.size() - Huella::kBytes;
+  const std::size_t fin = bytes.size() - Huella::kBytes - 12 - 1;
   auto avisar_mal = bytes;
   avisar_mal[fin - 16 - 2 * 14 + 9] = 4;
   CHECK(leer_sin_tocar(avisar_mal) == LecturaGuardados::danados);
@@ -468,7 +476,7 @@ TEST_CASE("las huellas que quedaron atrás se guardan por servidor, hasta 16, y 
   Guardados uno;
   uno.servidores = {servidor(0xC0A80099)};
   uno.servidores[0].original = uno.servidores[0].huella;
-  const auto version_9 = armar_guardados(uno);
+  const auto version_9 = a_la_9(armar_guardados(uno));
   REQUIRE(version_9.size() > 3 + Huella::kBytes);
   auto version_8 = version_9;
   version_8[4] = 8;
@@ -481,7 +489,7 @@ TEST_CASE("las huellas que quedaron atrás se guardan por servidor, hasta 16, y 
   REQUIRE(leer_guardados(version_7, de_la_7) == LecturaGuardados::leidos);
   REQUIRE(de_la_7.servidores.size() == 1);
   CHECK(de_la_7.servidores[0].atras.empty());
-  CHECK(armar_guardados(de_la_7) == version_9);
+  CHECK(a_la_9(armar_guardados(de_la_7)) == version_9);
   auto con_17 = version_8;
   con_17[con_17.size() - 3] = 17;
   con_17.insert(con_17.end() - 2, 17 * Huella::kBytes, std::uint8_t{5});
@@ -507,7 +515,7 @@ TEST_CASE("la huella original va aparte, sin tope; un archivo de la versión 8 l
     ventrik::cliente::cambiar_huella(primero, {huella(i), {huella(static_cast<std::uint8_t>(i == 1 ? 0xAB : i - 1))}});
   }
   REQUIRE(primero.atras.size() == ventrik::cliente::kMaximoHuellasAtras);
-  const auto version_9 = armar_guardados(guardados);
+  const auto version_9 = a_la_9(armar_guardados(guardados));
   Guardados leidos;
   REQUIRE(leer_guardados(version_9, leidos) == LecturaGuardados::leidos);
   CHECK(leidos.servidores[0].original == huella(9).bytes());
@@ -518,7 +526,7 @@ TEST_CASE("la huella original va aparte, sin tope; un archivo de la versión 8 l
   REQUIRE(leer_guardados(version_8, de_la_8) == LecturaGuardados::leidos);
   CHECK(de_la_8.servidores[0].original == primero.atras.front());
   primero.atras.clear();
-  auto sin_atras = armar_guardados(guardados);
+  auto sin_atras = a_la_9(armar_guardados(guardados));
   sin_atras[4] = 8;
   sin_atras.erase(sin_atras.end() - 2 - static_cast<std::ptrdiff_t>(Huella::kBytes), sin_atras.end() - 2);
   Guardados de_la_8_sin_atras;
@@ -552,7 +560,7 @@ TEST_CASE("los ajustes van por clave: se guardan en orden, se conservan los que 
   guardados.ajustes[900] = {1, 2, 3};
   const auto bytes = armar_guardados(guardados);
   REQUIRE_FALSE(bytes.empty());
-  CHECK(bytes[4] == 9);
+  CHECK(bytes[4] == 10);
   Guardados leidos;
   REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
   CHECK(leidos.ajustes == guardados.ajustes);
@@ -578,7 +586,7 @@ TEST_CASE("los ajustes van por clave: se guardan en orden, se conservan los que 
   CHECK(armar_guardados(fuera).empty());
 
   auto desordenado = bytes;
-  const std::size_t bloque = bytes.size() - (2 + 3 * 4 + 1 + 1 + 3);
+  const std::size_t bloque = bytes.size() - (2 + 3 * 4 + 1 + 1 + 3 + 1);
   REQUIRE(desordenado[bloque] == 3);
   std::swap(desordenado[bloque + 2], desordenado[bloque + 2 + 5]);
   CHECK(leer_sin_tocar(desordenado) == LecturaGuardados::danados);
@@ -683,4 +691,112 @@ TEST_CASE("los ajustes de texto (idioma y dispositivos) se guardan como UTF-8 v�
   mal = guardados;
   mal.ajustes[static_cast<std::uint16_t>(Ajuste::seguir_al_soltar)] = {4};
   CHECK(armar_guardados(mal).empty());
+}
+
+TEST_CASE("programa.dat versión 10 guarda las transferencias a medias, hasta 8 subidas y 32 bajadas, y uno de la 9 se lee sin ellas") {
+  using ventrik::cliente::TransferenciaGuardada;
+  const auto transferencia = [](bool subida, std::uint8_t cual) {
+    TransferenciaGuardada t;
+    t.servidor = {0xC0A80099, 7700};
+    t.subida = subida;
+    t.canal = 3;
+    t.archivo.fill(cual);
+    t.numero.fill(cual);
+    t.nombre = "archivo " + std::to_string(cual) + ".bin";
+    t.tamano = 1000u + cual;
+    t.ruta = "C:\\Descargas\\Ventrik\\archivo.bin";
+    return t;
+  };
+  Guardados guardados = ejemplo();
+  guardados.servidores[0].dia_de_bajadas = 20261101;
+  guardados.servidores[0].bajado_solo_hoy = 1234;
+  const std::vector<TransferenciaGuardada> originales = {transferencia(true, 1), transferencia(true, 2),
+                                                         transferencia(false, 3), transferencia(false, 4)};
+  guardados.a_medias = originales;
+  const auto bytes = armar_guardados(guardados);
+  REQUIRE_FALSE(bytes.empty());
+  CHECK(bytes[4] == 10);
+  Guardados leidos;
+  REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
+  CHECK(armar_guardados(leidos) == bytes);
+  REQUIRE(leidos.a_medias.size() == originales.size());
+  for (std::size_t i = 0; i < originales.size(); ++i) {
+    CHECK(leidos.a_medias[i].nombre == originales[i].nombre);
+    CHECK(leidos.a_medias[i].tamano == originales[i].tamano);
+    CHECK(leidos.a_medias[i].archivo == originales[i].archivo);
+    CHECK(leidos.a_medias[i].numero == originales[i].numero);
+    CHECK(leidos.a_medias[i].ruta == originales[i].ruta);
+    CHECK(leidos.a_medias[i].subida == originales[i].subida);
+  }
+  CHECK(leidos.servidores[0].bajado_solo_hoy == 1234);
+  CHECK(leidos.servidores[0].dia_de_bajadas == 20261101);
+
+  for (const auto& [subida, maximo] : {std::make_pair(true, ventrik::cliente::kMaximoSubidasAMedias),
+                                       std::make_pair(false, ventrik::cliente::kMaximoBajadasAMedias)}) {
+    Guardados topes = ejemplo();
+    for (std::size_t i = 1; i <= maximo; ++i) {
+      topes.a_medias.push_back(transferencia(subida, static_cast<std::uint8_t>(i)));
+    }
+    CHECK_FALSE(armar_guardados(topes).empty());
+    topes.a_medias.push_back(transferencia(subida, 99));
+    CHECK(armar_guardados(topes).empty());
+  }
+  const auto rechaza = [&](const std::function<void(TransferenciaGuardada&)>& cambiar) {
+    Guardados copia = ejemplo();
+    auto t = transferencia(true, 1);
+    cambiar(t);
+    copia.a_medias.push_back(t);
+    return armar_guardados(copia).empty();
+  };
+  CHECK(rechaza([](TransferenciaGuardada& t) { t.nombre = "CON.txt"; }));
+  CHECK(rechaza([](TransferenciaGuardada& t) { t.tamano = 0; }));
+  CHECK(rechaza([](TransferenciaGuardada& t) { t.ruta.clear(); }));
+  CHECK(rechaza([](TransferenciaGuardada& t) { t.canal = 0; }));
+  CHECK(rechaza([](TransferenciaGuardada& t) { t.servidor = {0, 7700}; }));
+  Guardados demasiado = ejemplo();
+  demasiado.servidores[0].bajado_solo_hoy = ventrik::cliente::kTopeBajadaSolaPorDia + 1;
+  CHECK(armar_guardados(demasiado).empty());
+
+  Guardados uno;
+  uno.servidores = {servidor(0xC0A80099)};
+  const auto version_9 = a_la_9(armar_guardados(uno));
+  Guardados de_la_9;
+  REQUIRE(leer_guardados(version_9, de_la_9) == LecturaGuardados::leidos);
+  CHECK(de_la_9.a_medias.empty());
+  CHECK(de_la_9.servidores[0].bajado_solo_hoy == 0);
+  CHECK(armar_guardados(de_la_9) == armar_guardados(uno));
+}
+
+TEST_CASE("Los ajustes de Descargas tienen su valor de fábrica y no aceptan valores fuera de rango") {
+  using ventrik::cliente::Ajuste;
+  using ventrik::cliente::kTopesBajadaSola;
+  using ventrik::protocolo::kVelocidades;
+  Guardados guardados;
+  CHECK(ventrik::cliente::tope_de_bajada_sola(guardados) == kTopesBajadaSola[ventrik::cliente::kTopeBajadaSolaDeFabrica]);
+  CHECK(ventrik::cliente::velocidad_de(guardados, Ajuste::descargas_velocidad) == 0u);
+  CHECK(ventrik::cliente::velocidad_de(guardados, Ajuste::subidas_velocidad) == 0u);
+  ventrik::cliente::poner_ajuste(guardados, Ajuste::descargas_tope, 4);
+  CHECK(ventrik::cliente::tope_de_bajada_sola(guardados) == kTopesBajadaSola[4]);
+  ventrik::cliente::poner_ajuste(guardados, Ajuste::descargas_velocidad, 3);
+  CHECK(ventrik::cliente::velocidad_de(guardados, Ajuste::descargas_velocidad) == kVelocidades[3]);
+  ventrik::cliente::poner_ajuste(guardados, Ajuste::subidas_velocidad, 5);
+  CHECK(ventrik::cliente::velocidad_de(guardados, Ajuste::subidas_velocidad) == kVelocidades[5]);
+  CHECK_FALSE(armar_guardados(guardados).empty());
+  for (const auto& [ajuste, valor] : {std::make_pair(Ajuste::descargas_tope, 5), std::make_pair(Ajuste::descargas_velocidad, 6),
+                                      std::make_pair(Ajuste::subidas_velocidad, 6)}) {
+    Guardados copia = guardados;
+    ventrik::cliente::poner_ajuste(copia, ajuste, static_cast<std::uint8_t>(valor));
+    CHECK(armar_guardados(copia).empty());
+  }
+  ventrik::cliente::poner_texto(guardados, Ajuste::descargas_carpeta, "D:\\Bajadas");
+  const auto bytes = armar_guardados(guardados);
+  REQUIRE_FALSE(bytes.empty());
+  Guardados leidos;
+  REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
+  CHECK(ventrik::cliente::ajuste_texto(leidos, Ajuste::descargas_carpeta) == "D:\\Bajadas");
+  Guardados copia = guardados;
+  ventrik::cliente::poner_texto(copia, Ajuste::descargas_carpeta, std::string(1025, 'c'));
+  CHECK(armar_guardados(copia).empty());
+  ventrik::cliente::poner_texto(copia, Ajuste::descargas_carpeta, std::string(1024, 'c'));
+  CHECK_FALSE(armar_guardados(copia).empty());
 }

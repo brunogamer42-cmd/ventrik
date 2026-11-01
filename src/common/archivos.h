@@ -1,14 +1,40 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 
 #include <gsl/gsl>
+#include <mbedtls/sha256.h>
 
 #include "common/cifrado/secreto.h"
 
 namespace ventrik {
+class SumaSha256 {
+ public:
+  SumaSha256();
+  ~SumaSha256();
+  SumaSha256(const SumaSha256&) = delete;
+  SumaSha256& operator=(const SumaSha256&) = delete;
+
+  void sumar(gsl::span<const std::uint8_t> datos);
+  std::array<std::uint8_t, 32> terminar();
+  void reiniciar();
+
+ private:
+  mbedtls_sha256_context contexto_;
+};
+
+bool leer_tramo(void* archivo, std::uint64_t desde, gsl::span<std::uint8_t> destino);
+
+bool escribir_tramo(void* archivo, std::uint64_t desde, gsl::span<const std::uint8_t> datos);
+
+std::optional<std::uint64_t> largo_de(void* archivo);
+
+bool cortar_en(void* archivo, std::uint64_t largo);
+
 
 enum class LecturaArchivo { leido, no_existe, demasiado_grande, error };
 

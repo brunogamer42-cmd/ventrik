@@ -14,9 +14,11 @@
 #include <imgui.h>
 
 #include "client/guardados.h"
+#include "client/motor_de_archivos.h"
 #include "client/puente_voz.h"
 #include "client/sala.h"
 #include "client/ui/piezas.h"
+#include "client/ui/protegido.h"
 #include "client/ui/qr.h"
 #include "common/cifrado/secreto.h"
 #include "common/texto.h"
@@ -138,6 +140,20 @@ struct PantallaServidor {
   std::uint64_t minuto = UINT64_MAX;
   std::uint32_t hoy = 0;
   std::uint32_t ayer = 0;
+  std::vector<cliente::VistaDeArchivo> archivos;
+  std::uint64_t tamano_maximo = 0;
+  std::wstring por_abrir;
+  DialogoProtegido protegido;
+};
+
+enum class Boton : std::uint8_t { ninguno, descargar, cancelar, mostrar, quitar };
+
+struct Tarjeta {
+  std::string detalle;
+  ImU32 color = color::apagado;
+  std::optional<float> avance;
+  Boton boton = Boton::ninguno;
+  std::wstring ruta;
 };
 
 struct PedidoServidor {
@@ -155,12 +171,19 @@ struct PedidoServidor {
   bool ajustes = false;
   bool configurar = false;
   std::vector<cliente::Orden> ordenes;
+  bool elegir_archivo = false;
+  std::optional<std::pair<protocolo::Adjunto, std::uint32_t>> bajar;
+  std::optional<std::uint32_t> cancelar;
+  std::optional<std::wstring> mostrar;
+  std::optional<std::wstring> abrir;
 };
 
 std::string nombre_tecla(Idioma idioma, std::uint8_t tecla);
 std::string lista_de_nombres(Idioma idioma, const std::vector<std::string>& nombres);
 std::string a_quien(Idioma idioma, const cliente::Susurro& susurro);
 PedidoServidor dibujar_servidor(PantallaServidor& pantalla, cliente::Sala& sala);
+Tarjeta tarjeta_de(Idioma idioma, const protocolo::Adjunto* adjunto, const cliente::VistaDeArchivo* vista);
+std::string cortar_al_medio(std::string_view texto, float ancho, Letra letra, float tamano);
 void mostrar_segundo_paso(PantallaServidor& pantalla, std::string_view cuenta, gsl::span<const std::uint8_t> secreto);
 void olvidar_segundo_paso(PantallaServidor& pantalla);
 void soltar_lejanos(PantallaServidor& pantalla);

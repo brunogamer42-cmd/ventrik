@@ -88,6 +88,7 @@ struct PantallaAjustes {
   bool calculando = false;
   std::string aviso_identidad;
   bool aviso_identidad_es_error = false;
+  std::string carpeta_descargas;
 };
 
 struct PedidoAjustes {
@@ -113,6 +114,7 @@ struct PedidoAjustes {
   bool cancelar_identidad = false;
   bool desbloquear = false;
   bool agregar_llave = false;
+  bool elegir_carpeta = false;
 };
 
 PedidoAjustes dibujar_ajustes(PantallaAjustes& pantalla, const cliente::Guardados& guardados);

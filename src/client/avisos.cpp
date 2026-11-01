@@ -5,6 +5,8 @@
 
 #include "client/horas.h"
 #include "common/red/red.h"
+#include "common/texto.h"
+#include "common/utf.h"
 
 namespace ventrik::cliente {
 namespace {
@@ -92,6 +94,23 @@ std::string explicar(Idioma idioma, const protocolo::AvisoDeSeguridad& aviso) {
       return con_datos(texto(idioma, Clave::seguridad_aviso_llave_nueva), {cuando});
     case protocolo::Seguridad::posible_llave_clonada:
       return con_datos(texto(idioma, Clave::seguridad_aviso_llave_clonada), {aviso.quien, cuando});
+    case protocolo::Seguridad::archivo_bloqueado: {
+      std::string_view firma = aviso.detalle;
+      std::size_t cifras = 0;
+      while (cifras < firma.size() && firma[cifras] >= '0' && firma[cifras] <= '9') {
+        ++cifras;
+      }
+      if (cifras > 0 && cifras + 1 < firma.size() && firma[cifras] == 'x' && firma[cifras + 1] == ' ') {
+        firma.remove_prefix(cifras + 2);
+      }
+      if (firma == "Windows") {
+        return con_datos(texto(idioma, Clave::seguridad_aviso_archivo_windows), {aviso.quien, cuando});
+      }
+      const bool valido = !aviso.detalle.empty() && aviso.detalle.size() <= 64 && es_utf8_valido(aviso.detalle) &&
+                          solo_caracteres_visibles(aviso.detalle);
+      return con_datos(texto(idioma, Clave::seguridad_aviso_archivo_bloqueado),
+                       {aviso.quien, valido ? std::string_view(aviso.detalle) : std::string_view("?"), cuando});
+    }
     default:
       return con_datos(texto(idioma, Clave::seguridad_aviso_otro), {cuando});
   }

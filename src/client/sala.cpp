@@ -38,15 +38,16 @@ void insertar(Chat& chat, const protocolo::MensajeChat& mensaje) {
     return;
   }
   const std::uint32_t autor = indice_de(chat, mensaje.autor);
-  chat.bytes += mensaje.texto.size();
-  chat.mensajes.insert(lugar, MensajeDeChat{mensaje.id, mensaje.hora_ms, mensaje.numero, autor, mensaje.texto});
+  MensajeDeChat nuevo{mensaje.id, mensaje.hora_ms, mensaje.numero, autor, mensaje.texto, mensaje.adjunto};
+  chat.bytes += bytes_de(nuevo);
+  chat.mensajes.insert(lugar, std::move(nuevo));
 }
 
 void juntar(Chat& chat, const std::vector<protocolo::MensajeGuardado>& llegados) {
   const auto antes = static_cast<std::ptrdiff_t>(chat.mensajes.size());
   for (const auto& mensaje : llegados) {
-    chat.mensajes.push_back(
-        MensajeDeChat{mensaje.id, mensaje.hora_ms, mensaje.numero, indice_de(chat, mensaje.autor), mensaje.texto});
+    chat.mensajes.push_back(MensajeDeChat{mensaje.id, mensaje.hora_ms, mensaje.numero, indice_de(chat, mensaje.autor),
+                                          mensaje.texto, mensaje.adjunto});
   }
   const auto por_id = [](const MensajeDeChat& uno, const MensajeDeChat& otro) { return uno.id < otro.id; };
   std::sort(chat.mensajes.begin() + antes, chat.mensajes.end(), por_id);
@@ -56,7 +57,7 @@ void juntar(Chat& chat, const std::vector<protocolo::MensajeGuardado>& llegados)
                       chat.mensajes.end());
   chat.bytes = 0;
   for (const MensajeDeChat& mensaje : chat.mensajes) {
-    chat.bytes += mensaje.texto.size();
+    chat.bytes += bytes_de(mensaje);
   }
 }
 
@@ -84,10 +85,10 @@ void recortar(Chat& chat, std::size_t ventana) {
       chat.ancla == 0 ? fin : static_cast<std::size_t>(lugar_de(chat, chat.ancla) - chat.mensajes.begin());
   while (fin > inicio && (fin - inicio > ventana || chat.bytes > kTopeBytesPorChat)) {
     if (fin - ancla > ancla - inicio) {
-      chat.bytes -= chat.mensajes[--fin].texto.size();
+      chat.bytes -= bytes_de(chat.mensajes[--fin]);
       chat.hay_nuevos = true;
     } else {
-      chat.bytes -= chat.mensajes[inicio++].texto.size();
+      chat.bytes -= bytes_de(chat.mensajes[inicio++]);
       chat.hay_mas = true;
     }
   }
@@ -102,6 +103,10 @@ Orden pedir(Chat& chat, std::uint64_t desde, Sentido sentido, std::uint16_t cant
   return chat.pedido;
 }
 
+}
+
+std::size_t bytes_de(const MensajeDeChat& mensaje) {
+  return mensaje.texto.size() + (mensaje.adjunto ? protocolo::bytes_de(*mensaje.adjunto) : 0);
 }
 
 Sala::Sala(const protocolo::Presentado& presentado, const std::vector<Leido>& leidos, std::uint32_t texto)
@@ -441,6 +446,17 @@ std::vector<Orden> Sala::atender(const protocolo::EstadoSegundoPaso& estado) {
 
 std::vector<Orden> Sala::atender(const PingMedido& ping) {
   ping_ = ping.milisegundos;
+  return {};
+}
+
+std::vector<Orden> Sala::atender(const protocolo::EstadoDeArchivo& estado) {
+  for (Chat* chat : {&voz_, &texto_}) {
+    for (MensajeDeChat& mensaje : chat->mensajes) {
+      if (mensaje.adjunto && mensaje.adjunto->id == estado.archivo) {
+        mensaje.adjunto->marca = estado.estado;
+      }
+    }
+  }
   return {};
 }
 

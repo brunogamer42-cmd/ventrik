@@ -11,6 +11,7 @@
 
 #include "client/mi_identidad.h"
 #include "common/protocol/negociacion.h"
+#include "common/protocol/transferencias.h"
 #include "common/texto.h"
 
 namespace ventrik::cliente {
@@ -356,6 +357,79 @@ ResultadoConexion conectar(const red::Direccion& destino, const cifrado::Huella&
     resultado.abierta = std::move(abierta);
   }
   return resultado;
+}
+
+std::unique_ptr<ConexionAbierta> abrir_conexion_de_archivos(const red::Direccion& destino, const cifrado::Huella& huella,
+                                                            const protocolo::Pase32& pase,
+                                                            const OpcionesConexion& opciones,
+                                                            std::uint8_t& pedazos_en_vuelo) {
+  red::Socket nuevo = red::conectar(destino, opciones.tiempo_para_conectar, opciones.cancelar,
+                                    opciones.origen ? &*opciones.origen : nullptr);
+  if (!nuevo.valido()) {
+    return nullptr;
+  }
+  auto config = cifrado::ConfigTls::para_programa();
+  if (!config) {
+    return nullptr;
+  }
+  auto abierta = std::make_unique<ConexionAbierta>(std::move(config), std::move(nuevo));
+  cifrado::SesionTls& tls = abierta->tls();
+  if (!tls.ok()) {
+    return nullptr;
+  }
+  tls.exigir_huella(huella);
+  const auto limite = Reloj::now() + opciones.tiempo_para_saludar;
+  for (;;) {
+    const auto paso = tls.apreton();
+    if (paso == cifrado::Paso::listo) {
+      break;
+    }
+    if (!esperar(abierta->canal(), paso, limite, opciones.cancelar)) {
+      return nullptr;
+    }
+  }
+  if (!tls.es_tls13() || !tls.huella_confirmada()) {
+    return nullptr;
+  }
+  abierta->confirmar();
+  ResultadoConexion resultado;
+  protocolo::Escritor cuerpo;
+  protocolo::escribir(cuerpo, opciones.hola);
+  std::vector<std::uint8_t> salida;
+  if (!cuerpo.ok() ||
+      !protocolo::armar_marco(static_cast<std::uint16_t>(protocolo::TipoMensaje::hola), cuerpo.datos(), salida) ||
+      !enviar_todo(*abierta, salida, limite, opciones.cancelar, resultado)) {
+    return nullptr;
+  }
+  auto marco = leer_marco(*abierta, limite, opciones.cancelar, resultado);
+  if (!marco || !interpretar_saludo(*marco, opciones.hola, tls, resultado)) {
+    return nullptr;
+  }
+  abierta->ensamblador().cambiar_maximo(protocolo::kMaximoCuerpoCadena);
+  marco = leer_marco(*abierta, limite, opciones.cancelar, resultado);
+  if (!marco || marco->tipo != static_cast<std::uint16_t>(protocolo::TipoMensaje::cadena_de_claves)) {
+    return nullptr;
+  }
+  abierta->ensamblador().cambiar_maximo(protocolo::kMaximoCuerpoSaludo);
+  protocolo::AbrirConPase abrir;
+  abrir.pase = pase;
+  salida.clear();
+  const bool mandado = protocolo::armar_mensaje(abrir, salida) &&
+                       enviar_todo(*abierta, salida, limite, opciones.cancelar, resultado);
+  mbedtls_platform_zeroize(salida.data(), salida.size());
+  if (!mandado) {
+    return nullptr;
+  }
+  marco = leer_marco(*abierta, limite, opciones.cancelar, resultado);
+  const auto leido = marco && marco->tipo == static_cast<std::uint16_t>(protocolo::TipoMensaje::conexion_de_archivos)
+                         ? protocolo::leer_mensaje<protocolo::ConexionDeArchivos>(marco->cuerpo)
+                         : std::nullopt;
+  if (!leido) {
+    return nullptr;
+  }
+  pedazos_en_vuelo = leido->pedazos_en_vuelo;
+  abierta->ensamblador().cambiar_maximo(protocolo::kMaximoCuerpo);
+  return abierta;
 }
 
 ConexionAbierta::ConexionAbierta(std::unique_ptr<cifrado::ConfigTls> config, red::Socket canal)

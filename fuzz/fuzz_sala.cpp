@@ -31,7 +31,10 @@ void revisar(const Sala& sala) {
   for (std::size_t i = 0; i < chat.mensajes.size(); ++i) {
     exigir(i == 0 || chat.mensajes[i - 1].id < chat.mensajes[i].id);
     exigir(chat.mensajes[i].autor < chat.autores.size());
-    bytes += chat.mensajes[i].texto.size();
+    bytes += ventrik::cliente::bytes_de(chat.mensajes[i]);
+    if (chat.mensajes[i].adjunto) {
+      exigir(chat.mensajes[i].adjunto->nombre.size() <= kMaximoBytesNombreArchivo);
+    }
   }
   for (std::size_t i = 0; i < chat.autores.size(); ++i) {
     exigir(std::find(chat.autores.begin(), chat.autores.begin() + static_cast<std::ptrdiff_t>(i), chat.autores[i]) ==
@@ -55,6 +58,18 @@ void revisar(const Sala& sala) {
   ventrik::cliente::Guardados guardados;
   guardados.servidores = {guardado};
   exigir(!ventrik::cliente::armar_guardados(guardados).empty());
+}
+
+std::optional<Adjunto> adjunto_de(std::uint32_t a, std::uint32_t b, std::uint16_t c) {
+  if ((c & 0x100) == 0) {
+    return std::nullopt;
+  }
+  Adjunto adjunto;
+  adjunto.id.fill(static_cast<std::uint8_t>(a % 8));
+  adjunto.nombre = (c & 0x200) != 0 ? std::string(508, 'n') + ".bin" : "foto " + std::to_string(b) + ".png";
+  adjunto.tamano = 1 + static_cast<std::uint64_t>(c) * 1000;
+  adjunto.marca = static_cast<std::uint8_t>(b);
+  return adjunto;
 }
 
 void revisar(const Avisos& avisos, std::uint64_t& version) {
@@ -117,7 +132,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
     const std::uint16_t c = lector.leer_u16();
     const TipoCanal tipo = (c & 1) != 0 ? TipoCanal::texto : TipoCanal::voz;
     const bool solo_admins = tipo == TipoCanal::texto && (c & 2) != 0;
-    switch (que % 29) {
+    switch (que % 30) {
       case 0: sala.aplicar(UsuarioEntro{{a, "Alguien", b}}); break;
       case 1: sala.aplicar(UsuarioSalio{a}); break;
       case 2: sala.aplicar(UsuarioCambioCanal{a, b}); break;
@@ -125,9 +140,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
       case 4: sala.aplicar(CanalCambiado{{a, "cambiado", tipo, solo_admins, c}}); break;
       case 5: sala.aplicar(CanalBorrado{a, b}); break;
       case 6: {
-        const MensajeChat mensaje{c, a, b, static_cast<std::uint32_t>(1 + (c & 4) / 4), nombres[b % 5], c * 1000ull,
-                                  ((c & 32) != 0 ? "@Ana " : (c & 64) != 0 ? "@todos " : "") +
-                                      std::string(1 + c % ((c & 8) != 0 ? 3900 : 64), 'x')};
+        MensajeChat mensaje{c, a, b, static_cast<std::uint32_t>(1 + (c & 4) / 4), nombres[b % 5], c * 1000ull,
+                            ((c & 32) != 0 ? "@Ana " : (c & 64) != 0 ? "@todos " : "") +
+                                std::string(1 + c % ((c & 8) != 0 ? 3900 : 64), 'x')};
+        mensaje.adjunto = adjunto_de(a, b, c);
+        if (mensaje.adjunto && (c & 0x400) != 0) {
+          mensaje.texto.clear();
+        }
         sala.aplicar(mensaje);
         avisos.mensaje(mensaje, nombres[a % 5], (c & 16) != 0);
         break;
@@ -152,8 +171,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
             break;
           }
           const std::uint64_t id = sentido == Sentido::nuevos ? desde + paso : desde == 0 ? 100000 - paso : desde - paso;
-          historial.mensajes.push_back(
-              {id, k, nombres[(k + b) % 5], k, std::string(1 + ((k * c) % 7 == 0 ? (k * c) % 4000 : k % 16), 'h')});
+          historial.mensajes.push_back({id, k, nombres[(k + b) % 5], k,
+                                        std::string(1 + ((k * c) % 7 == 0 ? (k * c) % 4000 : k % 16), 'h'),
+                                        adjunto_de(k, b, static_cast<std::uint16_t>(c ^ k))});
         }
         if (desde == ventrik::cliente::kDesdeAviso && avisos.espera(historial.canal)) {
           avisos.historial(historial, sala.leido(historial.canal));
@@ -221,6 +241,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
         sala.aplicar(EstadoSegundoPaso{static_cast<FaltaSegundoPaso>(b % 4), (c & 1) != 0});
         exigir(sala.leidos().size() <= ventrik::cliente::kMaximoLeidosPorServidor);
         break;
+      case 29: {
+        EstadoDeArchivo estado;
+        estado.archivo.fill(static_cast<std::uint8_t>(a % 8));
+        estado.canal = b;
+        estado.estado = static_cast<std::uint8_t>(c);
+        exigir(sala.aplicar(estado).empty());
+        break;
+      }
       case 26:
         avisos.seguridad(ventrik::cliente::explicar(
             ventrik::elegir_idioma((b & 1) != 0 ? "es" : "en"),
