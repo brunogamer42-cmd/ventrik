@@ -76,12 +76,7 @@ bool preparar_carpeta_de_archivos(const std::wstring& subcarpeta) {
   if (CreateDirectoryW(subcarpeta.c_str(), nullptr) == 0) {
     return false;
   }
-  const std::wstring raiz = subcarpeta.substr(0, 3);
-  DWORD banderas = 0;
-  const bool con_permisos =
-      GetVolumeInformationW(raiz.c_str(), nullptr, 0, nullptr, nullptr, &banderas, nullptr, 0) != 0 &&
-      (banderas & FS_PERSISTENT_ACLS) != 0;
-  if (con_permisos && !solo_para_el_dueno(subcarpeta)) {
+  if (es_ntfs(subcarpeta) && !solo_para_el_dueno(subcarpeta)) {
     RemoveDirectoryW(subcarpeta.c_str());
     return false;
   }

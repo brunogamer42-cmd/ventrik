@@ -323,6 +323,9 @@ std::optional<SalidaDeFreshclam> leer_salida_de_freshclam(std::string_view salid
         l.find("error code 403") != std::string_view::npos) {
       out.enfriamiento = true;
     }
+    if (l.find("OUTDATED") != std::string_view::npos) {
+      out.vieja = true;
+    }
   }
   return out;
 }

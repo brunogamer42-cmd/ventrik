@@ -78,6 +78,10 @@ bool mismos_canales(const std::vector<Canal>& a, const std::vector<Canal>& b) {
          });
 }
 
+bool analiza(protocolo::EstadoAntivirus estado) {
+  return estado == protocolo::EstadoAntivirus::listo || estado == protocolo::EstadoAntivirus::base_vieja;
+}
+
 std::uint32_t ms_entre(std::chrono::steady_clock::time_point desde, std::chrono::steady_clock::time_point hasta) {
   const auto pasados = std::chrono::duration_cast<std::chrono::milliseconds>(hasta - desde).count();
   return static_cast<std::uint32_t>(std::clamp<long long>(pasados, 0, 0xFFFFFFFFLL));
@@ -526,6 +530,7 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
     }
     avisar_novedades();
     sincronizar_archivos();
+    revisar_antivirus();
     medir_freno();
 
     const auto despues = Reloj::now();
@@ -2808,7 +2813,8 @@ protocolo::PoliticaDeArchivos Servidor::politica() const {
                                ? protocolo::kTamanosMaximos[config_archivos_.tamano]
                                : 0;
   const ReglasDeArchivos reglas = reglas_de_archivos();
-  resultado.antivirus = archivos_ && reglas.antivirus && static_cast<bool>(opciones_.archivos.antivirus);
+  resultado.antivirus = archivos_ && reglas.antivirus && static_cast<bool>(opciones_.archivos.antivirus) &&
+                        analiza(archivos_->estado_antivirus());
   resultado.si_no_se_puede = config_archivos_.si_no_se_puede;
   resultado.rechaza_comprimidos = reglas.rechaza_comprimidos;
   resultado.comparte_base = archivos_ && reglas.comparte_base;
@@ -2834,6 +2840,7 @@ protocolo::ConfigDeArchivosDelServidor Servidor::config_de_archivos() const {
       });
   config.version_antivirus = con_antivirus && hay_antivirus && version_valida ? std::string(version) : std::string();
   config.fecha_base_ms = archivos_ ? archivos_->fecha_de_la_base_ms() : 0;
+  config.freshclam_avisa_vieja = con_antivirus && hay_antivirus && archivos_->freshclam_avisa_vieja();
   return config;
 }
 
@@ -2844,7 +2851,8 @@ ReglasDeArchivos Servidor::reglas_de_archivos() const {
   reglas.antivirus = seguridad_.opciones[Opcion::antivirus] != 0;
   reglas.rechaza_comprimidos = seguridad_.opciones[Opcion::rechazar_comprimidos] != 0;
   reglas.comparte_base = reglas.antivirus && !reglas.rechaza_comprimidos && static_cast<bool>(opciones_.archivos.antivirus) &&
-                         static_cast<bool>(opciones_.archivos.base_de_virus);
+                         static_cast<bool>(opciones_.archivos.base_de_virus) && archivos_ &&
+                         analiza(archivos_->estado_antivirus());
   return reglas;
 }
 
@@ -2942,6 +2950,9 @@ void Servidor::sincronizar_archivos() {
     canales_enviados_ = canales_;
     archivos_->canales(canales_);
   }
+  archivos_->en_la_voz(std::any_of(conexiones_.begin(), conexiones_.end(), [](const std::unique_ptr<Conexion>& conexion) {
+    return conexion->estado == Estado::conectada && !conexion->terminar && conexion->canal != 0;
+  }));
   for (auto& conexion : conexiones_) {
     if (conexion->estado != Estado::conectada || conexion->terminar || !conexion->con_archivos) {
       continue;
@@ -2950,6 +2961,28 @@ void Servidor::sincronizar_archivos() {
     if (!conexion->permiso_enviado || !(*conexion->permiso_enviado == permiso)) {
       conexion->permiso_enviado = permiso;
       archivos_->permiso(conexion->id, permiso);
+    }
+  }
+}
+
+void Servidor::revisar_antivirus() {
+  if (!archivos_) {
+    return;
+  }
+  const auto estado = archivos_->estado_antivirus();
+  const auto fecha = archivos_->fecha_de_la_base_ms();
+  const auto vieja = archivos_->freshclam_avisa_vieja();
+  if (estado == estado_enviado_ && fecha == fecha_enviada_ && vieja == vieja_enviada_) {
+    return;
+  }
+  estado_enviado_ = estado;
+  fecha_enviada_ = fecha;
+  vieja_enviada_ = vieja;
+  archivos_->reglas(reglas_de_archivos());
+  difundir(politica());
+  for (const auto& conexion : conexiones_) {
+    if (conexion->estado == Estado::conectada && !conexion->terminar && conexion->es_dueno()) {
+      encolar(*conexion, config_de_archivos());
     }
   }
 }

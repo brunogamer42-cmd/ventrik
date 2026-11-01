@@ -261,14 +261,10 @@ bool salir_con_mis_servidores(const std::wstring& raiz,
 }
 
 AntivirusParaHostear antivirus_para_hostear() {
-  antivirus::Entorno entorno = antivirus::entorno_de_la_pc(nullptr);
-  if (entorno.memoria_total() < kMemoriaParaHostearConAntivirus) {
-    return {protocolo::EstadoAntivirus::sin_memoria, 0};
-  }
   antivirus::Opciones opciones;
   opciones.clamav = {antivirus::carpeta_de_programas(antivirus::kCarpetaClamav), antivirus::huellas_de_clamav()};
   opciones.carpeta_base = antivirus::carpeta_base_de_la_pc();
-  const auto clamav = antivirus::clamav(std::move(opciones), std::move(entorno));
+  const auto clamav = antivirus::clamav(std::move(opciones), antivirus::entorno_de_la_pc(nullptr));
   if (!clamav) {
     return {};
   }

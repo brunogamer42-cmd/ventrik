@@ -14,6 +14,7 @@ struct RevisionDeCarpeta {
   bool onedrive = false;
 };
 
+bool es_ntfs(const std::wstring& carpeta);
 RevisionDeCarpeta revisar_carpeta(const std::wstring& carpeta);
 
 inline bool sirve(const RevisionDeCarpeta& revision) {

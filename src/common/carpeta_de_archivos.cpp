@@ -21,6 +21,19 @@ void sin_barras_finales(std::wstring& ruta) {
 
 }
 
+bool es_ntfs(const std::wstring& carpeta) {
+  std::array<wchar_t, MAX_PATH + 1> raiz{};
+  if (GetVolumePathNameW(carpeta.c_str(), raiz.data(), static_cast<DWORD>(raiz.size())) == 0) {
+    return false;
+  }
+  std::array<wchar_t, MAX_PATH + 1> sistema{};
+  if (GetVolumeInformationW(raiz.data(), nullptr, 0, nullptr, nullptr, nullptr, sistema.data(),
+                            static_cast<DWORD>(sistema.size())) == 0) {
+    return false;
+  }
+  return std::wstring(sistema.data()) == L"NTFS";
+}
+
 RevisionDeCarpeta revisar_carpeta(const std::wstring& carpeta) {
   RevisionDeCarpeta r;
   const std::wstring completa = carpeta.empty() ? std::wstring() : ruta_completa(carpeta + L"\\");
@@ -50,9 +63,7 @@ RevisionDeCarpeta revisar_carpeta(const std::wstring& carpeta) {
   if (!r.existe) {
     return r;
   }
-  DWORD banderas = 0;
-  r.sin_ntfs = GetVolumeInformationW(raiz.c_str(), nullptr, 0, nullptr, nullptr, &banderas, nullptr, 0) == 0 ||
-               (banderas & FS_PERSISTENT_ACLS) == 0;
+  r.sin_ntfs = !es_ntfs(r.ruta + L"\\");
   r.ocupada = GetFileAttributesW((r.ruta + servidor::kSubcarpetaArchivos).c_str()) != INVALID_FILE_ATTRIBUTES;
   for (const wchar_t* nombre : kVariablesDeOneDrive) {
     std::wstring buffer(32768, L'\0');

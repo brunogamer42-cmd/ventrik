@@ -270,6 +270,7 @@ class Servidor {
   void publicar_archivo(const ParaPublicar& listo);
   void avisar_bloqueo(const AvisoDeBloqueo& bloqueo);
   void sincronizar_archivos();
+  void revisar_antivirus();
   void medir_freno();
 
   template <typename Mensaje>
@@ -324,6 +325,9 @@ class Servidor {
   std::vector<Canal> canales_enviados_;
   std::chrono::steady_clock::time_point proximo_freno_{};
   bool freno_activo_ = false;
+  protocolo::EstadoAntivirus estado_enviado_ = protocolo::EstadoAntivirus::apagado;
+  std::uint64_t fecha_enviada_ = 0;
+  bool vieja_enviada_ = false;
   std::unique_ptr<Archivos> archivos_;
 };
 

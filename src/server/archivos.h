@@ -20,6 +20,7 @@
 #include <mbedtls/sha256.h>
 
 #include "common/antivirus/antivirus.h"
+#include "common/carpeta_de_archivos.h"
 #include "common/cifrado/boveda.h"
 #include "common/cifrado/secreto.h"
 #include "common/cifrado/tls.h"
@@ -40,6 +41,23 @@ struct BaseParaCompartir {
   std::uint64_t tamano = 0;
   protocolo::HuellaArchivo huella{};
 };
+
+struct ContextoDelAntivirus {
+  std::wstring carpeta_de_analisis;
+  std::function<bool()> alguien_en_la_voz;
+};
+
+struct HuellaDeBase {
+  std::uint32_t version = 0;
+  std::uint64_t tamano = 0;
+  protocolo::HuellaArchivo huella{};
+};
+
+using HuellasDeBase = std::array<HuellaDeBase, 3>;
+
+constexpr std::uint64_t kActualizarBaseCadaMs = 24ull * 60 * 60 * 1000;
+constexpr std::uint64_t kActualizarBaseIgualMs = 48ull * 60 * 60 * 1000;
+constexpr std::uint64_t kReintentarBaseMs = 60ull * 60 * 1000;
 
 struct OpcionesArchivos {
   std::wstring carpeta;
@@ -83,7 +101,8 @@ struct OpcionesArchivos {
   std::size_t maximo_salida = 1024 * 1024;
   int bufer_de_socket = 64 * 1024;
   velocidad::OpcionesFreno freno;
-  std::function<std::unique_ptr<antivirus::Antivirus>()> antivirus;
+  std::function<std::unique_ptr<antivirus::Antivirus>(const ContextoDelAntivirus&)> antivirus;
+  std::function<antivirus::Actualizacion(const ContextoDelAntivirus&, bool& vieja)> actualizar_base;
   std::function<std::optional<BaseParaCompartir>(protocolo::BaseDeVirus, std::uint32_t)> base_de_virus;
   std::function<bool(std::uint64_t& libre, std::uint64_t& total)> medir_disco;
 };
@@ -223,6 +242,13 @@ class Huella {
 };
 
 std::string detalle_de_bloqueo(std::size_t cuenta, std::string_view firma);
+
+bool toca_actualizar_la_base(std::uint64_t ahora_ms, std::uint64_t fecha_base_ms, std::uint64_t proxima_ms,
+                             bool alguien_en_la_voz);
+std::optional<protocolo::HuellaArchivo> huella_de_archivo(const std::wstring& ruta, std::uint64_t tamano);
+std::optional<BaseParaCompartir> base_para_compartir(const std::wstring& carpeta_base, protocolo::BaseDeVirus cual,
+                                                     std::uint32_t version_que_tengo, HuellasDeBase& recordadas);
+void usar_clamav(OpcionesArchivos& opciones, antivirus::Opciones clamav, bool con_freshclam);
 
 class Puesto {
  public:
@@ -421,12 +447,14 @@ class Archivos {
   void publicado(const protocolo::IdArchivo& id, bool bien);
   void en_mi_hilo(std::function<void(Puesto&)> tarea);
   std::vector<NovedadDeArchivos> novedades();
+  void en_la_voz(bool hay) { voz_->store(hay, std::memory_order_relaxed); }
 
   bool pasan_archivos() const { return pasan_.load(std::memory_order_relaxed); }
   protocolo::EstadoAntivirus estado_antivirus() const {
     return static_cast<protocolo::EstadoAntivirus>(estado_antivirus_.load(std::memory_order_relaxed));
   }
   std::uint64_t fecha_de_la_base_ms() const { return fecha_base_.load(std::memory_order_relaxed); }
+  bool freshclam_avisa_vieja() const { return vieja_.load(std::memory_order_relaxed); }
 
  private:
   struct Abierta {
@@ -448,14 +476,19 @@ class Archivos {
     std::deque<PedidoDeAnalisis> cola;
     std::vector<Analizado> listos;
     std::unique_ptr<antivirus::Antivirus> antivirus;
-    std::function<std::unique_ptr<antivirus::Antivirus>()> fabrica;
+    std::function<std::unique_ptr<antivirus::Antivirus>(const ContextoDelAntivirus&)> fabrica;
+    std::function<antivirus::Actualizacion(const ContextoDelAntivirus&, bool&)> actualizar_base;
+    ContextoDelAntivirus contexto;
     const red::Despertador* despertar = nullptr;
     std::atomic<std::uint8_t>* estado = nullptr;
     std::atomic<std::uint64_t>* fecha = nullptr;
+    std::atomic<bool>* vieja = nullptr;
     std::size_t tanda_archivos = 16;
     std::uint64_t tanda_bytes = 0;
+    std::uint64_t proxima_actualizacion_ms = 0;
     bool trabajando = false;
     bool abandonado = false;
+    bool actualizar = false;
   };
 
   void correr(std::vector<ArchivoGuardado> guardados, std::optional<cifrado::Boveda> maestra, ReglasDeArchivos reglas,
@@ -466,6 +499,9 @@ class Archivos {
   void quitar_terminadas();
   void analizar(Instante ahora);
   static void trabajar(std::shared_ptr<Analista> analista);
+  static void crear_antivirus(Analista& analista);
+  static void publicar_estado(Analista& analista);
+  static void actualizar(Analista& analista);
 
   OpcionesArchivos opciones_;
   std::function<bool(ServicioBase::Trabajo)> pedir_a_la_base_;
@@ -483,6 +519,9 @@ class Archivos {
   std::atomic<bool> pasan_{false};
   std::atomic<std::uint8_t> estado_antivirus_{0};
   std::atomic<std::uint64_t> fecha_base_{0};
+  std::atomic<bool> vieja_{false};
+  std::shared_ptr<std::atomic<bool>> voz_ = std::make_shared<std::atomic<bool>>(false);
+  bool con_antivirus_ = false;
   std::shared_ptr<Analista> analista_;
   std::thread hilo_;
 };

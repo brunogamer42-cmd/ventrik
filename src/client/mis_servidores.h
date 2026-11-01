@@ -51,8 +51,6 @@ bool esta_andando(const std::wstring& carpeta);
 bool detener_servidor(const std::wstring& carpeta);
 bool pide_arranque(const std::wstring& carpeta);
 
-constexpr std::uint64_t kMemoriaParaHostearConAntivirus = 2048ull * 1024 * 1024;
-
 struct AntivirusParaHostear {
   protocolo::EstadoAntivirus estado = protocolo::EstadoAntivirus::falta;
   std::uint64_t fecha_base_ms = 0;
