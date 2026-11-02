@@ -6,6 +6,7 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <windows.h>
 
@@ -186,6 +187,26 @@ inline std::wstring base_oficial() { return ruta_absoluta(carpeta_del_exe() + L"
 
 inline bool hay_clamav_real() {
   return existe(carpeta_clamav_real() + L"\\clamscan.exe") && existe(base_oficial() + L"\\main.cvd");
+}
+
+inline bool hay_base_oficial() {
+  return existe(base_oficial() + L"\\main.cvd") && existe(base_oficial() + L"\\daily.cvd") &&
+         existe(base_oficial() + L"\\bytecode.cvd");
+}
+
+inline std::vector<std::uint8_t> leer_bytes(const std::wstring& ruta) {
+  std::ifstream entrada(ruta.c_str(), std::ios::binary | std::ios::ate);
+  if (!entrada) {
+    return {};
+  }
+  const std::streamoff largo = entrada.tellg();
+  if (largo <= 0) {
+    return {};
+  }
+  std::vector<std::uint8_t> bytes(static_cast<std::size_t>(largo));
+  entrada.seekg(0);
+  entrada.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  return entrada ? bytes : std::vector<std::uint8_t>();
 }
 
 }

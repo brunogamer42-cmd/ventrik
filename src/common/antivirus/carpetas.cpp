@@ -34,37 +34,28 @@ struct GuardiaDeArchivo {
   GuardiaDeArchivo& operator=(const GuardiaDeArchivo&) = delete;
 };
 
-std::optional<std::array<std::uint8_t, 32>> sha256_de_archivo(const std::wstring& ruta) {
-  const GuardiaDeArchivo guardia(
-      CreateFileW(ruta.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-  if (guardia.h == INVALID_HANDLE_VALUE) {
-    return std::nullopt;
-  }
+std::optional<std::array<std::uint8_t, 32>> sha256_de_manija(HANDLE manija) {
   mbedtls_sha256_context ctx;
   mbedtls_sha256_init(&ctx);
+  const auto liberar = gsl::finally([&ctx] { mbedtls_sha256_free(&ctx); });
   if (mbedtls_sha256_starts(&ctx, 0) != 0) {
-    mbedtls_sha256_free(&ctx);
     return std::nullopt;
   }
   std::vector<std::uint8_t> bloque(65536);
   for (;;) {
     DWORD leidos = 0;
-    if (ReadFile(guardia.h, bloque.data(), static_cast<DWORD>(bloque.size()), &leidos, nullptr) == 0) {
-      mbedtls_sha256_free(&ctx);
+    if (ReadFile(manija, bloque.data(), static_cast<DWORD>(bloque.size()), &leidos, nullptr) == 0) {
       return std::nullopt;
     }
     if (leidos == 0) {
       break;
     }
     if (mbedtls_sha256_update(&ctx, bloque.data(), leidos) != 0) {
-      mbedtls_sha256_free(&ctx);
       return std::nullopt;
     }
   }
   std::array<std::uint8_t, 32> salida{};
-  const int bien = mbedtls_sha256_finish(&ctx, salida.data());
-  mbedtls_sha256_free(&ctx);
-  if (bien != 0) {
+  if (mbedtls_sha256_finish(&ctx, salida.data()) != 0) {
     return std::nullopt;
   }
   return salida;
@@ -119,44 +110,44 @@ std::wstring carpeta_base_de_la_pc() {
   return std::wstring(local) + L"\\Ventrik\\ClamAV\\base";
 }
 
-Problema comprobar_programas(const Programas& programas) {
+Problema trabar_programas(const Programas& programas, Trabados& trabados) {
   if (programas.carpeta.empty() || programas.huellas.empty()) {
     return Problema::falta;
   }
-  const DWORD attr = GetFileAttributesW(programas.carpeta.c_str());
-  if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+  const DWORD atributos = GetFileAttributesW(programas.carpeta.c_str());
+  if (atributos == INVALID_FILE_ATTRIBUTES || (atributos & FILE_ATTRIBUTE_DIRECTORY) == 0) {
     return Problema::falta;
   }
-  std::vector<std::wstring> encontrados;
-  listar_archivos(programas.carpeta, L"", encontrados, 0);
   for (const HuellaFija& h : programas.huellas) {
-    const std::wstring nombre(h.nombre);
-    const std::wstring ruta = programas.carpeta + L"\\" + nombre;
-    const DWORD a = GetFileAttributesW(ruta.c_str());
-    if (a == INVALID_FILE_ATTRIBUTES || (a & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+    const std::wstring ruta = programas.carpeta + L"\\" + h.nombre;
+    Manija manija(
+        CreateFileW(ruta.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (manija.get() == INVALID_HANDLE_VALUE) {
       return Problema::falta;
     }
-    const auto sha = sha256_de_archivo(ruta);
+    const auto sha = sha256_de_manija(manija.get());
     if (!sha) {
       return Problema::falta;
     }
     if (*sha != h.sha256) {
       return Problema::huella_distinta;
     }
+    trabados.push_back(std::move(manija));
   }
+  std::vector<std::wstring> encontrados;
+  listar_archivos(programas.carpeta, L"", encontrados, 0);
   for (const std::wstring& archivo : encontrados) {
-    bool esta = false;
-    for (const HuellaFija& h : programas.huellas) {
-      if (std::wstring(h.nombre) == archivo) {
-        esta = true;
-        break;
-      }
-    }
-    if (!esta) {
+    if (std::none_of(programas.huellas.begin(), programas.huellas.end(),
+                     [&archivo](const HuellaFija& h) { return archivo == h.nombre; })) {
       return Problema::sobra_archivo;
     }
   }
   return Problema::ninguno;
+}
+
+Problema comprobar_programas(const Programas& programas) {
+  Trabados trabados;
+  return trabar_programas(programas, trabados);
 }
 
 std::optional<CabeceraCvd> leer_cabecera_de_archivo(const std::wstring& ruta) {

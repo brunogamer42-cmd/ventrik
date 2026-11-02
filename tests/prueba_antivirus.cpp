@@ -1,11 +1,15 @@
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include <windows.h>
+#include <aclapi.h>
+#include <sddl.h>
 
 #include "antivirus_falso.h"
 #include "common/antivirus/antivirus.h"
@@ -27,6 +31,58 @@ std::vector<ArchivoAAnalizar> tres_archivos(const Falso& f) {
     tanda.push_back(ArchivoAAnalizar{ruta, 20});
   }
   return tanda;
+}
+
+bool carpeta_vacia(const std::wstring& carpeta) {
+  WIN32_FIND_DATAW datos{};
+  const HANDLE h = FindFirstFileW((carpeta + L"\\*").c_str(), &datos);
+  if (h == INVALID_HANDLE_VALUE) {
+    return false;
+  }
+  bool vacia = true;
+  do {
+    const std::wstring nombre = datos.cFileName;
+    vacia = nombre == L"." || nombre == L"..";
+  } while (vacia && FindNextFileW(h, &datos) != 0);
+  FindClose(h);
+  return vacia;
+}
+
+std::string a_texto(const std::vector<std::uint8_t>& bytes) {
+  std::string texto;
+  texto.reserve(bytes.size());
+  for (const std::uint8_t b : bytes) {
+    texto.push_back(static_cast<char>(b));
+  }
+  return texto;
+}
+
+DWORD aplicar_sddl(const std::wstring& carpeta, const wchar_t* sddl, SECURITY_INFORMATION que) {
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &descriptor, nullptr) == 0) {
+    return ERROR_INVALID_DATA;
+  }
+  PACL lista = nullptr;
+  BOOL presente = FALSE;
+  BOOL por_defecto = FALSE;
+  const bool es_dacl = (que & DACL_SECURITY_INFORMATION) != 0;
+  const bool leida = es_dacl ? GetSecurityDescriptorDacl(descriptor, &presente, &lista, &por_defecto) != 0
+                             : GetSecurityDescriptorSacl(descriptor, &presente, &lista, &por_defecto) != 0;
+  std::wstring copia = carpeta;
+  const DWORD resultado = !leida || presente == FALSE ? ERROR_INVALID_DATA
+                          : es_dacl ? SetNamedSecurityInfoW(&copia[0], SE_FILE_OBJECT, que, nullptr, nullptr, lista, nullptr)
+                                    : SetNamedSecurityInfoW(&copia[0], SE_FILE_OBJECT, que, nullptr, nullptr, nullptr, lista);
+  LocalFree(descriptor);
+  return resultado;
+}
+
+std::vector<std::uint8_t> a_bytes(const std::string& texto) {
+  std::vector<std::uint8_t> bytes;
+  bytes.reserve(texto.size());
+  for (const char c : texto) {
+    bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(c)));
+  }
+  return bytes;
 }
 
 }
@@ -103,7 +159,7 @@ TEST_CASE("argumento_con_comillas sigue las reglas de Windows") {
 
 TEST_CASE("la caja se puede armar en esta PC") { CHECK(se_puede_armar_la_caja()); }
 
-TEST_CASE("base_para_dar e instalar_base respetan la version") {
+TEST_CASE("base_para_dar respeta la version y un cvd falso no se instala") {
   CarpetaTemporal base(L"dar");
   escribir_base(base.ruta, kAhoraMs / 1000ull, 100);
   const auto dar = base_para_dar(base.ruta, protocolo::BaseDeVirus::principal, 50);
@@ -112,14 +168,205 @@ TEST_CASE("base_para_dar e instalar_base respetan la version") {
   CHECK_FALSE(base_para_dar(base.ruta, protocolo::BaseDeVirus::principal, 100).has_value());
 
   CarpetaTemporal destino(L"inst");
-  const std::string nueva = cabecera_cvd(200, kAhoraMs / 1000ull);
-  const std::vector<std::uint8_t> bytes(nueva.begin(), nueva.end());
-  CHECK(instalar_base(destino.ruta, protocolo::BaseDeVirus::principal,
-                      gsl::span<const std::uint8_t>(bytes.data(), bytes.size()), kAhoraMs));
-  const std::string vieja = cabecera_cvd(150, kAhoraMs / 1000ull);
-  const std::vector<std::uint8_t> bytes2(vieja.begin(), vieja.end());
-  CHECK_FALSE(instalar_base(destino.ruta, protocolo::BaseDeVirus::principal,
-                            gsl::span<const std::uint8_t>(bytes2.data(), bytes2.size()), kAhoraMs));
+  const auto bytes = a_bytes(cabecera_cvd(200, kAhoraMs / 1000ull));
+  CHECK_FALSE(instalar_base(destino.ruta, protocolo::BaseDeVirus::principal, bytes, kAhoraMs));
+  CHECK_FALSE(existe(destino.ruta + L"\\main.cvd"));
+}
+
+TEST_CASE("verificar_cvd acepta los tres .cvd oficiales y rechaza el tipo equivocado") {
+  if (!hay_base_oficial()) {
+    MESSAGE("Sin la base oficial: se saltea");
+    return;
+  }
+  struct Caso {
+    const wchar_t* archivo;
+    protocolo::BaseDeVirus cual;
+    const char* info;
+  };
+  const Caso casos[] = {{L"main.cvd", protocolo::BaseDeVirus::principal, "main.info"},
+                        {L"daily.cvd", protocolo::BaseDeVirus::diaria, "daily.info"},
+                        {L"bytecode.cvd", protocolo::BaseDeVirus::bytecode, "bytecode.info"}};
+  for (const Caso& caso : casos) {
+    CAPTURE(caso.info);
+    const std::wstring ruta = base_oficial() + L"\\" + caso.archivo;
+    const auto bytes = leer_bytes(ruta);
+    REQUIRE(bytes.size() > kBytesCabeceraCvd);
+    const auto cabecera = verificar_cvd(bytes, caso.cual);
+    REQUIRE(cabecera);
+    const auto directa = leer_cabecera_de_archivo(ruta);
+    REQUIRE(directa);
+    CHECK(cabecera->version == directa->version);
+    CHECK(verificar_cvd_de_archivo(ruta, caso.cual).has_value());
+    const auto info = base_dentro_del_cvd(gsl::span<const std::uint8_t>(bytes).subspan(kBytesCabeceraCvd));
+    REQUIRE(info);
+    CHECK(*info == caso.info);
+    for (const Caso& otro : casos) {
+      if (otro.cual != caso.cual) {
+        CHECK_FALSE(verificar_cvd(bytes, otro.cual).has_value());
+        CHECK_FALSE(verificar_cvd_de_archivo(ruta, otro.cual).has_value());
+      }
+    }
+  }
+  CHECK_FALSE(verificar_cvd_de_archivo(base_oficial() + L"\\no_existe.cvd", protocolo::BaseDeVirus::principal));
+}
+
+TEST_CASE("verificar_cvd rechaza un .cvd oficial tocado en un byte del contenido, del MD5 o de la firma") {
+  if (!hay_base_oficial()) {
+    MESSAGE("Sin la base oficial: se saltea");
+    return;
+  }
+  const auto original = leer_bytes(base_oficial() + L"\\bytecode.cvd");
+  REQUIRE(original.size() > kBytesCabeceraCvd + 100);
+  const auto cual = protocolo::BaseDeVirus::bytecode;
+  REQUIRE(verificar_cvd(original, cual));
+  const auto cabecera = leer_cabecera_cvd(gsl::span<const std::uint8_t>(original).first(kBytesCabeceraCvd));
+  REQUIRE(cabecera);
+
+  CHECK(firma_de_cvd_valida(cabecera->firma, cabecera->md5));
+  auto otro_md5 = cabecera->md5;
+  otro_md5.back() ^= 0x01;
+  CHECK_FALSE(firma_de_cvd_valida(cabecera->firma, otro_md5));
+  CHECK_FALSE(firma_de_cvd_valida("", cabecera->md5));
+  CHECK_FALSE(firma_de_cvd_valida(cabecera->firma + "=", cabecera->md5));
+
+  const auto cambiado = [&original](std::size_t pos, std::uint8_t nuevo) {
+    auto copia = original;
+    copia[pos] = nuevo;
+    return copia;
+  };
+  const auto ultimo_tocado = cambiado(original.size() - 1, static_cast<std::uint8_t>(original.back() ^ 0x01));
+  CHECK_FALSE(verificar_cvd(ultimo_tocado, cual));
+  CHECK_FALSE(verificar_cvd(
+      cambiado(kBytesCabeceraCvd + 100, static_cast<std::uint8_t>(original[kBytesCabeceraCvd + 100] ^ 0x01)), cual));
+
+  const std::string texto = a_texto(std::vector<std::uint8_t>(original.begin(), original.begin() + kBytesCabeceraCvd));
+  std::string md5_hex;
+  for (const std::uint8_t b : cabecera->md5) {
+    md5_hex.push_back("0123456789abcdef"[b >> 4]);
+    md5_hex.push_back("0123456789abcdef"[b & 0x0F]);
+  }
+  const auto pos_md5 = texto.find(md5_hex);
+  REQUIRE(pos_md5 != std::string::npos);
+  CHECK_FALSE(verificar_cvd(cambiado(pos_md5, texto[pos_md5] == '0' ? '1' : '0'), cual));
+  const auto pos_firma = texto.find(cabecera->firma);
+  REQUIRE(pos_firma != std::string::npos);
+  CHECK_FALSE(verificar_cvd(cambiado(pos_firma, texto[pos_firma] == 'a' ? 'b' : 'a'), cual));
+
+  CarpetaTemporal carpeta(L"cvd_tocado");
+  escribir_bytes(carpeta.ruta + L"\\bytecode.cvd", a_texto(ultimo_tocado));
+  CHECK_FALSE(verificar_cvd_de_archivo(carpeta.ruta + L"\\bytecode.cvd", cual));
+  escribir_bytes(carpeta.ruta + L"\\bueno.cvd", a_texto(original));
+  CHECK(verificar_cvd_de_archivo(carpeta.ruta + L"\\bueno.cvd", cual));
+
+  auto recortado = original;
+  recortado.resize(kBytesCabeceraCvd + 10);
+  CHECK_FALSE(verificar_cvd(recortado, cual));
+}
+
+TEST_CASE("se_puede_instalar rechaza fechas futuras, la diaria vencida y volver atras") {
+  constexpr std::uint64_t ahora = 1767225600;
+  constexpr std::uint64_t dia = 86400;
+  const auto cabecera = [](std::uint32_t version, std::uint64_t fecha_s) {
+    CabeceraCvd c{};
+    c.version = version;
+    c.fecha_s = fecha_s;
+    return c;
+  };
+  const auto principal = protocolo::BaseDeVirus::principal;
+  const auto diaria = protocolo::BaseDeVirus::diaria;
+  const auto bytecode = protocolo::BaseDeVirus::bytecode;
+  CHECK(se_puede_instalar(cabecera(10, ahora), std::nullopt, principal, ahora));
+
+  CHECK(se_puede_instalar(cabecera(10, ahora + dia), std::nullopt, diaria, ahora));
+  CHECK_FALSE(se_puede_instalar(cabecera(10, ahora + dia + 1), std::nullopt, diaria, ahora));
+  CHECK_FALSE(se_puede_instalar(cabecera(10, ahora + 30 * dia), std::nullopt, bytecode, ahora));
+
+  CHECK_FALSE(se_puede_instalar(cabecera(10, ahora - 30 * dia), std::nullopt, diaria, ahora));
+  CHECK(se_puede_instalar(cabecera(10, ahora - 29 * dia), std::nullopt, diaria, ahora));
+  CHECK(se_puede_instalar(cabecera(10, ahora - 300 * dia), std::nullopt, principal, ahora));
+  CHECK(se_puede_instalar(cabecera(10, ahora - 300 * dia), std::nullopt, bytecode, ahora));
+
+  const std::optional<CabeceraCvd> instalada = cabecera(20, ahora - dia);
+  CHECK_FALSE(se_puede_instalar(cabecera(19, ahora), instalada, diaria, ahora));
+  CHECK(se_puede_instalar(cabecera(20, ahora), instalada, diaria, ahora));
+  CHECK(se_puede_instalar(cabecera(21, ahora), instalada, diaria, ahora));
+
+  const std::optional<CabeceraCvd> futura = cabecera(999999, ahora + 10 * dia);
+  CHECK(se_puede_instalar(cabecera(5, ahora), futura, principal, ahora));
+  CHECK(se_puede_instalar(cabecera(5, ahora), std::nullopt, principal, ahora));
+
+  CHECK(se_puede_instalar(cabecera(1, 1), std::nullopt, diaria, 0));
+  CHECK_FALSE(se_puede_instalar(cabecera(1, ~0ull), std::nullopt, principal, ahora));
+}
+
+TEST_CASE("instalar_base acepta solo la base oficial y reemplaza una instalada que no sirve") {
+  if (!hay_base_oficial()) {
+    MESSAGE("Sin la base oficial: se saltea");
+    return;
+  }
+  const auto oficial = leer_bytes(base_oficial() + L"\\bytecode.cvd");
+  const auto diaria = leer_bytes(base_oficial() + L"\\daily.cvd");
+  REQUIRE(oficial.size() > kBytesCabeceraCvd);
+  REQUIRE(diaria.size() > kBytesCabeceraCvd);
+  const auto cabecera = leer_cabecera_cvd(gsl::span<const std::uint8_t>(oficial).first(kBytesCabeceraCvd));
+  REQUIRE(cabecera);
+  const std::uint64_t ahora_ms = (cabecera->fecha_s + 3600) * 1000;
+  const auto bytecode = protocolo::BaseDeVirus::bytecode;
+  CarpetaTemporal carpeta(L"instalar");
+  const std::wstring ruta = carpeta.ruta + L"\\bytecode.cvd";
+  escribir_bytes(ruta, cabecera_cvd(999999, cabecera->fecha_s));
+  const auto falsa = leer_cabecera_de_archivo(ruta);
+  REQUIRE(falsa);
+  CHECK(falsa->version == 999999u);
+
+  CHECK(instalar_base(carpeta.ruta, bytecode, oficial, ahora_ms));
+  const auto instalada = verificar_cvd_de_archivo(ruta, bytecode);
+  REQUIRE(instalada);
+  CHECK(instalada->version == cabecera->version);
+  CHECK(instalar_base(carpeta.ruta, bytecode, oficial, ahora_ms));
+
+  auto tocada = oficial;
+  tocada.back() ^= 0x01;
+  CHECK_FALSE(instalar_base(carpeta.ruta, bytecode, tocada, ahora_ms));
+  CHECK(verificar_cvd_de_archivo(ruta, bytecode));
+  CHECK_FALSE(instalar_base(carpeta.ruta, bytecode, diaria, ahora_ms));
+
+  CarpetaTemporal otra(L"instalar_futuro");
+  CHECK_FALSE(instalar_base(otra.ruta, bytecode, oficial, (cabecera->fecha_s - 2 * 86400) * 1000));
+  CHECK_FALSE(existe(otra.ruta + L"\\bytecode.cvd"));
+
+  CarpetaTemporal vacia(L"instalar_falso");
+  CHECK_FALSE(instalar_base(vacia.ruta, bytecode, a_bytes(cabecera_cvd(5, cabecera->fecha_s)), ahora_ms));
+  CHECK_FALSE(existe(vacia.ruta + L"\\bytecode.cvd"));
+}
+
+TEST_CASE("una base con fecha de mas de un dia en el futuro no se usa y queda sin fecha") {
+  Falso f;
+  REQUIRE(f.listo);
+  escribir_base(f.base.ruta, kAhoraMs / 1000ull + 3ull * 86400ull);
+  Trabados trabados;
+  std::uint64_t fecha = 123;
+  CHECK(trabar_base(f.base.ruta, kAhoraMs, trabados, fecha) == Problema::base_vencida);
+  CHECK(fecha == 0);
+  auto clam = clamav(f.opciones(), f.entorno());
+  CHECK(clam->estado() == protocolo::EstadoAntivirus::base_vencida);
+  CHECK(clam->fecha_de_la_base_ms() == 0);
+  f.modo("limpio");
+  std::vector<Resultado> r;
+  CHECK(clam->analizar(tres_archivos(f), r) == Problema::base_vencida);
+  trabados.clear();
+  escribir_base(f.base.ruta, kAhoraMs / 1000ull + 86400ull);
+  Trabados otros;
+  CHECK(trabar_base(f.base.ruta, kAhoraMs, otros, fecha) == Problema::ninguno);
+  CHECK(fecha == (kAhoraMs / 1000ull + 86400ull) * 1000ull);
+}
+
+TEST_CASE("trabar_base sin carpeta o con un cvd que falta no sirve") {
+  Trabados t;
+  std::uint64_t fecha = 0;
+  CHECK(trabar_base(L"", kAhoraMs, t, fecha) == Problema::sin_base);
+  CarpetaTemporal vacia(L"sin_cvd");
+  CHECK(trabar_base(vacia.ruta, kAhoraMs, t, fecha) == Problema::sin_base);
 }
 
 TEST_CASE("el analisis con el clamscan de mentira da cada conclusion") {
@@ -256,10 +503,25 @@ TEST_CASE("actualizar_base con el freshclam de mentira baja la base") {
   CarpetaTemporal base(L"fresh");
   Opciones o = f.opciones();
   o.carpeta_base = base.ruta;
+  const std::wstring control = o.carpeta_trabajo + L"\\fresh\\datos\\ventrik_falso.txt";
   crear_carpetas(o.carpeta_trabajo + L"\\fresh\\datos");
-  escribir_texto(o.carpeta_trabajo + L"\\fresh\\datos\\ventrik_falso.txt", "fresh_ok");
+  escribir_texto(control, "fresh_ok");
+  CHECK(actualizar_base(o) == Actualizacion::al_dia);
+  CHECK_FALSE(existe(base.ruta + L"\\main.cvd"));
+  if (!hay_base_oficial()) {
+    MESSAGE("Sin la base oficial: se saltea la parte que instala");
+    return;
+  }
+  CarpetaTemporal origen(L"fresh_origen");
+  REQUIRE(copiar(base_oficial() + L"\\bytecode.cvd", origen.ruta + L"\\bytecode.cvd"));
+  std::string origen_ascii;
+  for (const wchar_t c : origen.ruta) {
+    origen_ascii.push_back(static_cast<char>(c));
+  }
+  escribir_texto(control, "fresh_ok\n" + origen_ascii);
   CHECK(actualizar_base(o) == Actualizacion::actualizada);
-  CHECK(leer_cabecera_de_archivo(base.ruta + L"\\main.cvd").has_value());
+  CHECK(verificar_cvd_de_archivo(base.ruta + L"\\bytecode.cvd", protocolo::BaseDeVirus::bytecode).has_value());
+  CHECK_FALSE(existe(base.ruta + L"\\main.cvd"));
 }
 
 TEST_CASE("actualizar_base avisa el enfriamiento") {
@@ -272,16 +534,22 @@ TEST_CASE("actualizar_base avisa el enfriamiento") {
 }
 
 TEST_CASE("instalar_base reemplaza un .cvd que el servidor esta mandando") {
+  if (!hay_base_oficial()) {
+    MESSAGE("Sin la base oficial: se saltea");
+    return;
+  }
+  const auto oficial = leer_bytes(base_oficial() + L"\\bytecode.cvd");
+  REQUIRE(oficial.size() > kBytesCabeceraCvd);
+  const auto cabecera_oficial = leer_cabecera_cvd(gsl::span<const std::uint8_t>(oficial).first(kBytesCabeceraCvd));
+  REQUIRE(cabecera_oficial);
   CarpetaTemporal base(L"reemplazo");
   escribir_base(base.ruta, kAhoraMs / 1000ull, 100);
-  const std::wstring ruta = base.ruta + L"\\main.cvd";
+  const std::wstring ruta = base.ruta + L"\\bytecode.cvd";
   const HANDLE manija = CreateFileW(ruta.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
                                     OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
   REQUIRE(manija != INVALID_HANDLE_VALUE);
-  const std::string nueva = cabecera_cvd(200, kAhoraMs / 1000ull);
-  const std::vector<std::uint8_t> bytes(nueva.begin(), nueva.end());
-  CHECK(instalar_base(base.ruta, protocolo::BaseDeVirus::principal,
-                      gsl::span<const std::uint8_t>(bytes.data(), bytes.size()), kAhoraMs));
+  CHECK(instalar_base(base.ruta, protocolo::BaseDeVirus::bytecode, oficial,
+                      (cabecera_oficial->fecha_s + 3600) * 1000));
   std::vector<std::uint8_t> vieja(kBytesCabeceraCvd);
   DWORD leidos = 0;
   REQUIRE(ReadFile(manija, vieja.data(), static_cast<DWORD>(vieja.size()), &leidos, nullptr) != 0);
@@ -290,9 +558,9 @@ TEST_CASE("instalar_base reemplaza un .cvd que el servidor esta mandando") {
   REQUIRE(cabecera_vieja);
   CHECK(cabecera_vieja->version == 100u);
   CloseHandle(manija);
-  const auto instalada = leer_cabecera_de_archivo(ruta);
+  const auto instalada = verificar_cvd_de_archivo(ruta, protocolo::BaseDeVirus::bytecode);
   REQUIRE(instalada);
-  CHECK(instalada->version == 200u);
+  CHECK(instalada->version == cabecera_oficial->version);
   CHECK_FALSE(existe(ruta + L".vieja"));
   CHECK_FALSE(existe(ruta + L".parte"));
 }
@@ -313,8 +581,192 @@ TEST_CASE("freshclam avisa cuando ClamAV quedo viejo") {
   crear_carpetas(o.carpeta_trabajo + L"\\fresh\\datos");
   escribir_texto(o.carpeta_trabajo + L"\\fresh\\datos\\ventrik_falso.txt", "fresh_vieja");
   bool avisa = false;
-  CHECK(actualizar_base(o, &avisa) == Actualizacion::actualizada);
+  CHECK(actualizar_base(o, &avisa) != Actualizacion::fallo);
   CHECK(avisa);
+}
+
+TEST_CASE("la caja solo escribe en su carpeta aunque otra tenga integridad baja (lo que frena en XP es el token)") {
+  CarpetaTemporal programa(L"caja_prog");
+  CarpetaTemporal permitida(L"caja_si");
+  CarpetaTemporal otra(L"caja_no");
+  REQUIRE(copiar(carpeta_del_exe() + L"\\clamav_falso.exe", programa.ruta + L"\\escritor.exe"));
+  REQUIRE(aplicar_sddl(otra.ruta, L"D:P(A;OICI;FA;;;AU)(A;OICI;FA;;;SY)",
+                       DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION) == ERROR_SUCCESS);
+  const DWORD etiqueta = aplicar_sddl(otra.ruta, L"S:(ML;OICI;NW;;;LW)", LABEL_SECURITY_INFORMATION);
+  CHECK((etiqueta == ERROR_SUCCESS || etiqueta == ERROR_INVALID_DATA));
+  PedidoDeCaja pedido;
+  pedido.programa = programa.ruta + L"\\escritor.exe";
+  pedido.argumentos = {permitida.ruta + L"\\dentro.txt", otra.ruta + L"\\afuera.txt", programa.ruta + L"\\al_lado.txt"};
+  pedido.carpeta_de_trabajo = programa.ruta;
+  pedido.carpeta_escribible = permitida.ruta;
+  pedido.tiempo_maximo = std::chrono::milliseconds(30000);
+  const ResultadoDeCaja r = correr_en_caja(pedido);
+  CAPTURE(r.salida);
+  REQUIRE(r.fin == FinDeCaja::termino);
+  CHECK(r.codigo == 0u);
+  CHECK(existe(permitida.ruta + L"\\dentro.txt"));
+  CHECK_FALSE(existe(otra.ruta + L"\\afuera.txt"));
+  CHECK_FALSE(existe(programa.ruta + L"\\al_lado.txt"));
+  CHECK(r.salida.find("negado") != std::string::npos);
+}
+
+TEST_CASE("ClamAV en la caja no escribe en su carpeta de trabajo y su temporal queda vacio") {
+  Falso f;
+  REQUIRE(f.listo);
+  const auto tanda = tres_archivos(f);
+  const std::wstring tmp = f.trabajo.ruta + L"\\tmp";
+  crear_carpetas(tmp + L"\\vieja");
+  escribir_bytes(tmp + L"\\vieja\\resto.txt", "x");
+  escribir_bytes(tmp + L"\\suelto.txt", "y");
+  for (const char* modo : {"escribe_afuera", "deja_basura"}) {
+    CAPTURE(modo);
+    f.modo(modo);
+    std::vector<Resultado> r;
+    CHECK(clamav(f.opciones(), f.entorno())->analizar(tanda, r) == Problema::ninguno);
+    REQUIRE(r.size() == 3);
+    for (const Resultado& resultado : r) {
+      CHECK(resultado.conclusion == Conclusion::limpio);
+    }
+    CHECK_FALSE(existe(f.trabajo.ruta + L"\\intruso.txt"));
+    CHECK_FALSE(existe(f.trabajo.ruta + L"\\lista.txt"));
+    CHECK(carpeta_vacia(tmp));
+  }
+}
+
+TEST_CASE("si el temporal de ClamAV no se puede vaciar no se analiza") {
+  Falso f;
+  REQUIRE(f.listo);
+  f.modo("limpio");
+  const auto tanda = tres_archivos(f);
+  const std::wstring tmp = f.trabajo.ruta + L"\\tmp";
+  crear_carpetas(tmp);
+  Manija trabado(CreateFileW((tmp + L"\\trabado.txt").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                             FILE_ATTRIBUTE_NORMAL, nullptr));
+  REQUIRE(trabado.get() != INVALID_HANDLE_VALUE);
+  std::vector<Resultado> r;
+  clamav(f.opciones(), f.entorno())->analizar(tanda, r);
+  REQUIRE(r.size() == 3);
+  for (const Resultado& resultado : r) {
+    CHECK(resultado.conclusion == Conclusion::no_se_pudo);
+  }
+  trabado.reset();
+  std::vector<Resultado> r2;
+  CHECK(clamav(f.opciones(), f.entorno())->analizar(tanda, r2) == Problema::ninguno);
+  REQUIRE(r2.size() == 3);
+  for (const Resultado& resultado : r2) {
+    CHECK(resultado.conclusion == Conclusion::limpio);
+  }
+}
+
+TEST_CASE("argumentos_de_clamscan carga solo los tres cvd oficiales y con topes de 2 GB") {
+  const auto a = argumentos_de_clamscan(L"C:\\base", L"C:\\t\\tmp", L"C:\\t\\lista.txt", std::chrono::milliseconds(5000),
+                                        true);
+  const auto tiene = [&a](const std::wstring& s) { return std::find(a.begin(), a.end(), s) != a.end(); };
+  REQUIRE(a.size() >= 4);
+  CHECK(a[0] == L"--database=C:\\base\\daily.cvd");
+  CHECK(a[1] == L"--database=C:\\base\\main.cvd");
+  CHECK(a[2] == L"--database=C:\\base\\bytecode.cvd");
+  CHECK(tiene(L"--official-db-only=yes"));
+  CHECK_FALSE(tiene(L"--database=C:\\base"));
+  CHECK(tiene(L"--max-filesize=2048M"));
+  CHECK(tiene(L"--max-scansize=2048M"));
+  CHECK(tiene(L"--tempdir=C:\\t\\tmp"));
+  CHECK(tiene(L"--file-list=C:\\t\\lista.txt"));
+  CHECK(tiene(L"--max-scantime=5000"));
+  CHECK(std::none_of(a.begin(), a.end(),
+                     [](const std::wstring& s) { return s.rfind(L"--fail-if-cvd-older-than", 0) == 0; }));
+  const auto prueba = argumentos_de_clamscan(L"C:\\base", L"C:\\t\\tmp", L"C:\\t\\lista.txt",
+                                             std::chrono::milliseconds(5000), false);
+  REQUIRE(!prueba.empty());
+  CHECK(prueba[0] == L"--database=C:\\base");
+  CHECK(std::find(prueba.begin(), prueba.end(), L"--official-db-only=no") != prueba.end());
+}
+
+TEST_CASE("los lectores de clamscan y freshclam cuentan tambien las lineas vacias para el techo") {
+  const std::vector<std::wstring> rutas = {L"C:\\a\\uno"};
+  const std::string resumen = "----------- SCAN SUMMARY -----------\nKnown viruses: 3\nEngine version: 1.4.6\n";
+  const std::string fin = "C:\\a\\uno: OK\n" + resumen + "Scanned files: 1\n";
+  CHECK(leer_salida_de_clamscan(fin, rutas).has_value());
+  CHECK_FALSE(leer_salida_de_clamscan(std::string(4 * 1 + 64 + 1, '\n') + fin, rutas).has_value());
+  CHECK(leer_salida_de_freshclam("daily.cvd database is up-to-date\n").has_value());
+  CHECK_FALSE(leer_salida_de_freshclam(std::string(4000 + 1, '\n')).has_value());
+  std::vector<std::wstring> muchas;
+  std::string salida;
+  for (int i = 0; i < 2000; ++i) {
+    muchas.push_back(L"C:\\r\\" + std::to_wstring(i));
+    salida += "C:\\r\\" + std::to_string(i) + ": OK\n";
+  }
+  salida += resumen + "Scanned files: 2000\n";
+  const auto leida = leer_salida_de_clamscan(salida, muchas);
+  REQUIRE(leida);
+  REQUIRE(leida->resultados.size() == 2000);
+  CHECK(std::all_of(leida->resultados.begin(), leida->resultados.end(),
+                    [](const Resultado& r) { return r.conclusion == Conclusion::limpio; }));
+  muchas.push_back(muchas.front());
+  CHECK_FALSE(leer_salida_de_clamscan(salida, muchas).has_value());
+}
+
+TEST_CASE("con_lo_de_fabrica sube lo que las pruebas bajan") {
+  CHECK(es_el_programa_de_pruebas());
+  Opciones o;
+  o.solo_base_oficial = false;
+  o.minimo_firmas = 0;
+  o.motor_esperado = "9.9.9-falso";
+  const Opciones fabrica = con_lo_de_fabrica(o);
+  CHECK(fabrica.solo_base_oficial);
+  CHECK(fabrica.minimo_firmas == kMinimoDeFirmas);
+  CHECK(fabrica.motor_esperado.empty());
+  Opciones mas;
+  mas.minimo_firmas = kMinimoDeFirmas + 5;
+  CHECK(con_lo_de_fabrica(mas).minimo_firmas == kMinimoDeFirmas + 5);
+}
+
+TEST_CASE("trabar_programas no deja cambiar ni borrar los programas mientras estan trabados") {
+  Falso f;
+  REQUIRE(f.listo);
+  const Opciones o = f.opciones();
+  const std::wstring clamscan = f.programas.ruta + L"\\clamscan.exe";
+  const auto abrir_para_escribir = [&clamscan]() {
+    return Manija(CreateFileW(clamscan.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+  };
+  {
+    Trabados t;
+    REQUIRE(trabar_programas(o.clamav, t) == Problema::ninguno);
+    CHECK(t.size() == 2);
+    CHECK(abrir_para_escribir().get() == INVALID_HANDLE_VALUE);
+    CHECK(DeleteFileW(clamscan.c_str()) == 0);
+    CHECK(MoveFileW(clamscan.c_str(), (f.programas.ruta + L"\\otro.exe").c_str()) == 0);
+  }
+  CHECK(abrir_para_escribir().get() != INVALID_HANDLE_VALUE);
+  escribir_bytes(f.programas.ruta + L"\\version.dll", "x");
+  Trabados t2;
+  CHECK(trabar_programas(o.clamav, t2) == Problema::sobra_archivo);
+}
+
+TEST_CASE("el analisis se corta si el disco se queda sin lugar") {
+  Falso f;
+  REQUIRE(f.listo);
+  f.modo("tarda");
+  const auto tanda = tres_archivos(f);
+  Opciones o = f.opciones();
+  o.tiempo_de_carga = std::chrono::milliseconds(30000);
+  Entorno e = f.entorno();
+  const auto llamadas = std::make_shared<int>(0);
+  e.espacio_libre = [llamadas](const std::wstring&) -> std::uint64_t {
+    const int vez = (*llamadas)++;
+    return vez < 40 ? (8ull * 1024 * 1024 * 1024) >> vez : 0ull;
+  };
+  const DWORD inicio = GetTickCount();
+  std::vector<Resultado> r;
+  clamav(o, e)->analizar(tanda, r);
+  const DWORD tardo = GetTickCount() - inicio;
+  REQUIRE(r.size() == 3);
+  for (const Resultado& resultado : r) {
+    CHECK(resultado.conclusion == Conclusion::no_se_pudo);
+  }
+  CHECK(tardo < 20000u);
+  CHECK(*llamadas > 1);
 }
 
 TEST_CASE("estado dice sin memoria en una PC que no tiene la memoria para analizar") {

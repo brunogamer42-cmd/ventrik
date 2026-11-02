@@ -22,6 +22,7 @@ namespace ventrik::antivirus {
 constexpr std::size_t kMaximoFirma = 128;
 constexpr std::size_t kBytesCabeceraCvd = 512;
 constexpr std::uint64_t kMaximoBytesBase = 512ull * 1024 * 1024;
+constexpr std::size_t kBytesParaBuscarLaBase = 1024 * 1024;
 constexpr std::uint64_t kMemoriaLibreParaAnalizar = 1536ull * 1024 * 1024;
 constexpr std::uint64_t kTechoDeMemoria = 2048ull * 1024 * 1024;
 constexpr std::uint32_t kMinimoDeFirmas = 2000000;
@@ -87,6 +88,7 @@ struct CabeceraCvd {
   std::uint32_t nivel = 0;
   std::uint64_t fecha_s = 0;
   std::array<std::uint8_t, 16> md5{};
+  std::string firma;
 };
 
 std::optional<CabeceraCvd> leer_cabecera_cvd(gsl::span<const std::uint8_t> cabecera);
@@ -94,6 +96,20 @@ std::optional<CabeceraCvd> leer_cabecera_cvd(gsl::span<const std::uint8_t> cabec
 std::optional<CabeceraCvd> leer_cabecera_de_archivo(const std::wstring& ruta);
 
 const wchar_t* nombre_de_base(protocolo::BaseDeVirus cual);
+
+bool firma_de_cvd_valida(std::string_view firma, const std::array<std::uint8_t, 16>& md5);
+
+std::optional<std::string> base_dentro_del_cvd(gsl::span<const std::uint8_t> comprimido);
+
+bool cvd_es_oficial(const CabeceraCvd& cabecera, const std::array<std::uint8_t, 16>& md5_del_resto,
+                    gsl::span<const std::uint8_t> inicio_del_resto, protocolo::BaseDeVirus cual);
+
+std::optional<CabeceraCvd> verificar_cvd(gsl::span<const std::uint8_t> contenido, protocolo::BaseDeVirus cual);
+
+std::optional<CabeceraCvd> verificar_cvd_de_archivo(const std::wstring& ruta, protocolo::BaseDeVirus cual);
+
+bool se_puede_instalar(const CabeceraCvd& nueva, const std::optional<CabeceraCvd>& instalada, protocolo::BaseDeVirus cual,
+                       std::uint64_t ahora_s);
 
 Problema trabar_base(const std::wstring& carpeta_base, std::uint64_t ahora_ms, Trabados& trabados,
                      std::uint64_t& fecha_ms);
@@ -153,6 +169,7 @@ struct Entorno {
   std::function<bool()> alguien_en_la_voz;
   std::function<std::uint64_t()> ahora_ms;
   std::function<std::uint64_t()> memoria_total;
+  std::function<std::uint64_t(const std::wstring&)> espacio_libre;
 };
 
 Entorno entorno_de_la_pc(std::function<bool()> alguien_en_la_voz);
@@ -178,6 +195,10 @@ class Antivirus {
   virtual protocolo::EstadoAntivirus estado() = 0;
   virtual std::uint64_t fecha_de_la_base_ms() = 0;
 };
+
+bool es_el_programa_de_pruebas();
+
+Opciones con_lo_de_fabrica(Opciones opciones);
 
 std::unique_ptr<Antivirus> clamav(Opciones opciones, Entorno entorno);
 

@@ -1,2 +1,2 @@
-Database test passed.
+Database test passed.
 main.cvd updated

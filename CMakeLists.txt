@@ -151,6 +151,7 @@ add_library(ventrik_comun STATIC
   src/common/antivirus/caja.cpp
   src/common/antivirus/carpetas.cpp
   src/common/antivirus/clamav.cpp
+  src/common/antivirus/de_fabrica.cpp
   src/common/antivirus/huellas.cpp
   src/common/antivirus/lectores.cpp
   src/common/red/red.cpp
@@ -161,7 +162,7 @@ add_library(ventrik_comun STATIC
   src/common/velocidad.cpp
   "${VENTRIK_GENERADO}/textos_generados.h")
 target_include_directories(ventrik_comun PUBLIC src "${VENTRIK_GENERADO}")
-target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl mbedtls argon2 ws2_32 shell32 crypt32 advapi32)
+target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl mbedtls argon2 miniz ws2_32 shell32 crypt32 advapi32)
 
 if(VENTRIK_VERSION STREQUAL "fuzzing")
   foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_clamav fuzz_comprimidos fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad
@@ -254,6 +255,7 @@ target_link_libraries(clamav_falso PRIVATE ventrik_opciones shell32)
 enable_testing()
 add_executable(ventrik_pruebas
   tests/main.cpp
+  tests/programa_de_pruebas.cpp
   tests/prueba_antivirus.cpp
   tests/prueba_argon2.cpp
   tests/prueba_aviso_windows.cpp

@@ -3,13 +3,26 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include <mbedtls/bignum.h>
+#include <mbedtls/md5.h>
+#include <miniz.h>
+
 namespace ventrik::antivirus {
 namespace {
+
+constexpr char kClaveClamav[] =
+    "118640995551645342603070001658453189751527774412027743746599405743243142607464144767361060640655844749760788890022"
+    "283424922762488917565551002467771109669598189410434699034532232228621591089508178591428456220796841621637175567590"
+    "476666928698770143328137383952820383197532047771780196576957695822641224262693037";
+constexpr mbedtls_mpi_sint kExponenteClamav = 100001027;
+constexpr std::uint64_t kSegundosPorDia = 86400;
 
 std::optional<std::uint64_t> numero(std::string_view texto, std::size_t maximo_digitos) {
   if (texto.empty() || texto.size() > maximo_digitos) {
@@ -34,9 +47,92 @@ std::uint8_t valor_hex(char c) {
   return static_cast<std::uint8_t>(c - 'a' + 10);
 }
 
-bool es_base64(char c) {
-  return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/' ||
-         c == '=';
+bool es_letra_de_firma(char c) {
+  return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/';
+}
+
+int valor_de_firma(char c) {
+  if (c >= 'a' && c <= 'z') {
+    return c - 'a';
+  }
+  if (c >= 'A' && c <= 'Z') {
+    return c - 'A' + 26;
+  }
+  if (c >= '0' && c <= '9') {
+    return c - '0' + 52;
+  }
+  if (c == '+') {
+    return 62;
+  }
+  if (c == '/') {
+    return 63;
+  }
+  return -1;
+}
+
+bool en_el_futuro(std::uint64_t fecha_s, std::uint64_t ahora_s) {
+  return fecha_s > ahora_s && fecha_s - ahora_s > kSegundosPorDia;
+}
+
+std::string_view info_de_base(protocolo::BaseDeVirus cual) {
+  switch (cual) {
+    case protocolo::BaseDeVirus::principal:
+      return "main.info";
+    case protocolo::BaseDeVirus::diaria:
+      return "daily.info";
+    case protocolo::BaseDeVirus::bytecode:
+      return "bytecode.info";
+    default:
+      break;
+  }
+  return std::string_view();
+}
+
+std::optional<std::size_t> largo_de_cabecera_gzip(gsl::span<const std::uint8_t> datos) {
+  if (datos.size() < 10 || datos[0] != 0x1F || datos[1] != 0x8B || datos[2] != 8) {
+    return std::nullopt;
+  }
+  const std::uint8_t flg = datos[3];
+  if ((flg & 0xE0) != 0) {
+    return std::nullopt;
+  }
+  std::size_t pos = 10;
+  const auto saltar_hasta_cero = [&datos, &pos]() -> bool {
+    for (std::size_t i = pos; i < datos.size(); ++i) {
+      if (datos[i] == 0) {
+        pos = i + 1;
+        return true;
+      }
+    }
+    return false;
+  };
+  if ((flg & 0x04) != 0) {
+    if (datos.size() - pos < 2) {
+      return std::nullopt;
+    }
+    const std::size_t xlen = static_cast<std::size_t>(datos[pos]) | (static_cast<std::size_t>(datos[pos + 1]) << 8);
+    pos += 2;
+    if (datos.size() - pos < xlen) {
+      return std::nullopt;
+    }
+    pos += xlen;
+  }
+  if ((flg & 0x08) != 0 && !saltar_hasta_cero()) {
+    return std::nullopt;
+  }
+  if ((flg & 0x10) != 0 && !saltar_hasta_cero()) {
+    return std::nullopt;
+  }
+  if ((flg & 0x02) != 0) {
+    if (datos.size() - pos < 2) {
+      return std::nullopt;
+    }
+    pos += 2;
+  }
+  if (pos > datos.size()) {
+    return std::nullopt;
+  }
+  return pos;
 }
 
 bool es_impreso(char c) {
@@ -57,7 +153,7 @@ bool leer_md5(std::string_view s, std::array<std::uint8_t, 16>& md5) {
   return true;
 }
 
-std::vector<std::string_view> dividir_lineas(std::string_view texto) {
+std::optional<std::vector<std::string_view>> dividir_lineas(std::string_view texto, std::size_t maximo) {
   std::vector<std::string_view> lineas;
   std::size_t pos = 0;
   while (pos < texto.size()) {
@@ -69,10 +165,33 @@ std::vector<std::string_view> dividir_lineas(std::string_view texto) {
     if (!linea.empty() && linea.back() == '\r') {
       linea.remove_suffix(1);
     }
+    if (lineas.size() >= maximo) {
+      return std::nullopt;
+    }
     lineas.push_back(linea);
     pos = fin + 1;
   }
   return lineas;
+}
+
+using MapaDeRutas = std::map<std::string, std::size_t, std::less<>>;
+
+std::optional<MapaDeRutas> mapa_de_rutas(const std::vector<std::wstring>& rutas) {
+  MapaDeRutas mapa;
+  for (std::size_t i = 0; i < rutas.size(); ++i) {
+    std::string ruta;
+    ruta.reserve(rutas[i].size());
+    for (const wchar_t c : rutas[i]) {
+      if (c < 0x20 || c > 0x7E) {
+        return std::nullopt;
+      }
+      ruta.push_back(static_cast<char>(c));
+    }
+    if (!mapa.emplace(std::move(ruta), i).second) {
+      return std::nullopt;
+    }
+  }
+  return mapa;
 }
 
 struct EstadoRuta {
@@ -119,7 +238,8 @@ std::optional<CabeceraCvd> leer_cabecera_cvd(gsl::span<const std::uint8_t> cabec
   if (!version || *version == 0 || !firmas || !nivel || !segundos || *segundos == 0 || !leer_md5(campos[5], cab.md5)) {
     return std::nullopt;
   }
-  if (campos[6].empty() || campos[6].size() > 512 || !std::all_of(campos[6].begin(), campos[6].end(), es_base64)) {
+  if (campos[6].empty() || campos[6].size() > 512 ||
+      !std::all_of(campos[6].begin(), campos[6].end(), es_letra_de_firma)) {
     return std::nullopt;
   }
   if (campos[7].empty() || campos[7].size() > 64 || !std::all_of(campos[7].begin(), campos[7].end(), es_visible)) {
@@ -129,7 +249,148 @@ std::optional<CabeceraCvd> leer_cabecera_cvd(gsl::span<const std::uint8_t> cabec
   cab.firmas = static_cast<std::uint32_t>(*firmas);
   cab.nivel = static_cast<std::uint32_t>(*nivel);
   cab.fecha_s = *segundos;
+  cab.firma.assign(campos[6].begin(), campos[6].end());
   return cab;
+}
+
+bool firma_de_cvd_valida(std::string_view firma, const std::array<std::uint8_t, 16>& md5) {
+  if (firma.empty() || firma.size() > 512) {
+    return false;
+  }
+  mbedtls_mpi n;
+  mbedtls_mpi e;
+  mbedtls_mpi c;
+  mbedtls_mpi p;
+  mbedtls_mpi_init(&n);
+  mbedtls_mpi_init(&e);
+  mbedtls_mpi_init(&c);
+  mbedtls_mpi_init(&p);
+  const auto liberar = gsl::finally([&] {
+    mbedtls_mpi_free(&n);
+    mbedtls_mpi_free(&e);
+    mbedtls_mpi_free(&c);
+    mbedtls_mpi_free(&p);
+  });
+  if (mbedtls_mpi_read_string(&n, 10, kClaveClamav) != 0 || mbedtls_mpi_lset(&e, kExponenteClamav) != 0 ||
+      mbedtls_mpi_lset(&c, 0) != 0) {
+    return false;
+  }
+  for (auto letra = firma.rbegin(); letra != firma.rend(); ++letra) {
+    const int valor = valor_de_firma(*letra);
+    if (valor < 0 || mbedtls_mpi_shift_l(&c, 6) != 0 ||
+        mbedtls_mpi_add_int(&c, &c, static_cast<mbedtls_mpi_sint>(valor)) != 0) {
+      return false;
+    }
+  }
+  if (mbedtls_mpi_exp_mod(&p, &c, &e, &n, nullptr) != 0 || mbedtls_mpi_bitlen(&p) > 128u) {
+    return false;
+  }
+  std::array<std::uint8_t, 16> bytes{};
+  if (mbedtls_mpi_write_binary(&p, bytes.data(), bytes.size()) != 0) {
+    return false;
+  }
+  return bytes == md5;
+}
+
+std::optional<std::string> base_dentro_del_cvd(gsl::span<const std::uint8_t> comprimido) {
+  const auto inicio = largo_de_cabecera_gzip(comprimido);
+  if (!inicio) {
+    return std::nullopt;
+  }
+  const auto entrada = comprimido.subspan(*inicio, std::min(kBytesParaBuscarLaBase, comprimido.size() - *inicio));
+  std::vector<std::uint8_t> tar(kBytesParaBuscarLaBase);
+  auto descompresor = std::make_unique<tinfl_decompressor>();
+  tinfl_init(descompresor.get());
+  std::size_t largo_entrada = entrada.size();
+  std::size_t producidos = tar.size();
+  const tinfl_status estado =
+      tinfl_decompress(descompresor.get(), entrada.data(), &largo_entrada, tar.data(), tar.data(), &producidos,
+                       TINFL_FLAG_HAS_MORE_INPUT | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
+  if (estado < 0 || producidos > tar.size()) {
+    return std::nullopt;
+  }
+  const gsl::span<const std::uint8_t> salida = gsl::span<const std::uint8_t>(tar).first(producidos);
+  std::size_t lugar = 0;
+  for (int encabezados = 0; encabezados < 64 && salida.size() - lugar >= 512; ++encabezados) {
+    const auto bloque = salida.subspan(lugar, 512);
+    std::size_t fin_nombre = 0;
+    while (fin_nombre < 100 && bloque[fin_nombre] != 0) {
+      if (bloque[fin_nombre] < 0x21 || bloque[fin_nombre] > 0x7E) {
+        return std::nullopt;
+      }
+      ++fin_nombre;
+    }
+    if (fin_nombre == 0 || fin_nombre == 100) {
+      return std::nullopt;
+    }
+    std::size_t pos = 124;
+    while (pos < 136 && bloque[pos] == ' ') {
+      ++pos;
+    }
+    std::uint64_t tamano = 0;
+    std::size_t digitos = 0;
+    while (pos < 136 && digitos < 11 && bloque[pos] >= '0' && bloque[pos] <= '7') {
+      tamano = tamano * 8 + static_cast<std::uint64_t>(bloque[pos] - '0');
+      ++pos;
+      ++digitos;
+    }
+    if (digitos == 0) {
+      return std::nullopt;
+    }
+    for (; pos < 136; ++pos) {
+      if (bloque[pos] != ' ' && bloque[pos] != 0) {
+        return std::nullopt;
+      }
+    }
+    const std::string_view nombre(reinterpret_cast<const char*>(bloque.data()), fin_nombre);
+    if (nombre.size() >= 6 && nombre.compare(nombre.size() - 5, 5, ".info") == 0) {
+      return std::string(nombre);
+    }
+    const std::uint64_t avance = 512 + ((tamano + 511) / 512) * 512;
+    if (avance > static_cast<std::uint64_t>(salida.size() - lugar)) {
+      return std::nullopt;
+    }
+    lugar += static_cast<std::size_t>(avance);
+  }
+  return std::nullopt;
+}
+
+bool cvd_es_oficial(const CabeceraCvd& cabecera, const std::array<std::uint8_t, 16>& md5_del_resto,
+                    gsl::span<const std::uint8_t> inicio_del_resto, protocolo::BaseDeVirus cual) {
+  if (md5_del_resto != cabecera.md5 || !firma_de_cvd_valida(cabecera.firma, md5_del_resto)) {
+    return false;
+  }
+  const std::string_view esperado = info_de_base(cual);
+  const auto info = base_dentro_del_cvd(inicio_del_resto);
+  return !esperado.empty() && info && *info == esperado;
+}
+
+std::optional<CabeceraCvd> verificar_cvd(gsl::span<const std::uint8_t> contenido, protocolo::BaseDeVirus cual) {
+  if (contenido.size() <= kBytesCabeceraCvd || contenido.size() > kMaximoBytesBase) {
+    return std::nullopt;
+  }
+  auto cabecera = leer_cabecera_cvd(contenido.first(kBytesCabeceraCvd));
+  if (!cabecera) {
+    return std::nullopt;
+  }
+  const auto resto = contenido.subspan(kBytesCabeceraCvd);
+  std::array<std::uint8_t, 16> md5{};
+  if (mbedtls_md5(resto.data(), resto.size(), md5.data()) != 0 || !cvd_es_oficial(*cabecera, md5, resto, cual)) {
+    return std::nullopt;
+  }
+  return cabecera;
+}
+
+bool se_puede_instalar(const CabeceraCvd& nueva, const std::optional<CabeceraCvd>& instalada, protocolo::BaseDeVirus cual,
+                       std::uint64_t ahora_s) {
+  if (en_el_futuro(nueva.fecha_s, ahora_s)) {
+    return false;
+  }
+  if (cual == protocolo::BaseDeVirus::diaria && ahora_s > nueva.fecha_s &&
+      (ahora_s - nueva.fecha_s) / kSegundosPorDia >= kDiasBaseVencida) {
+    return false;
+  }
+  return !instalada || en_el_futuro(instalada->fecha_s, ahora_s) || nueva.version >= instalada->version;
 }
 
 const wchar_t* nombre_de_base(protocolo::BaseDeVirus cual) {
@@ -151,42 +412,16 @@ std::optional<SalidaDeClamscan> leer_salida_de_clamscan(std::string_view salida,
   if (rutas.empty() || salida.size() > 4u * 1024u * 1024u) {
     return std::nullopt;
   }
-  std::vector<std::string> rutas_ascii;
-  rutas_ascii.reserve(rutas.size());
-  for (const auto& w : rutas) {
-    for (wchar_t wc : w) {
-      if (wc < 0x20 || wc > 0x7E) {
-        return std::nullopt;
-      }
-    }
-    std::string s;
-    s.reserve(w.size());
-    for (wchar_t wc : w) {
-      s.push_back(static_cast<char>(wc));
-    }
-    if (std::find(rutas_ascii.begin(), rutas_ascii.end(), s) != rutas_ascii.end()) {
-      return std::nullopt;
-    }
-    rutas_ascii.push_back(std::move(s));
-  }
-
-  std::vector<std::string_view> lineas = dividir_lineas(salida);
-  if (lineas.empty()) {
+  const auto rutas_ascii = mapa_de_rutas(rutas);
+  if (!rutas_ascii) {
     return std::nullopt;
   }
-  const std::size_t max_lineas = 4u * rutas.size() + 64u;
-  std::size_t linea_no_vacia_cnt = 0;
-  for (const auto& l : lineas) {
-    if (!l.empty()) {
-      ++linea_no_vacia_cnt;
-      if (l.size() > 8192) {
-        return std::nullopt;
-      }
-    }
-  }
-  if (linea_no_vacia_cnt > max_lineas) {
+  const auto divididas = dividir_lineas(salida, 4u * rutas.size() + 64u);
+  if (!divididas || divididas->empty() ||
+      std::any_of(divididas->begin(), divididas->end(), [](std::string_view l) { return l.size() > 8192; })) {
     return std::nullopt;
   }
+  const std::vector<std::string_view>& lineas = *divididas;
 
   std::vector<EstadoRuta> estados(rutas.size());
   bool en_resumen = false;
@@ -213,11 +448,11 @@ std::optional<SalidaDeClamscan> leer_salida_de_clamscan(std::string_view salida,
     if (!en_resumen) {
       const std::string_view ruta_sv = line.substr(0, sep);
       const std::string_view resto = line.substr(sep + 2);
-      const auto it = std::find(rutas_ascii.begin(), rutas_ascii.end(), ruta_sv);
-      if (it == rutas_ascii.end()) {
+      const auto it = rutas_ascii->find(ruta_sv);
+      if (it == rutas_ascii->end()) {
         return std::nullopt;
       }
-      EstadoRuta& est = estados[static_cast<std::size_t>(it - rutas_ascii.begin())];
+      EstadoRuta& est = estados[it->second];
       if (resto == "OK" || resto == "Empty file") {
         ++est.ok_cnt;
         continue;
@@ -300,14 +535,13 @@ std::optional<SalidaDeFreshclam> leer_salida_de_freshclam(std::string_view salid
   if (salida.size() > 1024u * 1024u) {
     return std::nullopt;
   }
-  const std::vector<std::string_view> lineas = dividir_lineas(salida);
+  const auto lineas = dividir_lineas(salida, 4000u);
+  if (!lineas) {
+    return std::nullopt;
+  }
   SalidaDeFreshclam out{};
-  std::size_t no_vacias = 0;
-  for (const auto& l : lineas) {
-    if (l.empty()) {
-      continue;
-    }
-    if (++no_vacias > 2000u || l.size() > 8192) {
+  for (const auto& l : *lineas) {
+    if (l.size() > 8192) {
       return std::nullopt;
     }
     for (char c : l) {
@@ -333,17 +567,25 @@ std::optional<SalidaDeFreshclam> leer_salida_de_freshclam(std::string_view salid
 std::vector<std::wstring> argumentos_de_clamscan(const std::wstring& base, const std::wstring& temporal,
                                                  const std::wstring& lista, std::chrono::milliseconds por_archivo,
                                                  bool solo_oficial) {
-  return {L"--database=" + base,
-          L"--tempdir=" + temporal,
-          solo_oficial ? std::wstring(L"--official-db-only=yes") : std::wstring(L"--official-db-only=no"),
-          L"--fail-if-cvd-older-than=" + std::to_wstring(kDiasBaseVencida),
-          L"--alert-encrypted=yes",
-          L"--alert-exceeds-max=yes",
-          L"--allmatch=yes",
-          L"--max-filesize=4000M",
-          L"--max-scansize=4000M",
-          L"--max-scantime=" + std::to_wstring(por_archivo.count()),
-          L"--file-list=" + lista};
+  std::vector<std::wstring> argumentos;
+  if (solo_oficial) {
+    argumentos.push_back(L"--database=" + base + L"\\daily.cvd");
+    argumentos.push_back(L"--database=" + base + L"\\main.cvd");
+    argumentos.push_back(L"--database=" + base + L"\\bytecode.cvd");
+    argumentos.push_back(L"--official-db-only=yes");
+  } else {
+    argumentos.push_back(L"--database=" + base);
+    argumentos.push_back(L"--official-db-only=no");
+  }
+  argumentos.push_back(L"--tempdir=" + temporal);
+  argumentos.push_back(L"--alert-encrypted=yes");
+  argumentos.push_back(L"--alert-exceeds-max=yes");
+  argumentos.push_back(L"--allmatch=yes");
+  argumentos.push_back(L"--max-filesize=2048M");
+  argumentos.push_back(L"--max-scansize=2048M");
+  argumentos.push_back(L"--max-scantime=" + std::to_wstring(por_archivo.count()));
+  argumentos.push_back(L"--file-list=" + lista);
+  return argumentos;
 }
 
 Clave clave_de_problema(Problema problema) {
