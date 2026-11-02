@@ -67,6 +67,23 @@ class AntivirusLento : public ventrik::antivirus::Antivirus {
   std::atomic<int> empezados_{0};
 };
 
+class WindowsSeLoCome : public ventrik::antivirus::Antivirus {
+ public:
+  explicit WindowsSeLoCome(std::unique_ptr<ventrik::antivirus::Antivirus> adentro) : adentro_(std::move(adentro)) {}
+  ventrik::antivirus::Problema analizar(const std::vector<ventrik::antivirus::ArchivoAAnalizar>& tanda,
+                                        std::vector<ventrik::antivirus::Resultado>& resultados) override {
+    for (const auto& archivo : tanda) {
+      DeleteFileW(archivo.ruta.c_str());
+    }
+    return adentro_->analizar(tanda, resultados);
+  }
+  EstadoAntivirus estado() override { return adentro_->estado(); }
+  std::uint64_t fecha_de_la_base_ms() override { return adentro_->fecha_de_la_base_ms(); }
+
+ private:
+  std::unique_ptr<ventrik::antivirus::Antivirus> adentro_;
+};
+
 struct Montaje {
   explicit Montaje(std::function<void(ventrik::servidor::Opciones&)> ajustar = {}) : carpeta(carpeta_temporal_nueva()) {
     ventrik::servidor::Opciones opciones;
@@ -740,6 +757,15 @@ TEST_CASE("Si el archivo desaparece mientras ClamAV lo analiza, lo bloqueo el an
   Montaje montaje([&clamav](ventrik::servidor::Opciones& opciones) {
     opciones.seguridad = con_antivirus();
     ventrik::servidor::usar_clamav(opciones.archivos, clamav.opciones(), false);
+    auto fabrica = opciones.archivos.antivirus;
+    opciones.archivos.antivirus =
+        [fabrica](const ventrik::servidor::ContextoDelAntivirus& contexto) -> std::unique_ptr<ventrik::antivirus::Antivirus> {
+      auto adentro = fabrica(contexto);
+      if (!adentro) {
+        return nullptr;
+      }
+      return std::make_unique<WindowsSeLoCome>(std::move(adentro));
+    };
   });
   Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
   ana.entrar();
@@ -828,6 +854,15 @@ TEST_CASE("En Maximo el servidor rechaza los comprimidos con contrasena") {
 }
 
 TEST_CASE("El servidor da la base de virus a quien la pide y no traba la actualizacion") {
+  if (!falso::hay_base_oficial()) {
+    MESSAGE("Sin la base oficial: se saltea");
+    return;
+  }
+  const auto oficial = falso::leer_bytes(falso::base_oficial() + L"\\bytecode.cvd");
+  REQUIRE(oficial.size() > ventrik::antivirus::kBytesCabeceraCvd);
+  const auto cabecera_oficial = ventrik::antivirus::leer_cabecera_cvd(
+      gsl::span<const std::uint8_t>(oficial).first(ventrik::antivirus::kBytesCabeceraCvd));
+  REQUIRE(cabecera_oficial);
   falso::Falso clamav(falso::segundos_de_ahora());
   REQUIRE(clamav.listo);
   Montaje montaje([&clamav](ventrik::servidor::Opciones& opciones) {
@@ -839,7 +874,7 @@ TEST_CASE("El servidor da la base de virus a quien la pide y no traba la actuali
   REQUIRE(ana.esperar<PoliticaDeArchivos>([](const PoliticaDeArchivos& p) { return p.comparte_base; }));
   ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
   REQUIRE(conexion.abierta());
-  conexion.mandar(PedirBaseDeVirus{1, BaseDeVirus::principal, 0});
+  conexion.mandar(PedirBaseDeVirus{1, BaseDeVirus::bytecode, 0});
   const auto aceptada = conexion.esperar<BajadaAceptada>();
   REQUIRE(aceptada);
   CHECK(aceptada->tamano == 2560);
@@ -847,42 +882,50 @@ TEST_CASE("El servidor da la base de virus a quien la pide y no traba la actuali
   REQUIRE(pedazo);
   REQUIRE(pedazo->datos.size() == aceptada->tamano);
   CHECK(huella_de(pedazo->datos) == aceptada->huella);
-  const std::string nueva = falso::cabecera_cvd(200, falso::segundos_de_ahora());
-  const std::vector<std::uint8_t> bytes(nueva.begin(), nueva.end());
-  CHECK(ventrik::antivirus::instalar_base(clamav.base.ruta, BaseDeVirus::principal,
-                                          gsl::span<const std::uint8_t>(bytes.data(), bytes.size()),
-                                          falso::segundos_de_ahora() * 1000));
+  CHECK(ventrik::antivirus::instalar_base(clamav.base.ruta, BaseDeVirus::bytecode, oficial,
+                                          std::max(falso::segundos_de_ahora(), cabecera_oficial->fecha_s) * 1000));
   conexion.mandar(RecibidoHasta{1, aceptada->tamano});
   const auto cabecera = ventrik::antivirus::leer_cabecera_cvd(
       gsl::span<const std::uint8_t>(pedazo->datos.data(), ventrik::antivirus::kBytesCabeceraCvd));
   REQUIRE(cabecera);
   CHECK(cabecera->version == 100);
-  conexion.mandar(PedirBaseDeVirus{2, BaseDeVirus::principal, 100});
+  conexion.mandar(PedirBaseDeVirus{2, BaseDeVirus::bytecode, 100});
   const auto segunda = conexion.esperar<BajadaAceptada>();
   REQUIRE(segunda);
+  CHECK(segunda->tamano == oficial.size());
   const auto pedazo_nuevo = conexion.esperar<Pedazo>();
   REQUIRE(pedazo_nuevo);
-  REQUIRE(pedazo_nuevo->datos.size() == segunda->tamano);
-  CHECK(huella_de(pedazo_nuevo->datos) == segunda->huella);
+  REQUIRE(pedazo_nuevo->datos.size() >= ventrik::antivirus::kBytesCabeceraCvd);
   const auto cabecera_nueva = ventrik::antivirus::leer_cabecera_cvd(
       gsl::span<const std::uint8_t>(pedazo_nuevo->datos.data(), ventrik::antivirus::kBytesCabeceraCvd));
   REQUIRE(cabecera_nueva);
-  CHECK(cabecera_nueva->version == 200);
-  conexion.mandar(RecibidoHasta{2, segunda->tamano});
-  conexion.mandar(PedirBaseDeVirus{3, BaseDeVirus::principal, 200});
-  const auto nada = conexion.esperar<Rechazada>();
+  CHECK(cabecera_nueva->version == cabecera_oficial->version);
+  conexion.mandar(Cancelar{2});
+  conexion.mandar(PedirBaseDeVirus{3, BaseDeVirus::bytecode, cabecera_oficial->version});
+  std::optional<Rechazada> nada;
+  for (int marcos = 0; marcos < 16 && !nada; ++marcos) {
+    nada = conexion.esperar<Rechazada>();
+  }
   REQUIRE(nada);
   CHECK(nada->motivo == MotivoNegado::ya_no_esta);
 }
 
 TEST_CASE("Sin base, el servidor corre freshclam, queda listo y cuenta si ClamAV quedo viejo") {
+  if (!falso::hay_base_oficial()) {
+    MESSAGE("Sin la base oficial: se saltea");
+    return;
+  }
+  std::string oficial;
+  for (const wchar_t c : falso::base_oficial()) {
+    oficial.push_back(static_cast<char>(c));
+  }
   falso::Falso clamav(0);
   REQUIRE(clamav.listo);
-  Montaje montaje([&clamav](ventrik::servidor::Opciones& opciones) {
+  Montaje montaje([&clamav, &oficial](ventrik::servidor::Opciones& opciones) {
     opciones.seguridad = con_antivirus();
     const std::wstring datos = opciones.archivos.carpeta + ventrik::servidor::kSubcarpetaAnalisis + L"\\fresh\\datos";
     ventrik::crear_carpetas(datos);
-    falso::escribir_texto(datos + L"\\ventrik_falso.txt", "fresh_vieja");
+    falso::escribir_texto(datos + L"\\ventrik_falso.txt", "fresh_vieja\n" + oficial);
     ventrik::servidor::usar_clamav(opciones.archivos, clamav.opciones(), true);
   });
   Cliente ana(*montaje.servidor, "Ana", montaje.codigo);

@@ -81,6 +81,17 @@ std::string modo_desde(const std::wstring& carpeta) {
   return lineas.empty() ? std::string("limpio") : lineas.front();
 }
 
+void escribir_archivo(const std::wstring& ruta, std::size_t bytes, char letra) {
+  const HANDLE h = CreateFileW(ruta.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  const std::string datos(bytes, letra);
+  DWORD escritos = 0;
+  WriteFile(h, datos.data(), static_cast<DWORD>(datos.size()), &escritos, nullptr);
+  CloseHandle(h);
+}
+
 int como_clamscan(int cantidad, wchar_t** argumentos) {
   const std::wstring lista = valor_de_argumento(cantidad, argumentos, L"--file-list=");
   if (lista.empty()) {
@@ -90,6 +101,18 @@ int como_clamscan(int cantidad, wchar_t** argumentos) {
   const std::string modo = modo_desde(carpeta);
   const auto rutas = lineas_de(leer_texto(lista));
 
+  if (modo == "escribe_afuera") {
+    escribir_archivo(carpeta + L"\\intruso.txt", 4, 'x');
+  } else if (modo == "deja_basura") {
+    wchar_t temporal[MAX_PATH] = {};
+    const DWORD largo = GetEnvironmentVariableW(L"TEMP", temporal, MAX_PATH);
+    if (largo > 0 && largo < MAX_PATH) {
+      const std::wstring base = temporal;
+      escribir_archivo(base + L"\\basura.txt", 4, 'b');
+      CreateDirectoryW((base + L"\\sub").c_str(), nullptr);
+      escribir_archivo(base + L"\\sub\\otra.txt", 4, 'b');
+    }
+  }
   if (modo == "tarda") {
     Sleep(60000);
   } else if (modo == "memoria") {
@@ -182,11 +205,39 @@ int como_freshclam(int cantidad, wchar_t** argumentos) {
   if (modo == "fresh_vieja") {
     std::printf("WARNING: Your ClamAV installation is OUTDATED!\n");
   }
-  escribir_cvd(datos + L"\\main.cvd");
-  escribir_cvd(datos + L"\\daily.cvd");
-  escribir_cvd(datos + L"\\bytecode.cvd");
+  const auto lineas = lineas_de(leer_texto(datos + L"\\ventrik_falso.txt"));
+  std::wstring oficial;
+  if (lineas.size() >= 2) {
+    for (const char c : lineas[1]) {
+      oficial.push_back(static_cast<wchar_t>(static_cast<unsigned char>(c)));
+    }
+  }
+  for (const wchar_t* nombre : {L"main.cvd", L"daily.cvd", L"bytecode.cvd"}) {
+    const std::wstring origen = oficial + L"\\" + nombre;
+    const std::wstring destino = datos + L"\\" + nombre;
+    if (oficial.empty() || GetFileAttributesW(origen.c_str()) == INVALID_FILE_ATTRIBUTES) {
+      escribir_cvd(destino);
+    } else {
+      CopyFileW(origen.c_str(), destino.c_str(), FALSE);
+    }
+  }
   std::printf("Database test passed.\n");
   std::printf("main.cvd updated\n");
+  return 0;
+}
+
+int como_escritor(int cantidad, wchar_t** argumentos) {
+  for (int i = 1; i < cantidad; ++i) {
+    const HANDLE h = CreateFileW(argumentos[i], GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+      std::printf("negado %ls %lu\n", argumentos[i], GetLastError());
+      continue;
+    }
+    DWORD escritos = 0;
+    WriteFile(h, "si", 2, &escritos, nullptr);
+    CloseHandle(h);
+    std::printf("escrito %ls\n", argumentos[i]);
+  }
   return 0;
 }
 
@@ -195,17 +246,6 @@ void entrada(const char* ruta, const char* tamano, const char* atributos, const 
       "Path = %s\nSize = %s\nPacked Size = \nModified = 2026-10-31 00:00:00\nAttributes = %s\nCRC = \nEncrypted = "
       "%s\nMethod = LZMA2:12 7zAES:19\nBlock = 0\n\n",
       ruta, tamano, atributos, cifrada);
-}
-
-void escribir_archivo(const std::wstring& ruta, std::size_t bytes, char letra) {
-  const HANDLE h = CreateFileW(ruta.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (h == INVALID_HANDLE_VALUE) {
-    return;
-  }
-  const std::string datos(bytes, letra);
-  DWORD escritos = 0;
-  WriteFile(h, datos.data(), static_cast<DWORD>(datos.size()), &escritos, nullptr);
-  CloseHandle(h);
 }
 
 void poner16(std::vector<std::uint8_t>& bufer, std::uint16_t valor) {
@@ -373,9 +413,10 @@ int main() {
   for (auto& c : exe) {
     c = static_cast<wchar_t>(towlower(c));
   }
-  const int codigo = exe.find(L"freshclam") != std::wstring::npos ? como_freshclam(cantidad, argumentos)
-                     : exe.find(L"7z") != std::wstring::npos      ? como_7z(cantidad, argumentos)
-                                                                  : como_clamscan(cantidad, argumentos);
+  const int codigo = exe.find(L"escritor") != std::wstring::npos    ? como_escritor(cantidad, argumentos)
+                     : exe.find(L"freshclam") != std::wstring::npos ? como_freshclam(cantidad, argumentos)
+                     : exe.find(L"7z") != std::wstring::npos        ? como_7z(cantidad, argumentos)
+                                                                    : como_clamscan(cantidad, argumentos);
   LocalFree(argumentos);
   return codigo;
 }

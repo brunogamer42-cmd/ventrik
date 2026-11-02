@@ -14,6 +14,8 @@ struct IUnknown;
 
 #include <windows.h>
 
+#include <mbedtls/md5.h>
+
 #include "common/archivos.h"
 
 namespace ventrik::antivirus {
@@ -58,8 +60,10 @@ Problema trabar_base(const std::wstring& carpeta_base, std::uint64_t ahora_ms, T
   if (carpeta_base.empty()) {
     return Problema::sin_base;
   }
+  const std::uint64_t ahora_s = ahora_ms / 1000ull;
   std::uint64_t mas_nueva_s = 0;
   bool hubo = false;
+  bool futura = false;
   const protocolo::BaseDeVirus bases[] = {protocolo::BaseDeVirus::principal, protocolo::BaseDeVirus::diaria,
                                           protocolo::BaseDeVirus::bytecode};
   for (const auto cual : bases) {
@@ -82,12 +86,17 @@ Problema trabar_base(const std::wstring& carpeta_base, std::uint64_t ahora_ms, T
       mas_nueva_s = cab->fecha_s;
       hubo = true;
     }
+    if (cab->fecha_s > ahora_s && cab->fecha_s - ahora_s > 86400ull) {
+      futura = true;
+    }
   }
   if (!hubo) {
     return Problema::sin_base;
   }
+  if (futura) {
+    return Problema::base_vencida;
+  }
   fecha_ms = mas_nueva_s * 1000ull;
-  const std::uint64_t ahora_s = ahora_ms / 1000ull;
   if (ahora_s > mas_nueva_s && (ahora_s - mas_nueva_s) / 86400ull >= kDiasBaseVencida) {
     return Problema::base_vencida;
   }
@@ -124,24 +133,78 @@ std::optional<ArchivoDeBase> base_para_dar(const std::wstring& carpeta_base, pro
   return archivo;
 }
 
+std::optional<CabeceraCvd> verificar_cvd_de_archivo(const std::wstring& ruta, protocolo::BaseDeVirus cual) {
+  const HANDLE h =
+      CreateFileW(ruta.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) {
+    return std::nullopt;
+  }
+  const Manija archivo(h);
+  LARGE_INTEGER tamano{};
+  if (GetFileSizeEx(archivo.get(), &tamano) == 0 || tamano.QuadPart <= static_cast<LONGLONG>(kBytesCabeceraCvd) ||
+      static_cast<std::uint64_t>(tamano.QuadPart) > kMaximoBytesBase) {
+    return std::nullopt;
+  }
+  const std::uint64_t largo_del_resto = static_cast<std::uint64_t>(tamano.QuadPart) - kBytesCabeceraCvd;
+  std::array<std::uint8_t, kBytesCabeceraCvd> bytes_de_cabecera{};
+  DWORD leidos = 0;
+  if (ReadFile(archivo.get(), bytes_de_cabecera.data(), static_cast<DWORD>(bytes_de_cabecera.size()), &leidos,
+               nullptr) == 0 ||
+      leidos != static_cast<DWORD>(bytes_de_cabecera.size())) {
+    return std::nullopt;
+  }
+  const auto cabecera = leer_cabecera_cvd(bytes_de_cabecera);
+  if (!cabecera) {
+    return std::nullopt;
+  }
+  mbedtls_md5_context contexto;
+  mbedtls_md5_init(&contexto);
+  const auto liberar = gsl::finally([&contexto] { mbedtls_md5_free(&contexto); });
+  if (mbedtls_md5_starts(&contexto) != 0) {
+    return std::nullopt;
+  }
+  std::vector<std::uint8_t> bloque(kBytesParaBuscarLaBase);
+  std::vector<std::uint8_t> inicio;
+  std::uint64_t leidos_total = 0;
+  for (;;) {
+    if (ReadFile(archivo.get(), bloque.data(), static_cast<DWORD>(bloque.size()), &leidos, nullptr) == 0) {
+      return std::nullopt;
+    }
+    if (leidos == 0) {
+      break;
+    }
+    leidos_total += leidos;
+    if (leidos_total > largo_del_resto || mbedtls_md5_update(&contexto, bloque.data(), leidos) != 0) {
+      return std::nullopt;
+    }
+    const std::size_t tomar = std::min<std::size_t>(leidos, kBytesParaBuscarLaBase - inicio.size());
+    inicio.insert(inicio.end(), bloque.begin(), bloque.begin() + static_cast<std::ptrdiff_t>(tomar));
+  }
+  std::array<std::uint8_t, 16> md5{};
+  if (leidos_total != largo_del_resto || mbedtls_md5_finish(&contexto, md5.data()) != 0 ||
+      !cvd_es_oficial(*cabecera, md5, inicio, cual)) {
+    return std::nullopt;
+  }
+  return cabecera;
+}
+
 bool instalar_base(const std::wstring& carpeta_base, protocolo::BaseDeVirus cual,
                    gsl::span<const std::uint8_t> contenido, std::uint64_t ahora_ms) {
   const wchar_t* nombre = nombre_de_base(cual);
-  if (nombre == nullptr || contenido.size() < kBytesCabeceraCvd || contenido.size() > kMaximoBytesBase) {
+  if (nombre == nullptr) {
     return false;
   }
-  const auto nueva = leer_cabecera_cvd(gsl::span<const std::uint8_t>(contenido.data(), kBytesCabeceraCvd));
+  const auto nueva = verificar_cvd(contenido, cual);
   if (!nueva) {
     return false;
   }
-  const std::uint64_t ahora_s = ahora_ms / 1000ull;
-  if (ahora_s > nueva->fecha_s && (ahora_s - nueva->fecha_s) / 86400ull >= kDiasBaseVencida) {
+  const std::wstring ruta = carpeta_base + L"\\" + nombre;
+  const auto instalada = verificar_cvd_de_archivo(ruta, cual);
+  if (!se_puede_instalar(*nueva, instalada, cual, ahora_ms / 1000ull)) {
     return false;
   }
-  const std::wstring ruta = carpeta_base + L"\\" + nombre;
-  const auto vieja = leer_cabecera_de_archivo(ruta);
-  if (vieja && nueva->version < vieja->version) {
-    return false;
+  if (instalada && instalada->md5 == nueva->md5) {
+    return true;
   }
   if (!crear_carpetas(carpeta_base)) {
     return false;

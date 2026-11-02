@@ -1,6 +1,7 @@
 #include "common/antivirus/caja.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <mutex>
@@ -64,6 +65,32 @@ bool sid_conocido(WELL_KNOWN_SID_TYPE tipo, std::vector<BYTE>& sid) {
   return CreateWellKnownSid(tipo, nullptr, sid.data(), &tam) != 0;
 }
 
+bool sid_de_la_sesion(HANDLE token, std::vector<BYTE>& sid) {
+  DWORD largo = 0;
+  if (GetTokenInformation(token, TokenGroups, nullptr, 0, &largo) != 0 || GetLastError() != ERROR_INSUFFICIENT_BUFFER ||
+      largo == 0 || largo > 1048576u) {
+    return false;
+  }
+  std::vector<BYTE> datos(largo);
+  if (GetTokenInformation(token, TokenGroups, datos.data(), largo, &largo) == 0) {
+    return false;
+  }
+  const auto* grupos = reinterpret_cast<const TOKEN_GROUPS*>(datos.data());
+  if (offsetof(TOKEN_GROUPS, Groups) + static_cast<std::size_t>(grupos->GroupCount) * sizeof(SID_AND_ATTRIBUTES) >
+      static_cast<std::size_t>(largo)) {
+    return false;
+  }
+  for (DWORD i = 0; i < grupos->GroupCount; ++i) {
+    const SID_AND_ATTRIBUTES& grupo = grupos->Groups[i];
+    if ((grupo.Attributes & SE_GROUP_LOGON_ID) == SE_GROUP_LOGON_ID && IsValidSid(grupo.Sid) != 0) {
+      const DWORD tam = GetLengthSid(grupo.Sid);
+      sid.assign(tam, 0);
+      return CopySid(tam, sid.data(), grupo.Sid) != 0;
+    }
+  }
+  return false;
+}
+
 Manija token_de_la_caja() {
   HANDLE propio = nullptr;
   if (!OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT,
@@ -73,13 +100,23 @@ Manija token_de_la_caja() {
   const Manija token_propio(propio);
   std::vector<BYTE> admins;
   std::vector<BYTE> avanzados;
-  if (!sid_conocido(WinBuiltinAdministratorsSid, admins) || !sid_conocido(WinBuiltinPowerUsersSid, avanzados)) {
+  std::vector<BYTE> restringido;
+  std::vector<BYTE> todos;
+  if (!sid_conocido(WinBuiltinAdministratorsSid, admins) || !sid_conocido(WinBuiltinPowerUsersSid, avanzados) ||
+      !sid_conocido(WinRestrictedCodeSid, restringido) || !sid_conocido(WinWorldSid, todos)) {
     return Manija();
   }
   SID_AND_ATTRIBUTES desactivar[2] = {{reinterpret_cast<PSID>(admins.data()), 0},
                                       {reinterpret_cast<PSID>(avanzados.data()), 0}};
+  std::vector<BYTE> sesion;
+  const bool con_sesion = sid_de_la_sesion(propio, sesion);
+  SID_AND_ATTRIBUTES restrictivos[3] = {{reinterpret_cast<PSID>(restringido.data()), 0},
+                                        {reinterpret_cast<PSID>(todos.data()), 0},
+                                        {reinterpret_cast<PSID>(sesion.data()), 0}};
+  const DWORD cuantos = con_sesion ? 3 : 2;
   HANDLE nuevo = nullptr;
-  if (!CreateRestrictedToken(propio, DISABLE_MAX_PRIVILEGE, 2, desactivar, 0, nullptr, 0, nullptr, &nuevo)) {
+  if (!CreateRestrictedToken(propio, DISABLE_MAX_PRIVILEGE | WRITE_RESTRICTED, 2, desactivar, 0, nullptr, cuantos,
+                             restrictivos, &nuevo)) {
     return Manija();
   }
   Manija token(nuevo);
@@ -532,7 +569,7 @@ ResultadoDeCaja correr_en_caja(const PedidoDeCaja& pedido, const std::atomic<boo
           inicio.inicio.cb = sizeof(InicioExtendido);
         }
 
-        const DWORD banderas = CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT |
+        const DWORD banderas = CREATE_SUSPENDED | DETACHED_PROCESS | CREATE_UNICODE_ENVIRONMENT |
                                (pedido.prioridad_baja ? BELOW_NORMAL_PRIORITY_CLASS : 0) |
                                (lista.get() != nullptr ? kInicioExtendido : 0) |
                                (usar_breakaway ? CREATE_BREAKAWAY_FROM_JOB : 0);

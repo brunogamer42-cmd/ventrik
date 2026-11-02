@@ -1,3 +1,4 @@
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -43,6 +44,26 @@ void probar_cabecera(gsl::span<const std::uint8_t> datos) {
   }
 }
 
+void probar_cvd(gsl::span<const std::uint8_t> datos) {
+  if (datos.empty()) {
+    return;
+  }
+  const auto cual = static_cast<ventrik::protocolo::BaseDeVirus>(datos[0] % 4);
+  const auto resto = datos.subspan(1);
+  (void)ventrik::antivirus::verificar_cvd(resto, cual);
+  const auto nombre = ventrik::antivirus::base_dentro_del_cvd(resto);
+  if (nombre) {
+    (void)nombre->size();
+  }
+  std::array<std::uint8_t, 16> md5{};
+  const std::size_t cuantos = resto.size() < md5.size() ? resto.size() : md5.size();
+  for (std::size_t i = 0; i < cuantos; ++i) {
+    md5[i] = resto[i];
+  }
+  const std::string_view firma(reinterpret_cast<const char*>(resto.data()) + cuantos, resto.size() - cuantos);
+  (void)ventrik::antivirus::firma_de_cvd_valida(firma, md5);
+}
+
 }
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t largo) {
@@ -50,15 +71,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
     return 0;
   }
   const std::string_view resto(reinterpret_cast<const char*>(datos + 1), largo - 1);
-  switch (datos[0] % 3) {
+  switch (datos[0] % 4) {
     case 0:
       probar_clamscan(resto);
       break;
     case 1:
       probar_freshclam(resto);
       break;
-    default:
+    case 2:
       probar_cabecera(gsl::span<const std::uint8_t>(datos + 1, largo - 1));
+      break;
+    default:
+      probar_cvd(gsl::span<const std::uint8_t>(datos + 1, largo - 1));
       break;
   }
   return 0;

@@ -396,7 +396,7 @@ bool HiloDeArchivos::bajar_base_del_servidor() {
   std::array<std::uint32_t, 3> ids{};
   for (std::size_t i = 0; i < ids.size(); ++i) {
     const auto cual = static_cast<protocolo::BaseDeVirus>(i);
-    const auto cabecera = antivirus::leer_cabecera_de_archivo(carpeta + L"\\" + antivirus::nombre_de_base(cual));
+    const auto cabecera = antivirus::verificar_cvd_de_archivo(carpeta + L"\\" + antivirus::nombre_de_base(cual), cual);
     ids[i] = motor_.bajar_base(cual, cabecera ? cabecera->version : 0);
     if (ids[i] == 0) {
       for (std::size_t j = 0; j < i; ++j) {
