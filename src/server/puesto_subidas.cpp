@@ -140,6 +140,18 @@ std::optional<protocolo::MotivoNegado> Puesto::revisar_lugar(const Conexion& con
   return std::nullopt;
 }
 
+bool Puesto::cuarentena_llena(std::uint64_t tamano) const {
+  std::uint64_t bytes = 0;
+  std::size_t cuantos = 0;
+  for (const auto& par : archivos_) {
+    if (par.second.en_cuarentena) {
+      bytes += par.second.tamano;
+      ++cuantos;
+    }
+  }
+  return cuantos >= opciones_.cuarentena_archivos || bytes + tamano > opciones_.cuarentena_bytes;
+}
+
 void Puesto::subir(Conexion& conexion, const protocolo::Subir& pedido, Instante ahora) {
   const std::uint64_t ahora_ms = entorno_.ahora_ms();
   Autor& autor = autores_[conexion.clave];
@@ -179,16 +191,7 @@ void Puesto::subir(Conexion& conexion, const protocolo::Subir& pedido, Instante 
     if (autor.subidas_ms.size() >= (nueva ? opciones_.subidas_por_hora_nueva : opciones_.subidas_por_hora)) {
       return MotivoNegado::demasiado_rapido;
     }
-    std::size_t en_cuarentena = 0;
-    std::uint64_t bytes_en_cuarentena = 0;
-    for (const auto& [id, archivo] : archivos_) {
-      if (archivo.en_cuarentena) {
-        ++en_cuarentena;
-        bytes_en_cuarentena += archivo.tamano;
-      }
-    }
-    if (en_cuarentena >= opciones_.cuarentena_archivos ||
-        bytes_en_cuarentena + pedido.tamano > opciones_.cuarentena_bytes) {
+    if (cuarentena_llena(pedido.tamano)) {
       return MotivoNegado::cuarentena_llena;
     }
     return revisar_lugar(conexion, pedido.tamano, ahora_ms);
@@ -259,8 +262,7 @@ void Puesto::subir(Conexion& conexion, const protocolo::Subir& pedido, Instante 
   nuevo.retomar = numero;
   nuevo.creado_ms = ahora_ms;
   nuevo.cambiado_ms = ahora_ms;
-  nuevo.datos = DatosDelArchivo{pedido.nombre, protocolo::TipoArchivo::otro, pedido.huella};
-  nuevo.con_contrasena = pedido.con_contrasena;
+  nuevo.datos = DatosDelArchivo{pedido.nombre, protocolo::TipoArchivo::otro, pedido.huella, pedido.con_contrasena};
   if (!guardar_en_base(nuevo)) {
     archivo_en_disco.cerrar();
     unsigned long otro = 0;
@@ -317,6 +319,19 @@ void Puesto::retomar(Conexion& conexion, const protocolo::Subir& pedido, Instant
   }
   if (autores_[conexion.clave].sin_subir_hasta_ms > ahora_ms) {
     rechazar(conexion, pedido.transferencia, MotivoNegado::subidas_bloqueadas);
+    return;
+  }
+  if (reglas_.config.tamano >= protocolo::kTamanosMaximos.size() ||
+      archivo.tamano > protocolo::kTamanosMaximos[reglas_.config.tamano]) {
+    rechazar(conexion, pedido.transferencia, MotivoNegado::demasiado_grande);
+    return;
+  }
+  if (archivo.datos.con_contrasena && reglas_.rechaza_comprimidos) {
+    rechazar(conexion, pedido.transferencia, MotivoNegado::comprimidos_rechazados);
+    return;
+  }
+  if (cuarentena_llena(archivo.tamano)) {
+    rechazar(conexion, pedido.transferencia, MotivoNegado::cuarentena_llena);
     return;
   }
   for (auto& [numero_conexion, otra] : conexiones_) {
@@ -486,14 +501,14 @@ void Puesto::terminar_subida(Conexion& conexion, Transferencia& subida) {
   const bool comprimido = tipos::es_comprimido(reconocido.real);
   if (reglas_.rechaza_comprimidos && comprimido &&
       (contrasena == tipos::Contrasena::si ||
-       (contrasena == tipos::Contrasena::no_se_sabe && archivo.con_contrasena))) {
+       (contrasena == tipos::Contrasena::no_se_sabe && archivo.datos.con_contrasena))) {
     soltar(conexion, subida, true);
     rechazar(conexion, numero, MotivoNegado::comprimidos_rechazados);
     return;
   }
   archivo.datos.nombre = tipos::con_extension_real(archivo.datos.nombre, reconocido.real);
   archivo.datos.tipo = reconocido.tipo;
-  archivo.con_contrasena = archivo.con_contrasena && comprimido && contrasena != tipos::Contrasena::no;
+  archivo.datos.con_contrasena = archivo.datos.con_contrasena && comprimido && contrasena != tipos::Contrasena::no;
   archivo.estado = EstadoArchivo::analizando;
   archivo.retomar.reset();
   archivo.cambiado_ms = entorno_.ahora_ms();

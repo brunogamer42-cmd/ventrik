@@ -162,6 +162,55 @@ bool aplicar_en_la_base(Base& base, const Seguridad& seguridad) {
   return retenido && base.cifrar_historial(seguridad.opciones[Opcion::historial_cifrado] != 0);
 }
 
+void ping_contestado(MedidaDePing& medida, std::uint64_t marca, Instante ahora, std::chrono::milliseconds olvidar,
+                     std::uint32_t techo_ms) {
+  if (!medida.pendiente || marca != medida.marca) {
+    return;
+  }
+  const std::uint32_t demora = ms_entre(medida.enviado, ahora);
+  medida.pendiente = false;
+  medida.contesta = true;
+  medida.sin_respuesta = 0;
+  if (medida.base_desde == Instante{} || ahora - medida.base_desde >= olvidar || demora <= medida.base_ms) {
+    medida.base_ms = demora;
+    medida.base_desde = ahora;
+  }
+  medida.de_mas_ms = std::max(medida.de_mas_ms, std::min(demora - medida.base_ms, techo_ms));
+}
+
+std::optional<std::uint32_t> demora_de_la_vuelta(MedidaDePing& medida, Instante ahora, std::uint32_t techo_ms,
+                                                 std::uint32_t sin_respuesta_maximo) {
+  std::uint32_t valor = medida.de_mas_ms;
+  medida.de_mas_ms = 0;
+  if (medida.pendiente) {
+    medida.pendiente = false;
+    if (medida.sin_respuesta < sin_respuesta_maximo) {
+      ++medida.sin_respuesta;
+    }
+    if (medida.contesta && medida.sin_respuesta < sin_respuesta_maximo) {
+      const std::uint32_t esperando = ms_entre(medida.enviado, ahora);
+      valor = std::max(valor, esperando - std::min(esperando, medida.base_ms));
+    }
+  }
+  if (!medida.contesta || medida.sin_respuesta >= sin_respuesta_maximo) {
+    return std::nullopt;
+  }
+  return std::min(valor, techo_ms);
+}
+
+std::uint32_t percentil_de(std::vector<std::uint32_t> valores, std::uint32_t por_ciento) {
+  if (valores.empty()) {
+    return 0;
+  }
+  const std::size_t n = valores.size();
+  std::size_t posicion =
+      (n * static_cast<std::size_t>(std::min<std::uint32_t>(std::max<std::uint32_t>(por_ciento, 1), 100)) + 99) / 100;
+  posicion = posicion == 0 ? 0 : posicion - 1;
+  posicion = std::min(posicion, n - 1);
+  std::nth_element(valores.begin(), valores.begin() + static_cast<std::ptrdiff_t>(posicion), valores.end());
+  return valores[posicion];
+}
+
 struct Servidor::Conexion {
   bool pendiente() const {
     return estado == Estado::cifrando || estado == Estado::saludando ||
@@ -236,12 +285,7 @@ struct Servidor::Conexion {
   bool con_archivos = false;
   std::optional<PermisoDeArchivos> permiso_enviado;
   std::vector<std::uint8_t> sobrante;
-  std::uint64_t ping_marca = 0;
-  Reloj::time_point ping_enviado{};
-  bool ping_pendiente = false;
-  std::uint32_t demora_base_ms = 0;
-  Reloj::time_point demora_base_desde{};
-  std::uint32_t demora_de_mas_ms = 0;
+  MedidaDePing ping;
 };
 
 Servidor::Servidor(cifrado::IdentidadServidor& identidad, Opciones opciones, Avisar avisar)
@@ -2793,18 +2837,9 @@ void Servidor::atender_pong(Conexion& conexion, const protocolo::Marco& marco) {
     error_de_protocolo(conexion);
     return;
   }
-  if (!conexion.ping_pendiente || pong->marca != conexion.ping_marca) {
-    return;
-  }
-  const auto ahora = Reloj::now();
-  const std::uint32_t demora = ms_entre(conexion.ping_enviado, ahora);
-  conexion.ping_pendiente = false;
-  if (conexion.demora_base_desde == Reloj::time_point{} || ahora - conexion.demora_base_desde >= opciones_.olvidar_demora ||
-      demora <= conexion.demora_base_ms) {
-    conexion.demora_base_ms = demora;
-    conexion.demora_base_desde = ahora;
-  }
-  conexion.demora_de_mas_ms = std::max(conexion.demora_de_mas_ms, demora - conexion.demora_base_ms);
+  ping_contestado(conexion.ping, pong->marca, Reloj::now(),
+                  std::chrono::duration_cast<std::chrono::milliseconds>(opciones_.olvidar_demora),
+                  opciones_.techo_demora_ms);
 }
 
 protocolo::PoliticaDeArchivos Servidor::politica() const {
@@ -2998,32 +3033,29 @@ void Servidor::medir_freno() {
     return;
   }
   freno_activo_ = pasan;
-  std::uint32_t de_mas = 0;
+  std::vector<std::uint32_t> demoras;
   for (auto& conexion : conexiones_) {
     if (conexion->estado != Estado::conectada || conexion->terminar || conexion->canal == 0) {
-      conexion->ping_pendiente = false;
+      conexion->ping.pendiente = false;
       continue;
     }
-    if (conexion->ping_pendiente) {
-      const std::uint32_t esperando = ms_entre(conexion->ping_enviado, ahora);
-      de_mas = std::max(de_mas, esperando - std::min(esperando, conexion->demora_base_ms));
+    if (const auto demora =
+            demora_de_la_vuelta(conexion->ping, ahora, opciones_.techo_demora_ms, opciones_.pings_sin_respuesta)) {
+      demoras.push_back(*demora);
     }
-    de_mas = std::max(de_mas, conexion->demora_de_mas_ms);
-    conexion->demora_de_mas_ms = 0;
     if (!pasan) {
-      conexion->ping_pendiente = false;
       continue;
     }
     std::uint64_t marca = 0;
     if (cifrado::aleatorio(nullptr, reinterpret_cast<unsigned char*>(&marca), sizeof(marca)) != 0) {
       continue;
     }
-    conexion->ping_marca = marca;
-    conexion->ping_enviado = ahora;
-    conexion->ping_pendiente = true;
+    conexion->ping.marca = marca;
+    conexion->ping.enviado = ahora;
+    conexion->ping.pendiente = true;
     encolar(*conexion, protocolo::Ping{marca});
   }
-  archivos_->demora(pasan ? de_mas : 0);
+  archivos_->demora(pasan ? percentil_de(std::move(demoras), opciones_.percentil_demora) : 0);
 }
 
 }

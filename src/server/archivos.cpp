@@ -24,14 +24,14 @@ std::uint64_t milisegundos_de_ahora() {
 }
 
 std::optional<antivirus::Conclusion> copiar_para_analizar(const PedidoDeAnalisis& pedido) {
-  const auto conclusion_de = [](unsigned long error) {
-    return disco::es_del_antivirus_de_windows(error) || disco::no_existe(error) ? antivirus::Conclusion::bloqueado_por_windows
-                                                                                 : antivirus::Conclusion::no_se_pudo;
+  const auto conclusion_de = [](const std::wstring& ruta, unsigned long error) {
+    return disco::lo_comio_windows(ruta, error) ? antivirus::Conclusion::bloqueado_por_windows
+                                                : antivirus::Conclusion::no_se_pudo;
   };
   unsigned long error = 0;
   disco::Archivo origen = disco::Archivo::abrir_para_leer(pedido.ruta, error);
   if (!origen.valido()) {
-    return conclusion_de(error);
+    return conclusion_de(pedido.ruta, error);
   }
   const auto cabecera = disco::leer_cabecera_de(origen, error);
   if (!cabecera || cabecera->id != pedido.id || cabecera->tamano != pedido.tamano) {
@@ -40,13 +40,16 @@ std::optional<antivirus::Conclusion> copiar_para_analizar(const PedidoDeAnalisis
   disco::borrar(pedido.copia, error);
   disco::Archivo copia = disco::Archivo::crear(pedido.copia, error);
   if (!copia.valido()) {
-    return conclusion_de(error);
+    return conclusion_de(pedido.copia, error);
   }
   const cifrado::Secreto* clave = pedido.clave ? &*pedido.clave : nullptr;
   for (std::uint64_t numero = 0; numero < pedazos_de(cabecera->tamano); ++numero) {
     const auto claro = disco::leer_pedazo(origen, *cabecera, clave, numero, error);
-    if (!claro || !copia.escribir_en(numero * protocolo::kBytesPedazo, claro->bytes(), error)) {
-      return conclusion_de(error);
+    if (!claro) {
+      return conclusion_de(pedido.ruta, error);
+    }
+    if (!copia.escribir_en(numero * protocolo::kBytesPedazo, claro->bytes(), error)) {
+      return conclusion_de(pedido.copia, error);
     }
   }
   if (!copia.asentar()) {
@@ -62,6 +65,7 @@ antivirus::Resultado uno_solo(antivirus::Antivirus& analizador, const antivirus:
   }
   return resultados.front();
 }
+}
 
 antivirus::Resultado revisar_copia(antivirus::Resultado resultado, const std::wstring& copia) {
   if (resultado.conclusion == antivirus::Conclusion::virus) {
@@ -70,19 +74,21 @@ antivirus::Resultado revisar_copia(antivirus::Resultado resultado, const std::ws
   unsigned long error = 0;
   disco::Archivo archivo = disco::Archivo::abrir_para_leer(copia, error);
   if (!archivo.valido()) {
-    if (disco::es_del_antivirus_de_windows(error) || disco::no_existe(error)) {
+    if (disco::lo_comio_windows(copia, error)) {
       return antivirus::Resultado{antivirus::Conclusion::bloqueado_por_windows, std::string()};
     }
-    return resultado;
+    return antivirus::Resultado{antivirus::Conclusion::no_se_pudo, std::string()};
   }
   if (const auto largo = archivo.largo(); largo && *largo > 0) {
     std::array<std::uint8_t, 1> primero{};
-    if (!archivo.leer_en(0, primero, error) && disco::es_del_antivirus_de_windows(error)) {
-      return antivirus::Resultado{antivirus::Conclusion::bloqueado_por_windows, std::string()};
+    if (!archivo.leer_en(0, primero, error)) {
+      if (disco::es_del_antivirus_de_windows(error)) {
+        return antivirus::Resultado{antivirus::Conclusion::bloqueado_por_windows, std::string()};
+      }
+      return antivirus::Resultado{antivirus::Conclusion::no_se_pudo, std::string()};
     }
   }
   return resultado;
-}
 }
 
 bool toca_actualizar_la_base(std::uint64_t ahora_ms, std::uint64_t fecha_base_ms, std::uint64_t proxima_ms,
@@ -184,6 +190,7 @@ Archivos::Archivos(OpcionesArchivos opciones, std::function<bool(ServicioBase::T
   analista_->vieja = &vieja_;
   analista_->tanda_archivos = std::max<std::size_t>(1, opciones_.tanda_archivos);
   analista_->tanda_bytes = opciones_.tanda_bytes;
+  analista_->espera_para_revisar = opciones_.espera_para_revisar;
 }
 
 Archivos::~Archivos() {
@@ -595,11 +602,21 @@ void Archivos::trabajar(std::shared_ptr<Analista> analista) {
       const bool hay = analista->antivirus != nullptr;
       const bool bien = hay && analista->antivirus->analizar(copias, conclusiones) == antivirus::Problema::ninguno &&
                         conclusiones.size() == copias.size();
+      std::vector<antivirus::Resultado> de_clamav;
+      de_clamav.reserve(copias.size());
       for (std::size_t i = 0; i < copias.size(); ++i) {
-        antivirus::Resultado resultado = bien ? conclusiones[i]
-                                         : hay && copias.size() > 1 ? uno_solo(*analista->antivirus, copias[i])
-                                                                    : antivirus::Resultado{};
-        resultados.push_back(Analizado{ids[i], revisar_copia(std::move(resultado), copias[i].ruta)});
+        de_clamav.push_back(bien ? conclusiones[i]
+                                 : hay && copias.size() > 1 ? uno_solo(*analista->antivirus, copias[i])
+                                                            : antivirus::Resultado{});
+      }
+      if (analista->espera_para_revisar.count() > 0 &&
+          std::any_of(de_clamav.begin(), de_clamav.end(), [](const antivirus::Resultado& r) {
+            return r.conclusion != antivirus::Conclusion::virus;
+          })) {
+        std::this_thread::sleep_for(analista->espera_para_revisar);
+      }
+      for (std::size_t i = 0; i < copias.size(); ++i) {
+        resultados.push_back(Analizado{ids[i], revisar_copia(std::move(de_clamav[i]), copias[i].ruta)});
       }
     }
     for (const PedidoDeAnalisis& pedido : tanda) {

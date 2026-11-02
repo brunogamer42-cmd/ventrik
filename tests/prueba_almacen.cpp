@@ -228,3 +228,38 @@ TEST_CASE("Los datos del archivo van y vuelven, también sellados") {
   const std::string buscado = "informe";
   CHECK(std::search(sellados->begin(), sellados->end(), buscado.begin(), buscado.end()) == sellados->end());
 }
+
+TEST_CASE("La marca de comprimido con contrasena va en los datos del archivo y sobrevive sellada") {
+  const DatosDelArchivo datos{"secreto.zip", TipoArchivo::comprimido, {}, true};
+  const auto con_marca = armar_datos(datos);
+  const DatosDelArchivo sin{"secreto.zip", TipoArchivo::comprimido, {}, false};
+  const auto sin_marca = armar_datos(sin);
+  CHECK(con_marca.size() == sin_marca.size() + 1);
+  CHECK(con_marca.back() == 1);
+  const auto leidos = leer_datos(con_marca);
+  REQUIRE(leidos);
+  CHECK(leidos->con_contrasena);
+  CHECK(leidos->nombre == datos.nombre);
+  CHECK(leidos->tipo == datos.tipo);
+  const auto viejos = leer_datos(sin_marca);
+  REQUIRE(viejos);
+  CHECK_FALSE(viejos->con_contrasena);
+  auto con_un_dos = sin_marca;
+  con_un_dos.push_back(2);
+  CHECK_FALSE(leer_datos(con_un_dos));
+  auto con_un_cero = sin_marca;
+  con_un_cero.push_back(0);
+  CHECK_FALSE(leer_datos(con_un_cero));
+  auto con_dos_marcas = con_marca;
+  con_dos_marcas.push_back(1);
+  CHECK_FALSE(leer_datos(con_dos_marcas));
+  const cifrado::Boveda maestra = maestra_de_prueba();
+  const IdArchivo id = id_de_prueba(9);
+  const auto clave = clave_de_archivo(maestra, id);
+  REQUIRE(clave);
+  const auto sellado = sellar_datos(*clave, id, datos);
+  REQUIRE(sellado);
+  const auto abierto = abrir_datos(*clave, id, *sellado);
+  REQUIRE(abierto);
+  CHECK(abierto->con_contrasena);
+}

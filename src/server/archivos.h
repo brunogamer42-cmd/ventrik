@@ -92,11 +92,13 @@ struct OpcionesArchivos {
   std::chrono::seconds ventana_de_lentitud{60};
   std::uint64_t velocidad_minima = 4096;
   std::size_t bloqueos_para_frenar = 3;
+  std::size_t bloqueos_de_windows_para_frenar = 6;
   std::chrono::hours ventana_de_bloqueos{1};
   std::chrono::hours sin_subir_tras_bloqueos{24};
   std::chrono::hours entre_avisos{1};
   std::chrono::minutes reintentar_borrado{1};
   std::chrono::hours buscar_por_borrar{1};
+  std::chrono::milliseconds espera_para_revisar{1500};
   std::size_t bases_por_dia = 3;
   std::size_t maximo_salida = 1024 * 1024;
   int bufer_de_socket = 64 * 1024;
@@ -190,6 +192,7 @@ constexpr unsigned long kBorradoPorWindows = 226;
 
 bool es_del_antivirus_de_windows(unsigned long error);
 bool no_existe(unsigned long error);
+bool lo_comio_windows(const std::wstring& ruta, unsigned long error);
 
 class Archivo {
  public:
@@ -242,6 +245,7 @@ class Huella {
 };
 
 std::string detalle_de_bloqueo(std::size_t cuenta, std::string_view firma);
+antivirus::Resultado revisar_copia(antivirus::Resultado resultado, const std::wstring& copia);
 
 bool toca_actualizar_la_base(std::uint64_t ahora_ms, std::uint64_t fecha_base_ms, std::uint64_t proxima_ms,
                              bool alguien_en_la_voz);
@@ -297,7 +301,6 @@ class Puesto {
     std::uint64_t creado_ms = 0;
     std::uint64_t cambiado_ms = 0;
     DatosDelArchivo datos;
-    bool con_contrasena = false;
     bool publicando = false;
     protocolo::EstadoArchivo destino = protocolo::EstadoArchivo::sin_analizar;
     bool en_cuarentena = false;
@@ -347,6 +350,7 @@ class Puesto {
   struct Autor {
     std::deque<std::uint64_t> subidas_ms;
     std::deque<std::uint64_t> bloqueos_ms;
+    std::deque<std::uint64_t> bloqueos_de_windows_ms;
     std::uint64_t sin_subir_hasta_ms = 0;
     std::uint64_t ultimo_aviso_ms = 0;
     std::size_t avisos_juntados = 0;
@@ -383,12 +387,13 @@ class Puesto {
   std::optional<protocolo::MotivoNegado> revisar_lugar(const Conexion& conexion, std::uint64_t tamano,
                                                        std::uint64_t ahora_ms);
   bool es_identidad_nueva(const Conexion& conexion, std::uint64_t ahora_ms) const;
+  bool cuarentena_llena(std::uint64_t tamano) const;
   std::size_t contar(bool subidas, const ClaveDeUsuario* clave, const std::uint32_t* ip) const;
   void soltar(Conexion& conexion, Transferencia& transferencia, bool borrar_subida);
   Transferencia* buscar(Conexion& conexion, std::uint32_t numero);
   void cortar_lentas(Instante ahora);
   void avisos_pendientes(std::uint64_t ahora_ms);
-  void contar_bloqueo(const ClaveDeUsuario& autor, const std::string& firma, std::uint64_t ahora_ms);
+  void contar_bloqueo(const ClaveDeUsuario& autor, const std::string& firma, std::uint64_t ahora_ms, bool de_windows);
   std::uint64_t umbral_de_lentitud() const;
   std::size_t en_vuelo() const;
   void actualizar_ritmo(Instante ahora);
@@ -486,6 +491,7 @@ class Archivos {
     std::size_t tanda_archivos = 16;
     std::uint64_t tanda_bytes = 0;
     std::uint64_t proxima_actualizacion_ms = 0;
+    std::chrono::milliseconds espera_para_revisar{0};
     bool trabajando = false;
     bool abandonado = false;
     bool actualizar = false;

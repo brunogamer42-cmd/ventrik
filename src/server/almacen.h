@@ -66,6 +66,7 @@ struct DatosDelArchivo {
   std::string nombre;
   protocolo::TipoArchivo tipo = protocolo::TipoArchivo::otro;
   protocolo::HuellaArchivo huella{};
+  bool con_contrasena = false;
 };
 
 std::vector<std::uint8_t> armar_datos(const DatosDelArchivo& datos);

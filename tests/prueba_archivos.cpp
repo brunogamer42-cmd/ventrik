@@ -32,10 +32,20 @@ class AntivirusDePrueba : public ventrik::antivirus::Antivirus {
       ventrik::leer_archivo(archivo.ruta, 64 * 1024 * 1024, contenido);
       const std::string texto(reinterpret_cast<const char*>(contenido.bytes().data()), contenido.size());
       ventrik::antivirus::Resultado resultado;
-      resultado.conclusion = texto.find("VIRUS") != std::string::npos   ? ventrik::antivirus::Conclusion::virus
-                             : texto.find("ROTO") != std::string::npos ? ventrik::antivirus::Conclusion::no_se_pudo
-                                                                       : ventrik::antivirus::Conclusion::limpio;
-      resultado.firma = resultado.conclusion == ventrik::antivirus::Conclusion::virus ? "Prueba.Virus-1" : "";
+      if (texto.find("VIRUS") != std::string::npos) {
+        resultado.conclusion = ventrik::antivirus::Conclusion::virus;
+        resultado.firma = "Prueba.Virus-1";
+      } else if (texto.find("ROTO") != std::string::npos) {
+        resultado.conclusion = ventrik::antivirus::Conclusion::no_se_pudo;
+      } else if (texto.find("TARDE") != std::string::npos) {
+        resultado.conclusion = ventrik::antivirus::Conclusion::limpio;
+        std::thread([ruta = archivo.ruta] {
+          std::this_thread::sleep_for(std::chrono::milliseconds(300));
+          DeleteFileW(ruta.c_str());
+        }).detach();
+      } else {
+        resultado.conclusion = ventrik::antivirus::Conclusion::limpio;
+      }
       resultados.push_back(resultado);
     }
     return ventrik::antivirus::Problema::ninguno;
@@ -94,6 +104,7 @@ struct Montaje {
       return true;
     };
     opciones.codigo_dueno = ventrik::cifrado::CodigoDueno::generar();
+    opciones.archivos.espera_para_revisar = std::chrono::milliseconds(0);
     codigo = opciones.codigo_dueno;
     if (ajustar) {
       ajustar(opciones);
@@ -1080,4 +1091,364 @@ TEST_CASE("Con antivirus: la cuarentena llena rechaza más subidas y el servidor
             .has_value();
       },
       std::chrono::seconds(10)));
+}
+
+TEST_CASE("Despues de ClamAV, la copia que falta cuenta como del antivirus de Windows solo si su carpeta existe") {
+  using ventrik::antivirus::Conclusion;
+  using ventrik::antivirus::Resultado;
+  using ventrik::servidor::revisar_copia;
+  const std::wstring carpeta = carpeta_temporal_nueva();
+  REQUIRE(ventrik::crear_carpetas(carpeta));
+  const std::wstring copia = carpeta + L"\\copia.vkc";
+  falso::escribir_texto(copia, "contenido de prueba");
+  const Resultado limpio{Conclusion::limpio, std::string()};
+  const Resultado no_se_pudo{Conclusion::no_se_pudo, std::string()};
+  CHECK(revisar_copia(limpio, copia).conclusion == Conclusion::limpio);
+  const Resultado virus = revisar_copia(Resultado{Conclusion::virus, "Prueba.Virus-1"}, carpeta + L"\\no_esta.vkc");
+  CHECK(virus.conclusion == Conclusion::virus);
+  CHECK(virus.firma == "Prueba.Virus-1");
+  const HANDLE trabada = CreateFileW(copia.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(trabada != INVALID_HANDLE_VALUE);
+  CHECK(revisar_copia(limpio, copia).conclusion == Conclusion::no_se_pudo);
+  CloseHandle(trabada);
+  REQUIRE(DeleteFileW(copia.c_str()) != 0);
+  CHECK(revisar_copia(limpio, copia).conclusion == Conclusion::bloqueado_por_windows);
+  CHECK(revisar_copia(no_se_pudo, copia).conclusion == Conclusion::bloqueado_por_windows);
+  REQUIRE(RemoveDirectoryW(carpeta.c_str()) != 0);
+  CHECK(revisar_copia(limpio, copia).conclusion == Conclusion::no_se_pudo);
+  using ventrik::servidor::disco::lo_comio_windows;
+  CHECK(lo_comio_windows(copia, 225ul));
+  CHECK(lo_comio_windows(copia, 226ul));
+  CHECK_FALSE(lo_comio_windows(copia, static_cast<unsigned long>(ERROR_ACCESS_DENIED)));
+  CHECK_FALSE(lo_comio_windows(copia, static_cast<unsigned long>(ERROR_PATH_NOT_FOUND)));
+  CHECK_FALSE(lo_comio_windows(copia, static_cast<unsigned long>(ERROR_FILE_NOT_FOUND)));
+  CHECK_FALSE(lo_comio_windows(L"sin_barra.vkc", static_cast<unsigned long>(ERROR_FILE_NOT_FOUND)));
+}
+
+TEST_CASE("Lo que el antivirus de Windows se lleva despues de ClamAV queda bloqueado por Windows, y esos bloqueos tienen su propio techo") {
+  Montaje montaje([](ventrik::servidor::Opciones& opciones) {
+    opciones.seguridad = con_antivirus();
+    opciones.archivos.antivirus =
+        [](const ventrik::servidor::ContextoDelAntivirus&) -> std::unique_ptr<ventrik::antivirus::Antivirus> {
+      return std::make_unique<AntivirusDePrueba>();
+    };
+    opciones.archivos.espera_para_revisar = std::chrono::milliseconds(1000);
+    opciones.archivos.bloqueos_de_windows_para_frenar = 4;
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  REQUIRE(ana.esperar<PoliticaDeArchivos>([](const PoliticaDeArchivos& p) { return p.antivirus; }));
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  Cliente beto(*montaje.servidor, "Beto");
+  beto.entrar();
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(beto));
+  REQUIRE(conexion.abierta());
+  auto tarde = [&](std::uint32_t numero) {
+    const Subida subida =
+        subir(conexion, numero, canal, "tarde" + std::to_string(numero) + ".txt", bytes_de("Windows se lo lleva TARDE"));
+    REQUIRE(subida.terminada);
+    CHECK(beto.esperar<EstadoDeArchivo>([&](const EstadoDeArchivo& e) {
+      return e.archivo == subida.terminada->archivo &&
+             e.estado == static_cast<std::uint8_t>(EstadoArchivo::bloqueado_por_windows);
+    }));
+  };
+  tarde(1);
+  tarde(2);
+  tarde(3);
+  const auto cuarta = subir(conexion, 4, canal, "nota.txt", bytes_de("un texto comun"));
+  REQUIRE(cuarta.terminada);
+  const auto mensaje = publicado(ana);
+  REQUIRE(mensaje);
+  REQUIRE(mensaje->adjunto);
+  CHECK(mensaje->adjunto->marca == static_cast<std::uint8_t>(EstadoArchivo::analizado));
+  tarde(5);
+  const auto sexta = subir(conexion, 6, canal, "otra.txt", bytes_de("otro texto comun"));
+  REQUIRE(sexta.rechazada);
+  CHECK(sexta.rechazada->motivo == MotivoNegado::subidas_bloqueadas);
+}
+
+TEST_CASE("Una conexion en la voz que nunca contesta los Ping no baja la velocidad de los archivos") {
+  using namespace ventrik::servidor;
+  const Instante inicio = Instante{} + std::chrono::hours(1);
+  ventrik::velocidad::OpcionesFreno opciones;
+  opciones.maximo_por_segundo = 4u * 1024u * 1024u;
+  ventrik::velocidad::Freno freno;
+  const auto micros = [](const Instante& t) {
+    return std::chrono::duration_cast<std::chrono::microseconds>(t.time_since_epoch()).count();
+  };
+  ventrik::velocidad::medir(freno, opciones, 0, false, micros(inicio));
+  REQUIRE(freno.por_segundo == opciones.maximo_por_segundo);
+  MedidaDePing muda;
+  for (int segundo = 1; segundo <= 10; ++segundo) {
+    const Instante ahora = inicio + std::chrono::seconds(segundo);
+    std::vector<std::uint32_t> demoras;
+    if (const auto demora = demora_de_la_vuelta(muda, ahora, 1000, 3)) {
+      demoras.push_back(*demora);
+    }
+    CHECK(demoras.empty());
+    muda.marca = static_cast<std::uint64_t>(segundo);
+    muda.enviado = ahora;
+    muda.pendiente = true;
+    ventrik::velocidad::medir(freno, opciones, percentil_de(demoras, 75), true, micros(ahora));
+  }
+  CHECK_FALSE(freno.frenado);
+  CHECK(freno.por_segundo == opciones.maximo_por_segundo);
+  CHECK_FALSE(muda.contesta);
+}
+
+TEST_CASE("El freno de la voz tiene techo por conexion, deja de contar a quien no contesta y usa el percentil 75") {
+  using namespace ventrik::servidor;
+  using std::chrono::milliseconds;
+  using std::chrono::seconds;
+  const Instante t0 = Instante{} + std::chrono::hours(1);
+  const milliseconds olvidar(60000);
+  const auto mandar_ping = [](MedidaDePing& m, std::uint64_t marca, Instante cuando) {
+    m.marca = marca;
+    m.enviado = cuando;
+    m.pendiente = true;
+  };
+  {
+    MedidaDePing lenta;
+    mandar_ping(lenta, 1, t0);
+    ping_contestado(lenta, 1, t0 + milliseconds(20), olvidar, 1000);
+    CHECK(demora_de_la_vuelta(lenta, t0 + seconds(1), 1000, 3) == std::optional<std::uint32_t>(0));
+    mandar_ping(lenta, 2, t0 + seconds(1));
+    ping_contestado(lenta, 2, t0 + seconds(6), olvidar, 1000);
+    CHECK(demora_de_la_vuelta(lenta, t0 + seconds(7), 1000, 3) == std::optional<std::uint32_t>(1000));
+    mandar_ping(lenta, 3, t0 + seconds(7));
+    ping_contestado(lenta, 99, t0 + seconds(7) + milliseconds(500), olvidar, 1000);
+    CHECK(lenta.pendiente);
+  }
+  {
+    MedidaDePing callada;
+    mandar_ping(callada, 1, t0);
+    ping_contestado(callada, 1, t0 + milliseconds(10), olvidar, 1000);
+    REQUIRE(demora_de_la_vuelta(callada, t0 + seconds(1), 1000, 3));
+    for (int vuelta = 2; vuelta <= 6; ++vuelta) {
+      mandar_ping(callada, static_cast<std::uint64_t>(vuelta), t0 + seconds(vuelta - 1));
+      const auto aporte = demora_de_la_vuelta(callada, t0 + seconds(vuelta), 1000, 3);
+      if (vuelta <= 3) {
+        REQUIRE(aporte.has_value());
+        CHECK(*aporte > 900u);
+      } else {
+        CHECK_FALSE(aporte.has_value());
+      }
+    }
+    mandar_ping(callada, 7, t0 + seconds(6));
+    ping_contestado(callada, 7, t0 + seconds(6) + milliseconds(10), olvidar, 1000);
+    CHECK(demora_de_la_vuelta(callada, t0 + seconds(7), 1000, 3).has_value());
+  }
+  CHECK(percentil_de(std::vector<std::uint32_t>{}, 75) == 0u);
+  CHECK(percentil_de(std::vector<std::uint32_t>{7}, 75) == 7u);
+  CHECK(percentil_de(std::vector<std::uint32_t>{0, 0, 0, 900}, 75) == 0u);
+  CHECK(percentil_de(std::vector<std::uint32_t>{0, 900, 0, 900}, 75) == 900u);
+  CHECK(percentil_de(std::vector<std::uint32_t>{5, 1}, 75) == 5u);
+  CHECK(percentil_de(std::vector<std::uint32_t>{1, 2, 3, 4, 5, 6, 7, 8}, 75) == 6u);
+}
+
+TEST_CASE("La marca de contrasena de una subida a medias sobrevive al reinicio, y en Maximo la retoma se rechaza") {
+  const std::wstring carpeta = carpeta_temporal_nueva();
+  REQUIRE(ventrik::crear_carpetas(carpeta));
+  auto identidad = identidad_nueva();
+  ventrik::servidor::Opciones opciones;
+  opciones.archivo_base = carpeta + L"\\servidor.db";
+  opciones.archivos.carpeta = carpeta + ventrik::servidor::kSubcarpetaArchivos;
+  opciones.archivos.medir_disco = [](std::uint64_t& libre, std::uint64_t& total) {
+    libre = 100ull << 30;
+    total = 1000ull << 30;
+    return true;
+  };
+  opciones.codigo_dueno = ventrik::cifrado::CodigoDueno::generar();
+  std::vector<std::uint8_t> zip{0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x00, 0x00, 0x00, 0x0C, 0x00,
+                                0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x61, 0x2E, 0x74, 0x78, 0x74};
+  zip.resize(2 * kBytesPedazo + 100, 0x5A);
+  const auto empezar = [&zip](ConexionDeArchivosDePrueba& conexion, std::uint32_t numero, std::uint32_t canal,
+                              const std::string& nombre) -> NumeroDeSubida {
+    Subir pedido;
+    pedido.transferencia = numero;
+    pedido.canal = canal;
+    pedido.nombre = nombre;
+    pedido.tamano = zip.size();
+    pedido.huella = huella_de(zip);
+    pedido.con_contrasena = true;
+    conexion.mandar(pedido);
+    const auto aceptada = conexion.esperar<SubidaAceptada>();
+    REQUIRE(aceptada);
+    Pedazo pedazo;
+    pedazo.transferencia = numero;
+    pedazo.desde = 0;
+    pedazo.datos.assign(zip.begin(), zip.begin() + static_cast<std::ptrdiff_t>(kBytesPedazo));
+    conexion.mandar(pedazo);
+    const auto confirmado = conexion.esperar<RecibidoHasta>();
+    REQUIRE(confirmado);
+    CHECK(confirmado->hasta == kBytesPedazo);
+    return aceptada->numero;
+  };
+  std::uint32_t canal = 0;
+  NumeroDeSubida primera{};
+  NumeroDeSubida segunda{};
+  {
+    ServidorDePrueba servidor(opciones, &identidad);
+    Cliente ana(servidor, "Retoma", opciones.codigo_dueno);
+    ana.entrar();
+    canal = canal_de_texto(ana);
+    ConexionDeArchivosDePrueba conexion(servidor, pedir_pase(ana));
+    REQUIRE(conexion.abierta());
+    primera = empezar(conexion, 1, canal, "secreto.zip");
+  }
+  opciones.codigo_dueno.reset();
+  {
+    ServidorDePrueba servidor(opciones, &identidad);
+    Cliente ana(servidor, "Retoma");
+    ana.entrar();
+    ana.ordenar(MirarCanal{canal});
+    ConexionDeArchivosDePrueba conexion(servidor, pedir_pase(ana));
+    REQUIRE(conexion.abierta());
+    const auto retomada = subir(conexion, 2, canal, "secreto.zip", zip, {}, primera);
+    REQUIRE(retomada.aceptada);
+    CHECK(retomada.aceptada->desde == kBytesPedazo);
+    REQUIRE(retomada.terminada);
+    const auto mensaje = publicado(ana);
+    REQUIRE(mensaje);
+    REQUIRE(mensaje->adjunto);
+    CHECK(mensaje->adjunto->marca == static_cast<std::uint8_t>(EstadoArchivo::con_contrasena));
+    segunda = empezar(conexion, 3, canal, "otro.zip");
+  }
+  {
+    opciones.seguridad = ventrik::Seguridad{ventrik::Nivel::maximo, ventrik::opciones_de(ventrik::Nivel::maximo)};
+    ServidorDePrueba servidor(opciones, &identidad);
+    Cliente ana(servidor, "Retoma");
+    ana.entrar();
+    activar_segundo_paso(ana);
+    REQUIRE(ana.esperar<PoliticaDeArchivos>([](const PoliticaDeArchivos& p) { return p.rechaza_comprimidos; }));
+    ConexionDeArchivosDePrueba conexion(servidor, pedir_pase(ana));
+    REQUIRE(conexion.abierta());
+    const auto rechazada = subir(conexion, 4, canal, "otro.zip", zip, {}, segunda);
+    REQUIRE(rechazada.rechazada);
+    CHECK(rechazada.rechazada->motivo == MotivoNegado::comprimidos_rechazados);
+  }
+  borrar_carpeta(carpeta);
+  DeleteFileW((carpeta + L"\\servidor.db").c_str());
+  DeleteFileW((carpeta + L"\\servidor.db-wal").c_str());
+  DeleteFileW((carpeta + L"\\servidor.db-shm").c_str());
+  RemoveDirectoryW(carpeta.c_str());
+}
+
+TEST_CASE("Retomar una subida vuelve a mirar el tope de la cuarentena") {
+  class QueEspera : public ventrik::antivirus::Antivirus {
+   public:
+    explicit QueEspera(std::shared_ptr<std::atomic<bool>> soltar) : soltar_(std::move(soltar)) {}
+    ventrik::antivirus::Problema analizar(const std::vector<ventrik::antivirus::ArchivoAAnalizar>& tanda,
+                                          std::vector<ventrik::antivirus::Resultado>& resultados) override {
+      for (std::uint32_t i = 0; i < 3000u && !soltar_->load(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      resultados.assign(tanda.size(), ventrik::antivirus::Resultado{ventrik::antivirus::Conclusion::limpio, std::string()});
+      return ventrik::antivirus::Problema::ninguno;
+    }
+    EstadoAntivirus estado() override { return EstadoAntivirus::listo; }
+    std::uint64_t fecha_de_la_base_ms() override { return 1; }
+
+   private:
+    std::shared_ptr<std::atomic<bool>> soltar_;
+  };
+  struct Soltar {
+    std::shared_ptr<std::atomic<bool>> bandera;
+    ~Soltar() { bandera->store(true); }
+  };
+  const auto soltar = std::make_shared<std::atomic<bool>>(false);
+  const Soltar guardian{soltar};
+  Montaje montaje([soltar](ventrik::servidor::Opciones& opciones) {
+    opciones.seguridad = con_antivirus();
+    opciones.archivos.cuarentena_archivos = 1;
+    opciones.archivos.edad_de_identidad_nueva = std::chrono::hours(0);
+    opciones.archivos.antivirus =
+        [soltar](const ventrik::servidor::ContextoDelAntivirus&) -> std::unique_ptr<ventrik::antivirus::Antivirus> {
+      return std::make_unique<QueEspera>(soltar);
+    };
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  REQUIRE(ana.esperar<PoliticaDeArchivos>([](const PoliticaDeArchivos& p) { return p.antivirus; }));
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  const auto largo = contenido_de_prueba(3 * kBytesPedazo, 4);
+  NumeroDeSubida numero{};
+  {
+    ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+    REQUIRE(conexion.abierta());
+    const auto primera = subir(conexion, 1, canal, "largo.bin", largo, {}, {}, kBytesPedazo);
+    REQUIRE(primera.aceptada);
+    numero = primera.aceptada->numero;
+  }
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  const auto corta = subir(conexion, 2, canal, "corto.txt", bytes_de("espera al antivirus"));
+  REQUIRE(corta.terminada);
+  const auto llena = subir(conexion, 3, canal, "largo.bin", largo, {}, numero);
+  REQUIRE(llena.rechazada);
+  CHECK(llena.rechazada->motivo == MotivoNegado::cuarentena_llena);
+  soltar->store(true);
+  REQUIRE(publicado(ana));
+  const auto retomada = subir(conexion, 4, canal, "largo.bin", largo, {}, numero);
+  REQUIRE(retomada.aceptada);
+  CHECK(retomada.aceptada->desde == kBytesPedazo);
+  CHECK(retomada.terminada);
+}
+
+TEST_CASE("Retomar una subida vuelve a mirar el tamano maximo de ahora") {
+  Montaje montaje;
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  const auto grande = contenido_de_prueba(static_cast<std::size_t>(kTamanosMaximos[0]) + kBytesPedazo, 7);
+  NumeroDeSubida numero{};
+  {
+    ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+    REQUIRE(conexion.abierta());
+    const auto primera = subir(conexion, 1, canal, "grande.bin", grande, {}, {}, kBytesPedazo);
+    REQUIRE(primera.aceptada);
+    numero = primera.aceptada->numero;
+  }
+  ConfigDeArchivos chico;
+  chico.tamano = 0;
+  ana.ordenar(CambiarConfigDeArchivos{chico});
+  REQUIRE(ana.esperar<ConfigDeArchivosDelServidor>([](const ConfigDeArchivosDelServidor& c) { return c.config.tamano == 0; }));
+  REQUIRE(ana.esperar<PoliticaDeArchivos>([](const PoliticaDeArchivos& p) { return p.tamano_maximo == kTamanosMaximos[0]; }));
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(conexion.abierta());
+  const auto retomada = subir(conexion, 2, canal, "grande.bin", grande, {}, numero);
+  REQUIRE(retomada.rechazada);
+  CHECK(retomada.rechazada->motivo == MotivoNegado::demasiado_grande);
+}
+
+TEST_CASE("Al salir del canal de voz se cortan las bajadas de ese canal que estaban en curso") {
+  Montaje montaje;
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar_con_voz();
+  ConexionDeArchivosDePrueba de_ana(*montaje.servidor, pedir_pase(ana));
+  REQUIRE(de_ana.abierta());
+  const auto datos = contenido_de_prueba(12 * kBytesPedazo, 9);
+  const auto subida = subir(de_ana, 1, ventrik::servidor::kCanalGeneral, "voz.bin", datos);
+  REQUIRE(subida.terminada);
+  REQUIRE(publicado(ana));
+  Cliente beto(*montaje.servidor, "Beto");
+  beto.entrar_con_voz();
+  ConexionDeArchivosDePrueba de_beto(*montaje.servidor, pedir_pase(beto));
+  REQUIRE(de_beto.abierta());
+  de_beto.mandar(Bajar{5, subida.terminada->archivo, 0});
+  REQUIRE(de_beto.esperar<BajadaAceptada>());
+  std::size_t pedazos = 0;
+  while (pedazos < kMaximoPedazosEnVuelo && de_beto.esperar<Pedazo>(std::chrono::milliseconds(2000))) {
+    ++pedazos;
+  }
+  REQUIRE(pedazos == kMaximoPedazosEnVuelo);
+  beto.ordenar(EntrarACanal{0});
+  const auto cortada = de_beto.esperar<Rechazada>();
+  REQUIRE(cortada);
+  CHECK(cortada->transferencia == 5u);
+  CHECK(cortada->motivo == MotivoNegado::sin_permiso);
 }

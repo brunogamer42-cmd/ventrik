@@ -182,6 +182,9 @@ std::vector<std::uint8_t> armar_datos(const DatosDelArchivo& datos) {
   escritor.escribir_texto(datos.nombre, protocolo::kMaximoBytesNombreArchivo);
   escritor.escribir_u8(static_cast<std::uint8_t>(datos.tipo));
   escritor.escribir_bytes(datos.huella);
+  if (datos.con_contrasena) {
+    escritor.escribir_u8(1);
+  }
   return std::move(escritor).soltar();
 }
 
@@ -191,6 +194,12 @@ std::optional<DatosDelArchivo> leer_datos(gsl::span<const std::uint8_t> bytes) {
   datos.nombre = lector.leer_texto(protocolo::kMaximoBytesNombreArchivo);
   const std::uint8_t tipo = lector.leer_u8();
   const auto huella = lector.leer_bytes(protocolo::kBytesHuellaArchivo);
+  if (!lector.terminado()) {
+    if (lector.leer_u8() != 1) {
+      return std::nullopt;
+    }
+    datos.con_contrasena = true;
+  }
   if (!lector.terminado() || tipo > static_cast<std::uint8_t>(protocolo::kUltimoTipoArchivo) ||
       !tipos::es_nombre_de_archivo_valido(datos.nombre)) {
     return std::nullopt;
