@@ -52,6 +52,21 @@ bool es_del_antivirus_de_windows(unsigned long error) {
 
 bool no_existe(unsigned long error) { return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND; }
 
+bool lo_comio_windows(const std::wstring& ruta, unsigned long error) {
+  if (es_del_antivirus_de_windows(error)) {
+    return true;
+  }
+  if (error != ERROR_FILE_NOT_FOUND) {
+    return false;
+  }
+  const std::wstring::size_type posicion = ruta.find_last_of(L'\\');
+  if (posicion == std::wstring::npos || posicion == 0) {
+    return false;
+  }
+  const DWORD atributos = GetFileAttributesW(ruta.substr(0, posicion).c_str());
+  return atributos != INVALID_FILE_ATTRIBUTES && (atributos & FILE_ATTRIBUTE_DIRECTORY) != 0;
+}
+
 Archivo::~Archivo() { cerrar(); }
 
 Archivo::Archivo(Archivo&& otro) noexcept : manija_(std::exchange(otro.manija_, nullptr)) {}
@@ -536,6 +551,22 @@ void Puesto::permiso(std::uint32_t control, PermisoDeArchivos permiso) {
     if (otra.second.control == control) {
       otra.second.permiso = permiso;
       otra.second.cerrar = otra.second.cerrar || permiso.restringida;
+      auto& transferencias = otra.second.transferencias;
+      for (std::size_t i = transferencias.size(); i-- > 0;) {
+        auto& una = transferencias[i];
+        if (una.subida || una.plana) {
+          continue;
+        }
+        const auto encontrado = archivos_.find(una.id);
+        const std::optional<protocolo::MotivoNegado> motivo =
+            encontrado == archivos_.end() ? std::optional<protocolo::MotivoNegado>(protocolo::MotivoNegado::no_existe)
+                                          : servidor::puede_leer(permiso.persona, canales_, encontrado->second.canal);
+        if (motivo) {
+          const std::uint32_t numero = una.numero;
+          soltar(otra.second, una, false);
+          rechazar(otra.second, numero, *motivo);
+        }
+      }
     }
   }
 }

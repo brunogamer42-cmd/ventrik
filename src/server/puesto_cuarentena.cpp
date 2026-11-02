@@ -22,7 +22,7 @@ void Puesto::decidir(Guardado& archivo) {
     }
     return;
   }
-  if (archivo.con_contrasena) {
+  if (archivo.datos.con_contrasena) {
     publicar(archivo, EstadoArchivo::con_contrasena);
   } else if (!reglas_.antivirus ||
              reglas_.config.si_no_se_puede == protocolo::SiNoSePuedeAnalizar::publicar_sin_analizar) {
@@ -68,7 +68,7 @@ void Puesto::analizados(std::vector<Analizado> resultados) {
     archivo.en_cuarentena = false;
     switch (analizado.resultado.conclusion) {
       case antivirus::Conclusion::limpio:
-        publicar(archivo, archivo.con_contrasena ? EstadoArchivo::con_contrasena : EstadoArchivo::analizado);
+        publicar(archivo, archivo.datos.con_contrasena ? EstadoArchivo::con_contrasena : EstadoArchivo::analizado);
         break;
       case antivirus::Conclusion::virus:
         bloquear(archivo, EstadoArchivo::bloqueado, analizado.resultado.firma);
@@ -77,7 +77,7 @@ void Puesto::analizados(std::vector<Analizado> resultados) {
         bloquear(archivo, EstadoArchivo::bloqueado_por_windows, "Windows");
         break;
       case antivirus::Conclusion::no_se_pudo:
-        if (archivo.con_contrasena) {
+        if (archivo.datos.con_contrasena) {
           publicar(archivo, EstadoArchivo::con_contrasena);
         } else if (reglas_.config.si_no_se_puede == protocolo::SiNoSePuedeAnalizar::publicar_sin_analizar) {
           publicar(archivo, EstadoArchivo::sin_analizar);
@@ -125,7 +125,7 @@ void Puesto::no_publicar(Guardado& archivo, protocolo::EstadoArchivo estado) {
 
 void Puesto::bloquear(Guardado& archivo, protocolo::EstadoArchivo estado, const std::string& firma) {
   avisar_al_autor(archivo, estado);
-  contar_bloqueo(archivo.autor, firma, entorno_.ahora_ms());
+  contar_bloqueo(archivo.autor, firma, entorno_.ahora_ms(), estado == EstadoArchivo::bloqueado_por_windows);
   por_borrar(archivo);
 }
 
@@ -137,13 +137,16 @@ void Puesto::avisar_al_autor(const Guardado& archivo, protocolo::EstadoArchivo e
   entorno_.avisar(EstadoParaElAutor{archivo.autor, mensaje});
 }
 
-void Puesto::contar_bloqueo(const ClaveDeUsuario& clave, const std::string& firma, std::uint64_t ahora_ms) {
+void Puesto::contar_bloqueo(const ClaveDeUsuario& clave, const std::string& firma, std::uint64_t ahora_ms,
+                            bool de_windows) {
   Autor& autor = autores_[clave];
-  autor.bloqueos_ms.push_back(ahora_ms);
-  while (!autor.bloqueos_ms.empty() && autor.bloqueos_ms.front() + ms_de(opciones_.ventana_de_bloqueos) <= ahora_ms) {
-    autor.bloqueos_ms.pop_front();
+  std::deque<std::uint64_t>& bloqueos = de_windows ? autor.bloqueos_de_windows_ms : autor.bloqueos_ms;
+  const std::size_t para_frenar = de_windows ? opciones_.bloqueos_de_windows_para_frenar : opciones_.bloqueos_para_frenar;
+  bloqueos.push_back(ahora_ms);
+  while (!bloqueos.empty() && bloqueos.front() + ms_de(opciones_.ventana_de_bloqueos) <= ahora_ms) {
+    bloqueos.pop_front();
   }
-  if (autor.bloqueos_ms.size() >= opciones_.bloqueos_para_frenar) {
+  if (bloqueos.size() >= para_frenar) {
     autor.sin_subir_hasta_ms = ahora_ms + ms_de(opciones_.sin_subir_tras_bloqueos);
   }
   autor.ultima_firma = firma;

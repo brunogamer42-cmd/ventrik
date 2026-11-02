@@ -83,6 +83,9 @@ struct Opciones {
   double pases_por_segundo = 0.2;
   std::chrono::milliseconds cada_cuanto_freno{1000};
   std::chrono::seconds olvidar_demora{60};
+  std::uint32_t techo_demora_ms = 1000;
+  std::uint32_t pings_sin_respuesta = 3;
+  std::uint32_t percentil_demora = 75;
 };
 
 enum class Evento {
@@ -131,6 +134,23 @@ enum class Evento {
 using Avisar = std::function<void(Evento, const red::Direccion&, const std::string&)>;
 
 bool aplicar_en_la_base(Base& base, const Seguridad& seguridad);
+
+struct MedidaDePing {
+  std::uint64_t marca = 0;
+  Instante enviado{};
+  bool pendiente = false;
+  bool contesta = false;
+  std::uint32_t sin_respuesta = 0;
+  std::uint32_t base_ms = 0;
+  Instante base_desde{};
+  std::uint32_t de_mas_ms = 0;
+};
+
+void ping_contestado(MedidaDePing& medida, std::uint64_t marca, Instante ahora, std::chrono::milliseconds olvidar,
+                     std::uint32_t techo_ms);
+std::optional<std::uint32_t> demora_de_la_vuelta(MedidaDePing& medida, Instante ahora, std::uint32_t techo_ms,
+                                                 std::uint32_t sin_respuesta_maximo);
+std::uint32_t percentil_de(std::vector<std::uint32_t> valores, std::uint32_t por_ciento);
 
 class Servidor {
  public:
