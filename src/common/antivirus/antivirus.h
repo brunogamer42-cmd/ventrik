@@ -99,7 +99,12 @@ const wchar_t* nombre_de_base(protocolo::BaseDeVirus cual);
 
 bool firma_de_cvd_valida(std::string_view firma, const std::array<std::uint8_t, 16>& md5);
 
-std::optional<std::string> base_dentro_del_cvd(gsl::span<const std::uint8_t> comprimido);
+struct InfoDelCvd {
+  std::string nombre;
+  std::string primera_linea;
+};
+
+std::optional<InfoDelCvd> base_dentro_del_cvd(gsl::span<const std::uint8_t> comprimido);
 
 bool cvd_es_oficial(const CabeceraCvd& cabecera, const std::array<std::uint8_t, 16>& md5_del_resto,
                     gsl::span<const std::uint8_t> inicio_del_resto, protocolo::BaseDeVirus cual);

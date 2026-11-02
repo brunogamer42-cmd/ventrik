@@ -143,6 +143,29 @@ bool es_visible(char c) {
   return static_cast<unsigned char>(c) >= 0x21 && static_cast<unsigned char>(c) <= 0x7E;
 }
 
+bool info_coincide(std::string_view linea, const CabeceraCvd& cabecera) {
+  if (linea.empty() || linea.size() > 512 || !std::all_of(linea.begin(), linea.end(), es_impreso)) {
+    return false;
+  }
+  std::array<std::string_view, 9> campos{};
+  std::size_t inicio = 0;
+  for (std::size_t i = 0; i < 8; ++i) {
+    const std::size_t fin = linea.find(':', inicio);
+    if (fin == std::string_view::npos) {
+      return false;
+    }
+    campos[i] = linea.substr(inicio, fin - inicio);
+    inicio = fin + 1;
+  }
+  campos[8] = linea.substr(inicio);
+  const auto version = numero(campos[2], 9);
+  const auto firmas = numero(campos[3], 9);
+  const auto nivel = numero(campos[4], 9);
+  const auto segundos = numero(campos[8], 12);
+  return campos[0] == "ClamAV-VDB" && version && firmas && nivel && segundos && *version == cabecera.version &&
+         *firmas == cabecera.firmas && *nivel == cabecera.nivel && *segundos == cabecera.fecha_s;
+}
+
 bool leer_md5(std::string_view s, std::array<std::uint8_t, 16>& md5) {
   if (s.size() != 32 || !std::all_of(s.begin(), s.end(), es_hex)) {
     return false;
@@ -292,7 +315,7 @@ bool firma_de_cvd_valida(std::string_view firma, const std::array<std::uint8_t, 
   return bytes == md5;
 }
 
-std::optional<std::string> base_dentro_del_cvd(gsl::span<const std::uint8_t> comprimido) {
+std::optional<InfoDelCvd> base_dentro_del_cvd(gsl::span<const std::uint8_t> comprimido) {
   const auto inicio = largo_de_cabecera_gzip(comprimido);
   if (!inicio) {
     return std::nullopt;
@@ -344,7 +367,25 @@ std::optional<std::string> base_dentro_del_cvd(gsl::span<const std::uint8_t> com
     }
     const std::string_view nombre(reinterpret_cast<const char*>(bloque.data()), fin_nombre);
     if (nombre.size() >= 6 && nombre.compare(nombre.size() - 5, 5, ".info") == 0) {
-      return std::string(nombre);
+      const std::uint64_t mirar = std::min<std::uint64_t>(tamano, 1024);
+      if (mirar > static_cast<std::uint64_t>(salida.size() - lugar - 512)) {
+        return std::nullopt;
+      }
+      const auto contenido = salida.subspan(lugar + 512, static_cast<std::size_t>(mirar));
+      std::size_t fin_linea = 0;
+      while (fin_linea < contenido.size() && contenido[fin_linea] != '\n') {
+        ++fin_linea;
+      }
+      if (fin_linea == contenido.size()) {
+        return std::nullopt;
+      }
+      if (fin_linea > 0 && contenido[fin_linea - 1] == '\r') {
+        --fin_linea;
+      }
+      InfoDelCvd info;
+      info.nombre.assign(nombre.begin(), nombre.end());
+      info.primera_linea.assign(reinterpret_cast<const char*>(contenido.data()), fin_linea);
+      return info;
     }
     const std::uint64_t avance = 512 + ((tamano + 511) / 512) * 512;
     if (avance > static_cast<std::uint64_t>(salida.size() - lugar)) {
@@ -362,7 +403,7 @@ bool cvd_es_oficial(const CabeceraCvd& cabecera, const std::array<std::uint8_t, 
   }
   const std::string_view esperado = info_de_base(cual);
   const auto info = base_dentro_del_cvd(inicio_del_resto);
-  return !esperado.empty() && info && *info == esperado;
+  return !esperado.empty() && info && info->nombre == esperado && info_coincide(info->primera_linea, cabecera);
 }
 
 std::optional<CabeceraCvd> verificar_cvd(gsl::span<const std::uint8_t> contenido, protocolo::BaseDeVirus cual) {

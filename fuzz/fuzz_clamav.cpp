@@ -51,9 +51,10 @@ void probar_cvd(gsl::span<const std::uint8_t> datos) {
   const auto cual = static_cast<ventrik::protocolo::BaseDeVirus>(datos[0] % 4);
   const auto resto = datos.subspan(1);
   (void)ventrik::antivirus::verificar_cvd(resto, cual);
-  const auto nombre = ventrik::antivirus::base_dentro_del_cvd(resto);
-  if (nombre) {
-    (void)nombre->size();
+  const auto info = ventrik::antivirus::base_dentro_del_cvd(resto);
+  if (info) {
+    (void)info->nombre.size();
+    (void)info->primera_linea.size();
   }
   std::array<std::uint8_t, 16> md5{};
   const std::size_t cuantos = resto.size() < md5.size() ? resto.size() : md5.size();
