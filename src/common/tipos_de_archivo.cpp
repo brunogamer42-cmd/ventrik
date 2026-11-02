@@ -352,7 +352,9 @@ bool es_peligroso(std::string_view nombre) {
       "shs",        "svg",        "sys",       "theme",       "themepack", "url",
       "vb",         "vbe",        "vbs",       "vhd",         "vhdx",      "vsmacros",
       "vsw",        "website",    "ws",        "wsb",         "wsc",       "wsf",
-      "wsh",        "xbap",       "xht",       "xhtml",       "xll",       "library-ms"};
+      "wsh",        "xbap",       "xht",       "xhtml",       "xll",       "library-ms",
+      "rdp",        "iqy",        "slk",       "appinstaller", "msu",      "one",
+      "onepkg",     "cer",        "search-ms", "xnk",         "pyzw"};
   return esta_en(extension_final(nombre), lista);
 }
 

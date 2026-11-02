@@ -2,6 +2,9 @@
 #include <chrono>
 #include <string>
 
+#include <winsock2.h>
+#include <windows.h>
+
 #include "common/red/red.h"
 #include <doctest/doctest.h>
 
@@ -144,4 +147,31 @@ TEST_CASE("Una espera se corta enseguida cuando suena el despertador de cancelar
   const auto antes = std::chrono::steady_clock::now();
   CHECK(ventrik::red::esperar(escucha, true, false, 5s, &cancelar.socket()) == ventrik::red::Espera::error);
   CHECK(std::chrono::steady_clock::now() - antes < 1s);
+}
+
+TEST_CASE("Ningún socket se hereda a los procesos hijos: el de escuchar, el aceptado, el conectado, el UDP y el del despertador") {
+  const auto heredable = [](const ventrik::red::Socket& s) {
+    DWORD banderas = 0;
+    REQUIRE(GetHandleInformation(reinterpret_cast<HANDLE>(s.get()), &banderas) != 0);
+    return (banderas & HANDLE_FLAG_INHERIT) != 0;
+  };
+  const auto escucha = ventrik::red::escuchar(Direccion{kLocal, 0});
+  REQUIRE(escucha.valido());
+  CHECK_FALSE(heredable(escucha));
+  const auto local = ventrik::red::direccion_local(escucha);
+  REQUIRE(local);
+  const auto programa = ventrik::red::conectar(*local, 2s);
+  REQUIRE(programa.valido());
+  CHECK_FALSE(heredable(programa));
+  REQUIRE(ventrik::red::esperar(escucha, true, false, 2s) == ventrik::red::Espera::lista);
+  bool fallo = false;
+  const auto aceptada = ventrik::red::aceptar(escucha, fallo);
+  REQUIRE(aceptada);
+  CHECK_FALSE(heredable(aceptada->first));
+  const auto udp = ventrik::red::abrir_udp(Direccion{kLocal, 0});
+  REQUIRE(udp.valido());
+  CHECK_FALSE(heredable(udp));
+  const ventrik::red::Despertador despertador;
+  REQUIRE(despertador.socket().valido());
+  CHECK_FALSE(heredable(despertador.socket()));
 }

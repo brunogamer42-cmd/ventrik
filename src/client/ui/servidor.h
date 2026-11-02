@@ -143,6 +143,7 @@ struct PantallaServidor {
   std::vector<cliente::VistaDeArchivo> archivos;
   std::uint64_t tamano_maximo = 0;
   std::wstring por_abrir;
+  bool por_abrir_sin_marca = false;
   DialogoProtegido protegido;
 };
 
@@ -154,6 +155,7 @@ struct Tarjeta {
   std::optional<float> avance;
   Boton boton = Boton::ninguno;
   std::wstring ruta;
+  bool sin_marca = false;
 };
 
 struct PedidoServidor {

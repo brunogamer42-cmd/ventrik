@@ -1,13 +1,16 @@
 #include "common/red/red.h"
 
 #include <array>
+#include <mutex>
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
 #include <qos2.h>
 
+#include "common/antivirus/caja.h"
 #include "common/pendiente.h"
+#include "common/proceso.h"
 #include "common/sistema.h"
 
 namespace ventrik::red {
@@ -53,7 +56,6 @@ bool preparar(SOCKET s, bool udp = false) {
   BOOL sin_demora = TRUE;
   BOOL avisar = FALSE;
   DWORD devueltos = 0;
-  SetHandleInformation(reinterpret_cast<HANDLE>(s), HANDLE_FLAG_INHERIT, 0);
   if (ioctlsocket(s, FIONBIO, &sin_trabarse) != 0) {
     return false;
   }
@@ -101,9 +103,27 @@ Espera esperar_socket(SOCKET s, bool para_leer, bool para_escribir, bool ver_fal
   return listos == 0 ? Espera::tiempo_vencido : Espera::lista;
 }
 
+template <typename Crear>
+Socket sin_herencia(Crear crear) {
+  static const bool xp = es_windows_xp();
+  const auto armar = [&crear]() -> Socket {
+    Socket nuevo(crear());
+    if (nuevo.valido()) {
+      SetHandleInformation(reinterpret_cast<HANDLE>(nuevo.get()), HANDLE_FLAG_INHERIT, 0);
+    }
+    return nuevo;
+  };
+  if (xp) {
+    const std::lock_guard<std::mutex> candado(antivirus::candado_para_crear_procesos());
+    return armar();
+  }
+  return armar();
+}
+
 Socket nuevo_socket(bool udp = false) {
   VENTRIK_PENDIENTE("solo IPv4: IPv6 en la etapa 6 (XP no atiende las dos con un socket)");
-  Socket nuevo(socket(AF_INET, udp ? SOCK_DGRAM : SOCK_STREAM, udp ? IPPROTO_UDP : IPPROTO_TCP));
+  Socket nuevo = sin_herencia(
+      [udp] { return socket(AF_INET, udp ? SOCK_DGRAM : SOCK_STREAM, udp ? IPPROTO_UDP : IPPROTO_TCP); });
   if (!nuevo.valido() || !preparar(nuevo.get(), udp)) {
     return Socket();
   }
@@ -262,9 +282,13 @@ std::optional<std::pair<Socket, Direccion>> aceptar(const Socket& escucha, bool&
   for (int intento = 0; intento < kColaDeEspera; ++intento) {
     sockaddr_in origen = {};
     int largo = sizeof(origen);
-    Socket nuevo(accept(escucha.get(), reinterpret_cast<sockaddr*>(&origen), &largo));
+    int error = 0;
+    Socket nuevo = sin_herencia([&] {
+      const SOCKET s = accept(escucha.get(), reinterpret_cast<sockaddr*>(&origen), &largo);
+      error = s == INVALID_SOCKET ? WSAGetLastError() : 0;
+      return s;
+    });
     if (!nuevo.valido()) {
-      const int error = WSAGetLastError();
       if (error == WSAECONNRESET || error == WSAECONNABORTED) {
         continue;
       }

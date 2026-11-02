@@ -142,6 +142,7 @@ struct TransferenciaGuardada {
   std::uint64_t tamano = 0;
   protocolo::HuellaArchivo huella{};
   std::string ruta;
+  cifrado::Huella::Bytes huella_servidor{};
 };
 
 struct AjustesDeVoz {
@@ -191,8 +192,8 @@ void ajustar_persona(std::vector<PersonaGuardada>& personas, PersonaGuardada per
 AjustesDeVoz ajustes_de_voz(const std::vector<PersonaGuardada>& personas,
                             const std::map<std::uint32_t, protocolo::UsuarioInfo>& usuarios);
 bool es_valida(const TransferenciaGuardada& transferencia);
-std::vector<TransferenciaGuardada> a_medias_de(const Guardados& guardados, const red::Direccion& servidor);
-void poner_a_medias(Guardados& guardados, const red::Direccion& servidor, std::vector<TransferenciaGuardada> nuevas);
+std::vector<TransferenciaGuardada> a_medias_de(const Guardados& guardados, const ServidorGuardado& servidor);
+void poner_a_medias(Guardados& guardados, const ServidorGuardado& servidor, std::vector<TransferenciaGuardada> nuevas);
 std::uint64_t tope_de_bajada_sola(const Guardados& guardados);
 std::uint32_t velocidad_de(const Guardados& guardados, Ajuste ajuste);
 

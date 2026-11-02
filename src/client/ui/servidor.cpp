@@ -1204,8 +1204,10 @@ class Dibujo {
       ImGui::PushID(id);
       const bool tocado = ImGui::InvisibleButton("##nombre", ImVec2(std::max(px(1), fin - x), px(22)));
       ImGui::PopID();
-      if (tocado && cliente::es_peligroso_en_windows(datos.ruta)) {
+      const bool peligroso = tocado && cliente::es_peligroso_en_windows(datos.ruta);
+      if (tocado && (peligroso || datos.sin_marca)) {
         pantalla_.por_abrir = datos.ruta;
+        pantalla_.por_abrir_sin_marca = !peligroso;
       } else if (tocado) {
         pedido_.abrir = datos.ruta;
       }
@@ -1237,7 +1239,8 @@ class Dibujo {
       ImGui::OpenPopup("##peligroso");
     }
     const std::string cuerpo =
-        con_datos(t(Clave::archivo_peligroso_texto), {cliente::nombre_de_ruta(pantalla_.por_abrir)});
+        con_datos(t(pantalla_.por_abrir_sin_marca ? Clave::archivo_sin_marca_texto : Clave::archivo_peligroso_texto),
+                  {cliente::nombre_de_ruta(pantalla_.por_abrir)});
     const float ancho = px(420);
     const float interior = ancho - px(40);
     const float alto = px(20) + px(36) + alto_envuelto(cuerpo, interior) + px(20) + px(medida::alto_principal) + px(20);
@@ -1251,8 +1254,9 @@ class Dibujo {
     const ImVec2 desde = ImGui::GetWindowPos();
     triangulos(*ImGui::GetWindowDrawList(), desde, ImVec2(desde.x + ancho, desde.y + alto));
     const float x = desde.x + px(20);
-    escribir_cortado(ImVec2(x, desde.y + px(20)), interior, t(Clave::archivo_peligroso_titulo), color::texto,
-                     Letra::titulo, medida::letra_tarjeta);
+    escribir_cortado(ImVec2(x, desde.y + px(20)), interior,
+                     t(pantalla_.por_abrir_sin_marca ? Clave::archivo_sin_marca_titulo : Clave::archivo_peligroso_titulo),
+                     color::texto, Letra::titulo, medida::letra_tarjeta);
     escribir_envuelto(ImVec2(x, desde.y + px(56)), cuerpo, color::texto2, interior);
     const float alto_boton = px(medida::alto_principal);
     const float ancho_abrir = ancho_boton(t(Clave::archivo_abrir), Estilo::principal);
@@ -1273,6 +1277,7 @@ class Dibujo {
     if (abrir || cancelar) {
       cerrar_ventana_emergente();
       pantalla_.por_abrir.clear();
+      pantalla_.por_abrir_sin_marca = false;
     }
     ImGui::EndPopup();
   }
@@ -1834,6 +1839,11 @@ Tarjeta tarjeta_de(Idioma idioma, const protocolo::Adjunto* adjunto, const clien
           t.detalle = con_marca(con_datos(texto(idioma, Clave::tarjeta_bajado), {tam}), adjunto->marca);
           t.boton = vista->ruta.empty() ? Boton::ninguno : Boton::mostrar;
           t.ruta = vista->ruta;
+          if (vista->sin_marca) {
+            t.detalle = con_datos(texto(idioma, Clave::tarjeta_sin_marca), {t.detalle});
+            t.color = color::amarillo;
+            t.sin_marca = true;
+          }
           break;
         case cliente::Fase::fallo:
           if (vista->falla == cliente::Falla::rechazada && vista->motivo == protocolo::MotivoNegado::ya_no_esta) {

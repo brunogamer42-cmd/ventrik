@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -20,6 +22,7 @@
 #include "common/cifrado/huella.h"
 #include "common/cifrado/secreto.h"
 #include "common/red/red.h"
+#include "common/tipos_de_archivo.h"
 
 namespace ventrik::cliente {
 constexpr std::chrono::milliseconds kPublicarProgresoCada{250};
@@ -85,6 +88,16 @@ struct OrdenContrasena {
 using OrdenDeArchivos = std::variant<OrdenSubir, OrdenBajar, OrdenCancelar, OrdenContrasena, TransferenciaGuardada,
                                      protocolo::EstadoDeArchivo>;
 
+struct BaseDelServidor {
+  bool bien = false;
+  std::array<std::optional<std::vector<std::uint8_t>>, 3> datos;
+};
+
+struct BajadaDeBase {
+  std::array<std::uint32_t, 3> ids{};
+  std::chrono::steady_clock::time_point hasta{};
+};
+
 class HiloDeArchivos {
  public:
   explicit HiloDeArchivos(OpcionesHilo opciones);
@@ -113,10 +126,16 @@ class HiloDeArchivos {
   bool aplicar_ordenes();
   void aplicar(OrdenDeArchivos& orden);
   void publicar(bool forzar);
-  void revisar(std::uint32_t id, cifrado::Secreto secreto);
-  bool hay_que_pedir_contrasena(const std::wstring& ruta);
+  tipos::Contrasena contrasena_de(const std::wstring& ruta);
+  void pedir_contrasena(std::uint32_t id);
+  void lanzar_aparte();
+  void recoger_aparte();
+  void preguntar(std::uint32_t id, const std::wstring& ruta);
+  void revisar(std::uint32_t id, const std::wstring& ruta, const cifrado::Secreto& secreto);
   bool conseguir_base();
   bool bajar_base_del_servidor();
+  void empezar_bajada_de_base();
+  void seguir_bajada_de_base();
   void paso_de_red();
   bool conectar(const protocolo::Pase32& pase);
   void cerrar_conexion(bool reintentar_mas_tarde);
@@ -154,7 +173,18 @@ class HiloDeArchivos {
   std::uint64_t progreso_publicado_ = UINT64_MAX;
   std::uint32_t listas_publicadas_ = 0;
   std::atomic<std::uint32_t> despertares_{0};
+  std::condition_variable base_lista_;
+  std::deque<std::pair<std::uint32_t, std::wstring>> por_preguntar_;
+  std::deque<OrdenContrasena> por_revisar_;
+  std::uint32_t revisando_ = 0;
+  bool aparte_ocupado_ = false;
+  std::vector<std::pair<std::uint32_t, bool>> preguntas_;
+  std::optional<std::pair<std::uint32_t, Revisado>> revisado_;
+  bool base_pedida_ = false;
+  std::optional<BaseDelServidor> base_del_servidor_;
+  std::optional<BajadaDeBase> bajada_de_base_;
   std::thread hilo_;
+  std::thread aparte_;
 };
 
 }

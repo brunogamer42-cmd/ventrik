@@ -3608,6 +3608,71 @@ TEST_CASE("En la tarjeta, Descargar pide bajar, Cancelar pide cortar, el nombre 
   CHECK(tocar_hasta(sin_pantalla, pantalla, sala, ImVec2(323, 694), ImVec2(323, 694), 1, elige));
 }
 
+TEST_CASE("Un archivo bajado sin la marca de internet lo avisa en la tarjeta y pide confirmación antes de abrirlo") {
+  const auto es = ventrik::elegir_idioma("es");
+  Adjunto adjunto{};
+  adjunto.nombre = "foto.png";
+  adjunto.tamano = 4096;
+  adjunto.marca = static_cast<std::uint8_t>(EstadoArchivo::analizado);
+  ventrik::cliente::VistaDeArchivo bajada{};
+  bajada.fase = ventrik::cliente::Fase::lista;
+  bajada.ruta = L"C:\\x\\foto.png";
+  bajada.sin_marca = true;
+  const auto sin_marca = ui::tarjeta_de(es, &adjunto, &bajada);
+  CHECK(sin_marca.sin_marca);
+  CHECK(sin_marca.color == ui::color::amarillo);
+  CHECK(sin_marca.detalle.find("bajado de internet") != std::string::npos);
+  bajada.sin_marca = false;
+  CHECK_FALSE(ui::tarjeta_de(es, &adjunto, &bajada).sin_marca);
+
+  SinPantalla sin_pantalla(1.0f, ImVec2(1376, 768));
+  auto sala = sala_con_archivos(2);
+  EstadoDeArchivo analizado;
+  analizado.archivo.fill(2);
+  analizado.canal = 1;
+  analizado.estado = static_cast<std::uint8_t>(EstadoArchivo::analizado);
+  sala.aplicar(analizado);
+  auto pantalla = pantalla_servidor();
+  pantalla.tamano_maximo = 500ull * 1024 * 1024;
+  ventrik::cliente::VistaDeArchivo vista{};
+  vista.canal = 1;
+  vista.id = 77;
+  vista.archivo.emplace();
+  vista.archivo->fill(2);
+  vista.nombre = "foto.png";
+  vista.tamano = 4096;
+  vista.fase = ventrik::cliente::Fase::lista;
+  vista.ruta = L"C:\\x\\foto.png";
+  vista.sin_marca = true;
+  const auto mostrar = [&](const ventrik::cliente::VistaDeArchivo& cual) {
+    pantalla.archivos = {cual};
+    for (int i = 0; i < 3; ++i) {
+      sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+    }
+    return tocar_hasta(sin_pantalla, pantalla, sala, ImVec2(380, 380), ImVec2(760, 665), 6,
+                       [&pantalla](const ui::PedidoServidor&) { return !pantalla.por_abrir.empty(); });
+  };
+  REQUIRE(mostrar(vista));
+  CHECK(pantalla.por_abrir == L"C:\\x\\foto.png");
+  CHECK(pantalla.por_abrir_sin_marca);
+  const auto abrir = tocar_hasta(sin_pantalla, pantalla, sala, ImVec2(480, 380), ImVec2(900, 480), 8,
+                                 [](const ui::PedidoServidor& p) { return p.abrir.has_value(); });
+  REQUIRE(abrir);
+  CHECK(*abrir->abrir == L"C:\\x\\foto.png");
+  sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+  CHECK(pantalla.por_abrir.empty());
+  CHECK_FALSE(pantalla.por_abrir_sin_marca);
+
+  vista.nombre = "juego.exe";
+  vista.ruta = L"C:\\x\\juego.exe";
+  REQUIRE(mostrar(vista));
+  CHECK_FALSE(pantalla.por_abrir_sin_marca);
+  sin_pantalla.apretar(ImGuiKey_Escape);
+  sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+  sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+  CHECK(pantalla.por_abrir.empty());
+}
+
 TEST_CASE("En Ajustes, Descargas muestra la carpeta y Cambiar la pide") {
   SinPantalla sin_pantalla(1.0f, ImVec2(1280, 800));
   const Guardados guardados = muchos();

@@ -313,9 +313,17 @@ int como_7z(int cantidad, wchar_t** argumentos) {
   }
   const std::wstring comando = argumentos[1];
   const std::wstring comprimido = argumentos[cantidad - 1];
-  const auto lineas = lineas_de(leer_texto(comprimido));
+  auto lineas = lineas_de(leer_texto(comprimido));
+  const std::string firma_zip = std::string("PK") + static_cast<char>(3) + static_cast<char>(4);
+  const std::string firma_7z = std::string("7z") + "\xBC\xAF";
+  if (!lineas.empty() && (lineas[0].compare(0, 4, firma_zip) == 0 || lineas[0].compare(0, 4, firma_7z) == 0)) {
+    lineas.erase(lineas.begin());
+  }
   const std::string modo = lineas.size() > 0 ? lineas[0] : "bien";
   const std::string esperada = lineas.size() > 1 ? lineas[1] : "";
+  if (modo == "lenta") {
+    Sleep(5000);
+  }
 
   if (!esperada.empty()) {
     std::printf("\nEnter password (will not be echoed):\n");
