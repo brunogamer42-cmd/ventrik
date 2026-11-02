@@ -279,6 +279,38 @@ Motivo motivo_de_problema(antivirus::Problema p) {
   return Motivo::no_se_pudo;
 }
 
+Motivo analizar_con_base(antivirus::Antivirus& antivirus, const std::vector<antivirus::ArchivoAAnalizar>& tanda,
+                         const OpcionesDeComprimido& opciones, bool pidio_base, const std::function<void(Etapa)>& avance) {
+  std::vector<antivirus::Resultado> resultados;
+  antivirus::Problema problema = antivirus.analizar(tanda, resultados);
+  if ((problema == antivirus::Problema::sin_base || problema == antivirus::Problema::base_vencida) && !pidio_base &&
+      opciones.conseguir_base) {
+    if (avance) {
+      avance(Etapa::bajando_base);
+    }
+    if (!opciones.conseguir_base()) {
+      return Motivo::sin_base;
+    }
+    problema = antivirus.analizar(tanda, resultados);
+  }
+  const Motivo motivo = motivo_de_problema(problema);
+  if (motivo != Motivo::listo) {
+    return motivo;
+  }
+  if (resultados.size() != tanda.size()) {
+    return Motivo::no_se_pudo;
+  }
+  if (std::any_of(resultados.begin(), resultados.end(),
+                  [](const antivirus::Resultado& r) { return r.conclusion == antivirus::Conclusion::virus; })) {
+    return Motivo::virus;
+  }
+  if (std::any_of(resultados.begin(), resultados.end(),
+                  [](const antivirus::Resultado& r) { return r.conclusion != antivirus::Conclusion::limpio; })) {
+    return Motivo::no_se_pudo;
+  }
+  return Motivo::listo;
+}
+
 }
 
 std::wstring carpeta_temporal_de_comprimidos() {
@@ -362,7 +394,8 @@ Clave clave_de_motivo(Motivo motivo) {
   return Clave::protegido_no_se_pudo;
 }
 
-bool siete_zip_pide_contrasena(const std::wstring& comprimido, const OpcionesDeComprimido& opciones) {
+bool siete_zip_pide_contrasena(const std::wstring& comprimido, const OpcionesDeComprimido& opciones,
+                               std::function<bool()> seguir) {
   if (!antivirus::se_puede_armar_la_caja()) {
     return false;
   }
@@ -398,6 +431,7 @@ bool siete_zip_pide_contrasena(const std::wstring& comprimido, const OpcionesDeC
   pedido.tiempo_maximo = opciones.tiempo_de_lista;
   pedido.prioridad_baja = true;
   pedido.maximo_salida = kMaximoSalidaDe7zip;
+  pedido.seguir = std::move(seguir);
   pedido.entrada = cifrado::Secreto(1);
   pedido.entrada.bytes()[0] = static_cast<std::uint8_t>('\n');
   return pide_contrasena_segun_la_lista(antivirus::correr_en_caja(pedido));
@@ -437,29 +471,12 @@ Revisado revisar_comprimido(const std::wstring& comprimido, const cifrado::Secre
       avance(etapa);
     }
   };
-  const auto sin_base = [](protocolo::EstadoAntivirus e) {
-    return e == protocolo::EstadoAntivirus::sin_base || e == protocolo::EstadoAntivirus::sin_base_en_xp ||
-           e == protocolo::EstadoAntivirus::base_vencida;
-  };
-  protocolo::EstadoAntivirus estado = antivirus.estado();
-  if (sin_base(estado)) {
+  const bool pidio_base = antivirus.fecha_de_la_base_ms() == 0;
+  if (pidio_base) {
     avisar(Etapa::bajando_base);
     if (!opciones.conseguir_base || !opciones.conseguir_base()) {
       return con(Motivo::sin_base);
     }
-    estado = antivirus.estado();
-  }
-  if (estado == protocolo::EstadoAntivirus::sin_caja) {
-    return con(Motivo::sin_caja);
-  }
-  if (estado == protocolo::EstadoAntivirus::sin_memoria) {
-    return con(Motivo::sin_memoria);
-  }
-  if (sin_base(estado)) {
-    return con(Motivo::sin_base);
-  }
-  if (estado != protocolo::EstadoAntivirus::listo && estado != protocolo::EstadoAntivirus::base_vieja) {
-    return con(Motivo::sin_antivirus);
   }
   if (cancelado()) {
     return con(Motivo::cancelado);
@@ -571,24 +588,9 @@ Revisado revisar_comprimido(const std::wstring& comprimido, const cifrado::Secre
     return con(Motivo::cancelado);
   }
   avisar(Etapa::analizando);
-  std::vector<antivirus::Resultado> resultados;
-  const Motivo m_analisis = motivo_de_problema(antivirus.analizar(tanda, resultados));
+  const Motivo m_analisis = analizar_con_base(antivirus, tanda, opciones, pidio_base, avance);
   if (m_analisis != Motivo::listo) {
     return con(m_analisis);
-  }
-  if (resultados.size() != tanda.size()) {
-    return con(Motivo::no_se_pudo);
-  }
-  const auto con_conclusion = [&resultados](antivirus::Conclusion conclusion) {
-    return std::any_of(resultados.begin(), resultados.end(),
-                       [conclusion](const antivirus::Resultado& r) { return r.conclusion == conclusion; });
-  };
-  if (con_conclusion(antivirus::Conclusion::virus)) {
-    return con(Motivo::virus);
-  }
-  if (std::any_of(resultados.begin(), resultados.end(),
-                  [](const antivirus::Resultado& r) { return r.conclusion != antivirus::Conclusion::limpio; })) {
-    return con(Motivo::no_se_pudo);
   }
   resultado.tamano = static_cast<std::uint64_t>(largo.QuadPart);
   resultado.trabado = std::move(archivo);

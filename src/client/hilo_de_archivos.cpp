@@ -138,8 +138,12 @@ std::vector<TransferenciaGuardada> HiloDeArchivos::parar() {
   cancelar_revision_ = true;
   despertador_.despertar();
   cancelar_.despertar();
+  base_lista_.notify_all();
   if (hilo_.joinable()) {
     hilo_.join();
+  }
+  if (aparte_.joinable()) {
+    aparte_.join();
   }
   {
     const std::lock_guard<std::mutex> guardia(candado_);
@@ -168,6 +172,8 @@ void HiloDeArchivos::correr() {
       corriendo_ = false;
       break;
     }
+    recoger_aparte();
+    lanzar_aparte();
     publicar(false);
     if (const auto id = motor_.por_preparar()) {
       motor_.preparar(*id, [this, cual = *id] { return seguir_.load() && cortar_.load() != cual; });
@@ -176,7 +182,7 @@ void HiloDeArchivos::correr() {
     bool salir = false;
     {
       const std::lock_guard<std::mutex> guardia(candado_);
-      if (ordenes_.empty() && !motor_.hay_trabajo()) {
+      if (ordenes_.empty() && !motor_.hay_trabajo() && !aparte_ocupado_) {
         corriendo_ = false;
         salir = true;
       }
@@ -221,34 +227,25 @@ bool HiloDeArchivos::aplicar_ordenes() {
 
 void HiloDeArchivos::aplicar(OrdenDeArchivos& orden) {
   if (const auto* subir = std::get_if<OrdenSubir>(&orden)) {
-    const std::string nombre = nombre_de_ruta(subir->ruta);
-    const bool pide = hay_que_pedir_contrasena(subir->ruta);
-    const std::uint32_t id = motor_.subir({subir->ruta, subir->canal, nombre, pide, std::nullopt, std::nullopt});
-    if (pide && id != 0) {
-      std::uint64_t tamano = 0;
-      WIN32_FILE_ATTRIBUTE_DATA datos{};
-      if (GetFileAttributesExW(subir->ruta.c_str(), GetFileExInfoStandard, &datos)) {
-        tamano = (static_cast<std::uint64_t>(datos.nFileSizeHigh) << 32) | datos.nFileSizeLow;
-      }
-      bool falta_base = false;
-      for (const auto cual :
-           {protocolo::BaseDeVirus::principal, protocolo::BaseDeVirus::diaria, protocolo::BaseDeVirus::bytecode}) {
-        falta_base = falta_base || !antivirus::leer_cabecera_de_archivo(opciones_.antivirus.carpeta_base + L"\\" +
-                                                                        antivirus::nombre_de_base(cual));
-      }
-      {
-        const std::lock_guard<std::mutex> guardia(candado_);
-        novedades_.pide_contrasena =
-            PideContrasena{id, nombre, tamano, subir->canal, politica_ && politica_->rechaza_comprimidos, falta_base};
-      }
-      avisar();
+    const tipos::Contrasena contrasena = contrasena_de(subir->ruta);
+    const bool pide = contrasena == tipos::Contrasena::si;
+    const bool preguntar = contrasena == tipos::Contrasena::no_se_sabe;
+    const std::uint32_t id =
+        motor_.subir({subir->ruta, subir->canal, nombre_de_ruta(subir->ruta), pide, std::nullopt, std::nullopt, preguntar});
+    if (id != 0 && pide) {
+      pedir_contrasena(id);
+    } else if (id != 0 && preguntar) {
+      por_preguntar_.emplace_back(id, subir->ruta);
     }
   } else if (const auto* bajar = std::get_if<OrdenBajar>(&orden)) {
     motor_.bajar({bajar->adjunto, bajar->canal, std::wstring()});
   } else if (const auto* cancelar = std::get_if<OrdenCancelar>(&orden)) {
     motor_.cancelar(cancelar->id);
+    if (cancelar->id == revisando_) {
+      cancelar_revision_ = true;
+    }
   } else if (auto* contrasena = std::get_if<OrdenContrasena>(&orden)) {
-    revisar(contrasena->id, std::move(contrasena->secreto));
+    por_revisar_.push_back(std::move(*contrasena));
   } else if (const auto* guardada = std::get_if<TransferenciaGuardada>(&orden)) {
     if (guardada->subida) {
       const bool con_numero = guardada->numero != protocolo::NumeroDeSubida{};
@@ -301,76 +298,183 @@ void HiloDeArchivos::publicar(bool forzar) {
   avisar();
 }
 
-bool HiloDeArchivos::hay_que_pedir_contrasena(const std::wstring& ruta) {
+tipos::Contrasena HiloDeArchivos::contrasena_de(const std::wstring& ruta) {
   {
     const std::lock_guard<std::mutex> guardia(candado_);
     if (!politica_ || !politica_->antivirus) {
-      return false;
+      return tipos::Contrasena::no;
     }
   }
   const HANDLE h = CreateFileW(ruta.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                                FILE_ATTRIBUTE_NORMAL, nullptr);
   if (h == INVALID_HANDLE_VALUE) {
-    return false;
+    return tipos::Contrasena::no;
   }
   antivirus::Manija archivo(h);
   const auto largo = largo_de(archivo.get());
   if (!largo) {
-    return false;
+    return tipos::Contrasena::no;
   }
   std::vector<std::uint8_t> cabecera(static_cast<std::size_t>(std::min<std::uint64_t>(*largo, kBytesCabeceraArchivo)));
   if (!leer_tramo(archivo.get(), 0, cabecera)) {
-    return false;
+    return tipos::Contrasena::no;
   }
   const auto reconocido = tipos::reconocer(cabecera);
   if (!tipos::es_comprimido(reconocido.real)) {
-    return false;
+    return tipos::Contrasena::no;
   }
-  const tipos::Contrasena por_cabecera = tipos::contrasena_por_cabecera(reconocido.real, cabecera);
-  archivo.reset();
-  return por_cabecera == tipos::Contrasena::si ||
-         (por_cabecera == tipos::Contrasena::no_se_sabe && siete_zip_pide_contrasena(ruta, opciones_.comprimidos));
+  return tipos::contrasena_por_cabecera(reconocido.real, cabecera);
 }
 
-void HiloDeArchivos::revisar(std::uint32_t id, cifrado::Secreto secreto) {
+void HiloDeArchivos::pedir_contrasena(std::uint32_t id) {
   const Transferencia* t = motor_.buscar(id);
-  if (t == nullptr || t->paso != Paso::contrasena) {
+  if (t == nullptr) {
     return;
   }
-  const std::wstring ruta = t->ruta;
-  const auto analizador = antivirus::clamav(
-      opciones_.antivirus,
-      antivirus::entorno_de_la_pc(opciones_.en_la_voz ? opciones_.en_la_voz : std::function<bool()>([] { return false; })));
-  if (!analizador) {
-    {
-      const std::lock_guard<std::mutex> guardia(candado_);
-      novedades_.fin_protegido = Motivo::sin_antivirus;
-    }
-    avisar();
-    return;
+  std::uint64_t tamano = 0;
+  WIN32_FILE_ATTRIBUTE_DATA datos{};
+  if (GetFileAttributesExW(t->ruta.c_str(), GetFileExInfoStandard, &datos)) {
+    tamano = (static_cast<std::uint64_t>(datos.nFileSizeHigh) << 32) | static_cast<std::uint64_t>(datos.nFileSizeLow);
   }
-  OpcionesDeComprimido opciones = opciones_.comprimidos;
-  opciones.conseguir_base = [this] { return conseguir_base(); };
-  Revisado revisado = revisar_comprimido(
-      ruta, secreto, *analizador, opciones,
-      [this](Etapa etapa) {
-        {
-          const std::lock_guard<std::mutex> guardia(candado_);
-          novedades_.etapas.push_back(etapa);
-        }
-        avisar();
-      },
-      &cancelar_revision_);
+  bool falta_base = false;
+  for (const auto cual :
+       {protocolo::BaseDeVirus::principal, protocolo::BaseDeVirus::diaria, protocolo::BaseDeVirus::bytecode}) {
+    falta_base = falta_base || !antivirus::leer_cabecera_de_archivo(opciones_.antivirus.carpeta_base + L"\\" +
+                                                                    antivirus::nombre_de_base(cual));
+  }
   {
     const std::lock_guard<std::mutex> guardia(candado_);
-    novedades_.fin_protegido = revisado.motivo;
+    novedades_.pide_contrasena =
+        PideContrasena{id, t->nombre, tamano, t->canal, politica_ && politica_->rechaza_comprimidos, falta_base};
   }
   avisar();
-  if (revisado.motivo == Motivo::listo) {
-    motor_.con_contrasena(id, std::move(revisado.trabado), revisado.tamano);
-  } else if (revisado.motivo == Motivo::cancelado) {
-    motor_.cancelar(id);
+}
+
+void HiloDeArchivos::lanzar_aparte() {
+  {
+    const std::lock_guard<std::mutex> guardia(candado_);
+    if (aparte_ocupado_) {
+      return;
+    }
   }
+  const auto en_espera = [this](std::uint32_t id) {
+    const Transferencia* t = motor_.buscar(id);
+    return t != nullptr && t->paso == Paso::contrasena;
+  };
+  while (!por_revisar_.empty() && !en_espera(por_revisar_.front().id)) {
+    por_revisar_.pop_front();
+  }
+  while (!por_preguntar_.empty() && !en_espera(por_preguntar_.front().first)) {
+    por_preguntar_.pop_front();
+  }
+  if (por_revisar_.empty() && por_preguntar_.empty()) {
+    return;
+  }
+  if (aparte_.joinable()) {
+    aparte_.join();
+  }
+  {
+    const std::lock_guard<std::mutex> guardia(candado_);
+    aparte_ocupado_ = true;
+  }
+  if (!por_revisar_.empty()) {
+    OrdenContrasena orden = std::move(por_revisar_.front());
+    por_revisar_.pop_front();
+    revisando_ = orden.id;
+    const std::wstring ruta = motor_.buscar(orden.id)->ruta;
+    aparte_ = std::thread(
+        [this, id = orden.id, ruta, secreto = std::move(orden.secreto)] { revisar(id, ruta, secreto); });
+  } else {
+    std::pair<std::uint32_t, std::wstring> pregunta = std::move(por_preguntar_.front());
+    por_preguntar_.pop_front();
+    aparte_ = std::thread(
+        [this, id = pregunta.first, ruta = std::move(pregunta.second)] { preguntar(id, ruta); });
+  }
+}
+
+void HiloDeArchivos::recoger_aparte() {
+  std::vector<std::pair<std::uint32_t, bool>> preguntas;
+  std::optional<std::pair<std::uint32_t, Revisado>> revisado;
+  bool ocupado = false;
+  bool pedida = false;
+  {
+    const std::lock_guard<std::mutex> guardia(candado_);
+    preguntas.swap(preguntas_);
+    revisado.swap(revisado_);
+    ocupado = aparte_ocupado_;
+    pedida = std::exchange(base_pedida_, false);
+  }
+  if (!ocupado && aparte_.joinable()) {
+    aparte_.join();
+  }
+  for (const auto& [id, pide] : preguntas) {
+    motor_.decidir_contrasena(id, pide);
+    if (pide) {
+      pedir_contrasena(id);
+    }
+  }
+  if (revisado) {
+    revisando_ = 0;
+    {
+      const std::lock_guard<std::mutex> guardia(candado_);
+      novedades_.fin_protegido = revisado->second.motivo;
+    }
+    avisar();
+    if (revisado->second.motivo == Motivo::listo) {
+      motor_.con_contrasena(revisado->first, std::move(revisado->second.trabado), revisado->second.tamano);
+    } else if (revisado->second.motivo == Motivo::cancelado) {
+      motor_.cancelar(revisado->first);
+    }
+  }
+  if (pedida) {
+    empezar_bajada_de_base();
+  }
+  seguir_bajada_de_base();
+}
+
+void HiloDeArchivos::preguntar(std::uint32_t id, const std::wstring& ruta) {
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+  const bool pide = siete_zip_pide_contrasena(ruta, opciones_.comprimidos, [this] { return seguir_.load(); });
+  {
+    const std::lock_guard<std::mutex> guardia(candado_);
+    preguntas_.emplace_back(id, pide);
+    aparte_ocupado_ = false;
+  }
+  despertador_.despertar();
+}
+
+void HiloDeArchivos::revisar(std::uint32_t id, const std::wstring& ruta, const cifrado::Secreto& secreto) {
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+  const antivirus::Entorno entorno = antivirus::entorno_de_la_pc(
+      opciones_.en_la_voz ? opciones_.en_la_voz : std::function<bool()>([] { return false; }));
+  Revisado revisado;
+  if (entorno.memoria_total && entorno.memoria_total() < antivirus::kMemoriaLibreParaAnalizar) {
+    revisado.motivo = Motivo::sin_memoria;
+  } else {
+    const auto analizador = antivirus::clamav(opciones_.antivirus, entorno);
+    if (!analizador) {
+      revisado.motivo = Motivo::sin_antivirus;
+    } else {
+      OpcionesDeComprimido opciones = opciones_.comprimidos;
+      opciones.conseguir_base = [this] { return conseguir_base(); };
+      revisado = revisar_comprimido(
+          ruta, secreto, *analizador, opciones,
+          [this](Etapa etapa) {
+            {
+              const std::lock_guard<std::mutex> guardia(candado_);
+              novedades_.etapas.push_back(etapa);
+            }
+            avisar();
+          },
+          &cancelar_revision_);
+    }
+  }
+  {
+    const std::lock_guard<std::mutex> guardia(candado_);
+    revisado_ = std::make_pair(id, std::move(revisado));
+    aparte_ocupado_ = false;
+  }
+  despertador_.despertar();
 }
 
 bool HiloDeArchivos::conseguir_base() {
@@ -386,56 +490,100 @@ bool HiloDeArchivos::conseguir_base() {
 }
 
 bool HiloDeArchivos::bajar_base_del_servidor() {
+  std::optional<BaseDelServidor> recibida;
   {
-    const std::lock_guard<std::mutex> guardia(candado_);
-    if (!politica_ || !politica_->comparte_base) {
-      return false;
-    }
+    std::unique_lock<std::mutex> guardia(candado_);
+    base_del_servidor_.reset();
+    base_pedida_ = true;
+    guardia.unlock();
+    despertador_.despertar();
+    guardia.lock();
+    base_lista_.wait(guardia, [this] { return base_del_servidor_.has_value() || terminar_; });
+    recibida.swap(base_del_servidor_);
+  }
+  if (!recibida || !recibida->bien) {
+    return false;
   }
   const std::wstring& carpeta = opciones_.antivirus.carpeta_base;
-  std::array<std::uint32_t, 3> ids{};
-  for (std::size_t i = 0; i < ids.size(); ++i) {
-    const auto cual = static_cast<protocolo::BaseDeVirus>(i);
-    const auto cabecera = antivirus::leer_cabecera_de_archivo(carpeta + L"\\" + antivirus::nombre_de_base(cual));
-    ids[i] = motor_.bajar_base(cual, cabecera ? cabecera->version : 0);
-    if (ids[i] == 0) {
-      for (std::size_t j = 0; j < i; ++j) {
-        motor_.cancelar(ids[j]);
-      }
-      return false;
-    }
-  }
-  const auto hasta = std::chrono::steady_clock::now() + kTiempoParaLaBase;
-  const auto falta = [this, &ids] {
-    return std::any_of(ids.begin(), ids.end(), [this](std::uint32_t id) {
-      const Transferencia* t = motor_.buscar(id);
-      return t != nullptr && t->paso != Paso::hecho;
-    });
-  };
-  while (falta()) {
-    if (!seguir_ || cancelar_revision_ || std::chrono::steady_clock::now() >= hasta) {
-      for (const std::uint32_t id : ids) {
-        motor_.cancelar(id);
-      }
-      return false;
-    }
-    paso_de_red();
-  }
   crear_carpetas(carpeta);
   bool bien = true;
-  for (std::size_t i = 0; i < ids.size(); ++i) {
-    const Transferencia* t = motor_.buscar(ids[i]);
-    if (t != nullptr && t->fase == Fase::lista) {
-      const auto datos = motor_.tomar_datos(ids[i]);
-      bien = antivirus::instalar_base(carpeta, static_cast<protocolo::BaseDeVirus>(i), datos, ahora_ms()) && bien;
-      continue;
+  for (std::size_t i = 0; i < recibida->datos.size(); ++i) {
+    if (recibida->datos[i]) {
+      bien = antivirus::instalar_base(carpeta, static_cast<protocolo::BaseDeVirus>(i), *recibida->datos[i], ahora_ms()) &&
+             bien;
     }
-    const bool ya_tiene = t != nullptr && t->falla == Falla::rechazada &&
-                          t->motivo == protocolo::MotivoNegado::ya_no_esta;
-    bien = ya_tiene && bien;
-    motor_.cancelar(ids[i]);
   }
   return bien;
+}
+
+void HiloDeArchivos::empezar_bajada_de_base() {
+  bool comparte = false;
+  {
+    const std::lock_guard<std::mutex> guardia(candado_);
+    comparte = politica_ && politica_->comparte_base;
+  }
+  BajadaDeBase bajada;
+  bajada.hasta = std::chrono::steady_clock::now() + kTiempoParaLaBase;
+  for (std::size_t i = 0; comparte && i < bajada.ids.size(); ++i) {
+    const auto cual = static_cast<protocolo::BaseDeVirus>(i);
+    const auto cabecera =
+        antivirus::leer_cabecera_de_archivo(opciones_.antivirus.carpeta_base + L"\\" + antivirus::nombre_de_base(cual));
+    bajada.ids[i] = motor_.bajar_base(cual, cabecera ? cabecera->version : 0);
+    if (bajada.ids[i] == 0) {
+      for (std::size_t j = 0; j < i; ++j) {
+        motor_.cancelar(bajada.ids[j]);
+      }
+      comparte = false;
+    }
+  }
+  if (comparte) {
+    bajada_de_base_ = bajada;
+    return;
+  }
+  {
+    const std::lock_guard<std::mutex> guardia(candado_);
+    base_del_servidor_ = BaseDelServidor{};
+  }
+  base_lista_.notify_all();
+}
+
+void HiloDeArchivos::seguir_bajada_de_base() {
+  if (!bajada_de_base_) {
+    return;
+  }
+  const std::array<std::uint32_t, 3> ids = bajada_de_base_->ids;
+  const bool falta = std::any_of(ids.begin(), ids.end(), [this](std::uint32_t id) {
+    const Transferencia* t = motor_.buscar(id);
+    return t != nullptr && t->paso != Paso::hecho;
+  });
+  BaseDelServidor resultado;
+  if (falta) {
+    if (seguir_ && !cancelar_revision_ && std::chrono::steady_clock::now() < bajada_de_base_->hasta) {
+      return;
+    }
+    for (const std::uint32_t id : ids) {
+      motor_.cancelar(id);
+    }
+  } else {
+    resultado.bien = true;
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+      const Transferencia* t = motor_.buscar(ids[i]);
+      if (t != nullptr && t->fase == Fase::lista) {
+        resultado.datos[i] = motor_.tomar_datos(ids[i]);
+        continue;
+      }
+      const bool ya_tiene =
+          t != nullptr && t->falla == Falla::rechazada && t->motivo == protocolo::MotivoNegado::ya_no_esta;
+      resultado.bien = ya_tiene && resultado.bien;
+      motor_.cancelar(ids[i]);
+    }
+  }
+  bajada_de_base_.reset();
+  {
+    const std::lock_guard<std::mutex> guardia(candado_);
+    base_del_servidor_ = std::move(resultado);
+  }
+  base_lista_.notify_all();
 }
 
 void HiloDeArchivos::paso_de_red() {

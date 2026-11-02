@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -6,6 +8,7 @@
 
 #include <windows.h>
 
+#include "antivirus_falso.h"
 #include "client/hilo_de_archivos.h"
 #include "cliente_de_prueba.h"
 #include "common/archivos.h"
@@ -115,6 +118,98 @@ std::vector<std::uint8_t> leer_todo(const std::wstring& ruta) {
   return bien != 0 && leidos == datos.size() ? datos : std::vector<std::uint8_t>();
 }
 
+struct ComprimidosDeMentira {
+  ventrik::antivirus::falso::Falso clam{ventrik::antivirus::falso::segundos_de_ahora()};
+  ventrik::antivirus::falso::CarpetaTemporal siete{L"siete"};
+  ventrik::antivirus::falso::CarpetaTemporal temporales{L"tmp"};
+  std::array<ventrik::antivirus::HuellaFija, 1> huellas{};
+  bool listo = false;
+
+  ComprimidosDeMentira() {
+    const std::wstring destino = siete.ruta + L"\\7z.exe";
+    if (!ventrik::antivirus::falso::copiar(ventrik::antivirus::falso::carpeta_del_exe() + L"\\clamav_falso.exe", destino)) {
+      return;
+    }
+    const auto huella = ventrik::antivirus::falso::sha256_de(destino);
+    if (!huella) {
+      return;
+    }
+    huellas[0] = {L"7z.exe", *huella};
+    listo = clam.listo;
+  }
+
+  void preparar(cliente::OpcionesHilo& opciones) const {
+    opciones.antivirus.clamav = clam.opciones().clamav;
+    opciones.antivirus.carpeta_base = clam.base.ruta;
+    opciones.antivirus.carpeta_trabajo = clam.trabajo.ruta;
+    opciones.antivirus.espera_por_memoria = std::chrono::minutes(0);
+    opciones.antivirus.espera_por_voz = std::chrono::minutes(0);
+    opciones.comprimidos.siete_zip = {siete.ruta,
+                                      gsl::span<const ventrik::antivirus::HuellaFija>(huellas.data(), huellas.size())};
+    opciones.comprimidos.carpeta_temporal = temporales.ruta;
+    opciones.comprimidos.tiempo_de_lista = std::chrono::seconds(20);
+    opciones.comprimidos.tiempo_de_abrir = std::chrono::seconds(30);
+    opciones.comprimidos.espacio_libre = [](const std::wstring&) -> std::uint64_t { return 100ull << 30; };
+    opciones.freshclam = false;
+  }
+};
+
+struct Seguimiento {
+  std::optional<cliente::PideContrasena> pide;
+  std::vector<cliente::Etapa> etapas;
+  std::optional<cliente::Motivo> fin;
+};
+
+void atender_todo(Cliente& persona, cliente::HiloDeArchivos& hilo, Seguimiento& seguimiento) {
+  auto novedades = hilo.tomar();
+  if (novedades.pedir_pase) {
+    persona.ordenar(PedirPase{});
+    const auto pase = persona.esperar<Pase>();
+    REQUIRE(pase);
+    hilo.pase(pase->pase);
+  }
+  if (novedades.pide_contrasena) {
+    seguimiento.pide = novedades.pide_contrasena;
+  }
+  seguimiento.etapas.insert(seguimiento.etapas.end(), novedades.etapas.begin(), novedades.etapas.end());
+  if (novedades.fin_protegido) {
+    seguimiento.fin = novedades.fin_protegido;
+  }
+}
+
+std::vector<std::uint8_t> con_cabecera(std::vector<std::uint8_t> cabecera, const std::string& resto) {
+  cabecera.push_back(static_cast<std::uint8_t>('\n'));
+  cabecera.insert(cabecera.end(), resto.begin(), resto.end());
+  return cabecera;
+}
+
+std::vector<std::uint8_t> zip_protegido(const std::string& resto) {
+  std::vector<std::uint8_t> cabecera = {'P', 'K', 3, 4, 20, 0, 1, 0};
+  cabecera.resize(30, 0);
+  return con_cabecera(std::move(cabecera), resto);
+}
+
+std::vector<std::uint8_t> siete_z(const std::string& resto) {
+  return con_cabecera({0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0x00, 0x04}, resto);
+}
+
+template <typename Condicion>
+std::optional<MensajeChat> esperar_publicado(Cliente& persona, cliente::HiloDeArchivos& hilo, Seguimiento& seguimiento,
+                                             std::uint32_t canal, Condicion al_publicar) {
+  const auto hasta = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+  while (std::chrono::steady_clock::now() < hasta) {
+    atender_todo(persona, hilo, seguimiento);
+    auto mensaje = persona.esperar<MensajeChat>(
+        [canal](const MensajeChat& m) { return m.canal == canal && m.adjunto && m.adjunto->nombre == "informe.txt"; },
+        std::chrono::milliseconds(50));
+    if (mensaje) {
+      al_publicar();
+      return mensaje;
+    }
+  }
+  return std::nullopt;
+}
+
 }
 
 TEST_CASE("El hilo de archivos sube a un servidor real, se publica en el chat y otra persona lo baja con los mismos bytes") {
@@ -219,4 +314,106 @@ TEST_CASE("Un 7z con contraseña pide la contraseña aunque su cabecera no lo di
       std::chrono::seconds(20)));
   CHECK(pide->nombre == "x.7z");
   CHECK(pide->canal == 7u);
+}
+
+TEST_CASE("Mientras 7-Zip mira si un comprimido pide contraseña, otra subida sigue y se publica") {
+  Montaje m;
+  Cliente ana(*m.servidor, "Ana", m.codigo);
+  ana.entrar();
+  const auto politica_ana = ana.esperar<PoliticaDeArchivos>();
+  REQUIRE(politica_ana);
+  ana.ordenar(CrearCanal{"charla", TipoCanal::texto, false});
+  const auto creado = ana.esperar<CanalCreado>([](const CanalCreado& c) { return c.canal.nombre == "charla"; });
+  REQUIRE(creado);
+  const std::uint32_t canal = creado->canal.id;
+  ana.ordenar(MirarCanal{canal});
+
+  ComprimidosDeMentira cm;
+  REQUIRE(cm.listo);
+  Lugar origen;
+  const std::wstring informe = origen.ruta + L"\\informe.txt";
+  const std::wstring lento = origen.ruta + L"\\lento.7z";
+  escribir(informe, contenido_de_prueba(300000, 12));
+  escribir(lento, siete_z("lenta\nclave\n"));
+  auto opciones = opciones_para(*m.servidor, origen.ruta);
+  cm.preparar(opciones);
+  cliente::HiloDeArchivos hilo(opciones);
+  PoliticaDeArchivos politica = *politica_ana;
+  politica.antivirus = true;
+  hilo.politica(politica);
+  Seguimiento seguimiento;
+  hilo.subir(lento, canal);
+  hilo.subir(informe, canal);
+  bool pedia_antes = false;
+  REQUIRE(esperar_publicado(ana, hilo, seguimiento, canal, [&] { pedia_antes = seguimiento.pide.has_value(); }));
+  CHECK_FALSE(pedia_antes);
+  REQUIRE(esperar_que(
+      [&] {
+        atender_todo(ana, hilo, seguimiento);
+        return seguimiento.pide.has_value();
+      },
+      std::chrono::seconds(20)));
+  CHECK(seguimiento.pide->nombre == "lento.7z");
+}
+
+TEST_CASE("Mientras se revisa un comprimido con contraseña, otra subida sigue y se publica") {
+  Montaje m;
+  Cliente ana(*m.servidor, "Ana", m.codigo);
+  ana.entrar();
+  const auto politica_ana = ana.esperar<PoliticaDeArchivos>();
+  REQUIRE(politica_ana);
+  ana.ordenar(CrearCanal{"charla", TipoCanal::texto, false});
+  const auto creado = ana.esperar<CanalCreado>([](const CanalCreado& c) { return c.canal.nombre == "charla"; });
+  REQUIRE(creado);
+  const std::uint32_t canal = creado->canal.id;
+  ana.ordenar(MirarCanal{canal});
+
+  ComprimidosDeMentira cm;
+  REQUIRE(cm.listo);
+  Lugar origen;
+  const std::wstring informe = origen.ruta + L"\\informe.txt";
+  const std::wstring protegido = origen.ruta + L"\\protegido.zip";
+  escribir(informe, contenido_de_prueba(300000, 12));
+  escribir(protegido, zip_protegido("tarda\nclave\n"));
+  auto opciones = opciones_para(*m.servidor, origen.ruta);
+  cm.preparar(opciones);
+  cliente::HiloDeArchivos hilo(opciones);
+  PoliticaDeArchivos politica = *politica_ana;
+  politica.antivirus = true;
+  hilo.politica(politica);
+  Seguimiento seguimiento;
+  hilo.subir(protegido, canal);
+  REQUIRE(esperar_que(
+      [&] {
+        atender_todo(ana, hilo, seguimiento);
+        return seguimiento.pide.has_value();
+      },
+      std::chrono::seconds(20)));
+  hilo.contrasena(seguimiento.pide->id, ventrik::cifrado::secreto_de("clave"));
+  REQUIRE(esperar_que(
+      [&] {
+        atender_todo(ana, hilo, seguimiento);
+        return seguimiento.fin.has_value() ||
+               std::find(seguimiento.etapas.begin(), seguimiento.etapas.end(), cliente::Etapa::abriendo) !=
+                   seguimiento.etapas.end();
+      },
+      std::chrono::seconds(20)));
+  if (seguimiento.fin && *seguimiento.fin == cliente::Motivo::sin_memoria) {
+    MESSAGE("Esta PC no tiene memoria para analizar: se saltea");
+    return;
+  }
+  REQUIRE_FALSE(seguimiento.fin);
+  hilo.subir(informe, canal);
+  bool termino_antes = false;
+  REQUIRE(esperar_publicado(ana, hilo, seguimiento, canal, [&] { termino_antes = seguimiento.fin.has_value(); }));
+  CHECK_FALSE(termino_antes);
+  hilo.cancelar(seguimiento.pide->id);
+  hilo.dejar_de_revisar();
+  REQUIRE(esperar_que(
+      [&] {
+        atender_todo(ana, hilo, seguimiento);
+        return seguimiento.fin.has_value();
+      },
+      std::chrono::seconds(15)));
+  CHECK(*seguimiento.fin == cliente::Motivo::cancelado);
 }

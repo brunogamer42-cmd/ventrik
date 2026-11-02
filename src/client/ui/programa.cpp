@@ -246,7 +246,7 @@ class Programa {
 
   void cerrar() {
     if (archivos_) {
-      cliente::poner_a_medias(guardados_, pendiente_.direccion, archivos_->parar());
+      cliente::poner_a_medias(guardados_, pendiente_, archivos_->parar());
       archivos_.reset();
       sin_guardar_ = true;
     }
@@ -2095,7 +2095,7 @@ class Programa {
       sonar(cliente::Sonido::archivo_listo);
     }
     if (novedades.a_medias) {
-      cliente::poner_a_medias(guardados_, pendiente_.direccion, std::move(*novedades.a_medias));
+      cliente::poner_a_medias(guardados_, pendiente_, std::move(*novedades.a_medias));
       guardar();
     }
     return cambio;
@@ -2509,7 +2509,7 @@ class Programa {
     servidor_.enfocar_mensaje = true;
     servidor_.avisos = pendiente_.avisos;
     archivos_ = std::make_unique<cliente::HiloDeArchivos>(opciones_de_archivos());
-    archivos_->retomar(cliente::a_medias_de(guardados_, pendiente_.direccion));
+    archivos_->retomar(cliente::a_medias_de(guardados_, pendiente_));
     if (intento.cambio) {
       servidor_.seguridad.emplace_back(texto(pantalla_.idioma, Clave::conectar_clave_cambiada));
     }

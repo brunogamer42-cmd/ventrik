@@ -41,6 +41,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
     ventrik::cliente::poner_susurro(copia, lugar, ventrik::cliente::susurro_de(guardados, lugar));
     exigir(ventrik::cliente::armar_guardados(copia) == armado);
   }
+  for (const auto& servidor : guardados.servidores) {
+    auto copia = guardados;
+    const auto suyas = ventrik::cliente::a_medias_de(guardados, servidor);
+    for (const auto& una : suyas) {
+      exigir(una.servidor == servidor.direccion);
+    }
+    ventrik::cliente::poner_a_medias(copia, servidor, suyas);
+    exigir(copia.a_medias.size() <= ventrik::cliente::kMaximoSubidasAMedias + ventrik::cliente::kMaximoBajadasAMedias);
+    const bool sin_huella = servidor.huella == ventrik::cifrado::Huella::Bytes{};
+    exigir(ventrik::cliente::a_medias_de(copia, servidor).size() == (sin_huella ? 0 : suyas.size()));
+    exigir(!ventrik::cliente::armar_guardados(copia).empty());
+  }
   for (auto& servidor : guardados.servidores) {
     ventrik::cliente::cambiar_huella(
         servidor, {ventrik::cifrado::Huella(servidor.huella), ventrik::cliente::huellas_atras(servidor)});

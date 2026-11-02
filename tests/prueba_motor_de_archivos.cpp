@@ -543,3 +543,81 @@ TEST_CASE("El tope de velocidad de bajada demora las confirmaciones hasta que el
   motor.producir(salida, sin_tope, subida);
   CHECK(mayor_confirmado(marcos_de(salida)) == 3 * kBytesPedazo);
 }
+
+TEST_CASE("Una subida que espera a 7-Zip no se prepara hasta decidirse, y la marca de internet va al .parte antes de renombrar") {
+  {
+    Carpeta c;
+    cliente::MotorDeArchivos motor(opciones(c.ruta));
+    const std::wstring ruta = c.ruta + L"\\x.7z";
+    escribir(ruta, prueba::contenido_de_prueba(200, 7));
+    const auto vista_de = [&motor](std::uint32_t id) {
+      const auto vistas = motor.vistas();
+      const auto encontrada = std::find_if(vistas.begin(), vistas.end(),
+                                           [id](const cliente::VistaDeArchivo& v) { return v.id == id; });
+      REQUIRE(encontrada != vistas.end());
+      return *encontrada;
+    };
+    const std::uint32_t espera = motor.subir({ruta, 5, "x.7z", false, std::nullopt, std::nullopt, true});
+    REQUIRE(espera != 0u);
+    CHECK_FALSE(motor.por_preparar());
+    CHECK(motor.hay_trabajo());
+    CHECK(vista_de(espera).fase == cliente::Fase::preparando);
+    motor.decidir_contrasena(espera, true);
+    CHECK(vista_de(espera).fase == cliente::Fase::contrasena);
+    CHECK_FALSE(motor.por_preparar());
+    const std::uint32_t otra = motor.subir({ruta, 5, "x.7z", false, std::nullopt, std::nullopt, true});
+    REQUIRE(otra != 0u);
+    motor.decidir_contrasena(otra, false);
+    CHECK(motor.por_preparar() == otra);
+  }
+  const auto bajar_todo = [](cliente::MotorDeArchivos& motor) {
+    const auto datos = prueba::contenido_de_prueba(150000, 3);
+    const Adjunto adjunto = adjunto_de(datos, "foto.png");
+    const std::uint32_t id = motor.bajar({adjunto, 5, std::wstring()});
+    REQUIRE(id != 0u);
+    REQUIRE(motor.por_preparar() == id);
+    motor.preparar(id, [] { return true; });
+    motor.conectada(8);
+    const auto pedido = buscar<Bajar>(marcos_de(producir(motor)));
+    REQUIRE(pedido);
+    CHECK(motor.recibir(marco_de(BajadaAceptada{pedido->transferencia, adjunto.tamano, adjunto.huella, 0})));
+    mandar_pedazos(motor, pedido->transferencia, datos, 0, datos.size());
+    const auto vistas = motor.vistas();
+    REQUIRE(vistas.size() == 1u);
+    return vistas[0];
+  };
+  {
+    Carpeta c;
+    const std::wstring destino = c.ruta + L"\\foto.png";
+    std::vector<std::wstring> marcadas;
+    bool existia_final = false;
+    auto con_marca = opciones(c.ruta);
+    con_marca.marcar = [&marcadas, &existia_final, destino](const std::wstring& ruta) {
+      marcadas.push_back(ruta);
+      existia_final = GetFileAttributesW(destino.c_str()) != INVALID_FILE_ATTRIBUTES;
+      return false;
+    };
+    cliente::MotorDeArchivos motor(con_marca);
+    const auto vista = bajar_todo(motor);
+    CHECK(vista.fase == cliente::Fase::lista);
+    CHECK(vista.sin_marca);
+    REQUIRE(marcadas.size() == 1u);
+    CHECK(marcadas[0] == destino + cliente::kExtensionParte);
+    CHECK_FALSE(existia_final);
+    CHECK(GetFileAttributesW(destino.c_str()) != INVALID_FILE_ATTRIBUTES);
+  }
+  {
+    Carpeta c;
+    auto se_lo_lleva = opciones(c.ruta);
+    se_lo_lleva.marcar = [](const std::wstring& ruta) {
+      DeleteFileW(ruta.c_str());
+      return false;
+    };
+    cliente::MotorDeArchivos motor(se_lo_lleva);
+    const auto vista = bajar_todo(motor);
+    CHECK(vista.fase == cliente::Fase::fallo);
+    CHECK(vista.falla == cliente::Falla::windows_lo_bloqueo);
+    CHECK(GetFileAttributesW((c.ruta + L"\\foto.png" + cliente::kExtensionParte).c_str()) == INVALID_FILE_ATTRIBUTES);
+    CHECK(GetFileAttributesW((c.ruta + L"\\foto.png").c_str()) == INVALID_FILE_ATTRIBUTES);
+  }
+}

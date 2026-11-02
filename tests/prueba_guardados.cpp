@@ -705,6 +705,7 @@ TEST_CASE("programa.dat versión 10 guarda las transferencias a medias, hasta 8 
     t.nombre = "archivo " + std::to_string(cual) + ".bin";
     t.tamano = 1000u + cual;
     t.ruta = "C:\\Descargas\\Ventrik\\archivo.bin";
+    t.huella_servidor.fill(0x5A);
     return t;
   };
   Guardados guardados = ejemplo();
@@ -799,4 +800,68 @@ TEST_CASE("Los ajustes de Descargas tienen su valor de fábrica y no aceptan val
   CHECK(armar_guardados(copia).empty());
   ventrik::cliente::poner_texto(copia, Ajuste::descargas_carpeta, std::string(1024, 'c'));
   CHECK_FALSE(armar_guardados(copia).empty());
+}
+
+TEST_CASE("Las transferencias a medias se retoman solo con el mismo servidor, no con otro en la misma dirección") {
+  using ventrik::cliente::a_medias_de;
+  using ventrik::cliente::poner_a_medias;
+  using ventrik::cliente::TransferenciaGuardada;
+  const auto transferencia = [](bool subida, std::uint8_t cual) {
+    TransferenciaGuardada t;
+    t.servidor = {0xC0A80099, 7700};
+    t.subida = subida;
+    t.canal = 3;
+    t.archivo.fill(cual);
+    t.numero.fill(cual);
+    t.nombre = "archivo " + std::to_string(cual) + ".bin";
+    t.tamano = 1000u + cual;
+    t.ruta = "C:\\Descargas\\Ventrik\\archivo.bin";
+    t.huella_servidor.fill(0x5A);
+    return t;
+  };
+
+  Guardados guardados;
+  guardados.a_medias = {transferencia(true, 1), transferencia(false, 2)};
+  const auto datos = armar_guardados(guardados);
+  REQUIRE(!datos.empty());
+
+  Guardados leidos;
+  REQUIRE(leer_guardados(datos, leidos) == LecturaGuardados::leidos);
+  Huella::Bytes huella_5a;
+  huella_5a.fill(0x5A);
+  REQUIRE(leidos.a_medias.size() == 2u);
+  REQUIRE(leidos.a_medias[0].huella_servidor == huella_5a);
+  REQUIRE(leidos.a_medias[1].huella_servidor == huella_5a);
+
+  Guardados vacia_huella;
+  vacia_huella.a_medias = {transferencia(true, 1), transferencia(false, 2)};
+  vacia_huella.a_medias[0].huella_servidor.fill(0);
+  vacia_huella.a_medias[1].huella_servidor.fill(0);
+  REQUIRE(armar_guardados(vacia_huella).empty());
+
+  ServidorGuardado mismo;
+  mismo.direccion = {0xC0A80099, 7700};
+  mismo.huella.fill(0x5A);
+  REQUIRE(a_medias_de(guardados, mismo).size() == 2u);
+
+  ServidorGuardado otro = mismo;
+  otro.huella.fill(0x77);
+  REQUIRE(a_medias_de(guardados, otro).empty());
+
+  otro.atras = {mismo.huella};
+  REQUIRE(a_medias_de(guardados, otro).size() == 2u);
+
+  ServidorGuardado otro_puerto;
+  otro_puerto.direccion = {0xC0A80099, 7701};
+  otro_puerto.huella = mismo.huella;
+  REQUIRE(a_medias_de(guardados, otro_puerto).empty());
+
+  Guardados vacio;
+  ServidorGuardado otro_sin_atras;
+  otro_sin_atras.direccion = {0xC0A80099, 7700};
+  otro_sin_atras.huella.fill(0x77);
+  poner_a_medias(vacio, otro_sin_atras, {transferencia(true, 3)});
+  REQUIRE(vacio.a_medias.size() == 1u);
+  REQUIRE(vacio.a_medias[0].huella_servidor == otro_sin_atras.huella);
+  REQUIRE(a_medias_de(vacio, mismo).empty());
 }

@@ -55,6 +55,7 @@ struct VistaDeArchivo {
   protocolo::MotivoNegado motivo = protocolo::MotivoNegado::sin_permiso;
   std::uint8_t estado = 0;
   std::wstring ruta;
+  bool sin_marca = false;
 };
 
 struct PedidoDeSubida {
@@ -64,6 +65,7 @@ struct PedidoDeSubida {
   bool pide_contrasena = false;
   std::optional<protocolo::NumeroDeSubida> retomar;
   std::optional<protocolo::HuellaArchivo> huella;
+  bool preguntar = false;
 };
 
 struct PedidoDeBajada {
@@ -109,6 +111,7 @@ struct Transferencia {
   std::uint64_t confirmado = 0;
   std::uint64_t proximo_control = 0;
   bool reintentada = false;
+  bool sin_marca = false;
 };
 
 class MotorDeArchivos {
@@ -122,6 +125,7 @@ class MotorDeArchivos {
   std::uint32_t bajar_base(protocolo::BaseDeVirus cual, std::uint32_t version_que_tengo);
   void cancelar(std::uint32_t id);
   void con_contrasena(std::uint32_t id, antivirus::Manija trabado, std::uint64_t tamano);
+  void decidir_contrasena(std::uint32_t id, bool pide);
   void cambiar(const OpcionesMotor& opciones);
 
   std::optional<std::uint32_t> por_preparar() const;

@@ -78,6 +78,37 @@ TEST_CASE("Los programas se reconocen como peligrosos con la lista de Windows y 
   RemoveDirectoryW(carpeta.c_str());
 }
 
+TEST_CASE("La marca de internet se pone al .parte y viaja con el archivo al renombrarlo") {
+  const std::wstring carpeta = prueba::carpeta_temporal_nueva();
+  REQUIRE(ventrik::crear_carpetas(carpeta));
+  const std::wstring parte = carpeta + L"\\foto.png.parte";
+  const std::wstring destino = carpeta + L"\\foto.png";
+  const HANDLE archivo = CreateFileW(parte.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(archivo != INVALID_HANDLE_VALUE);
+  DWORD escritos = 0;
+  WriteFile(archivo, "hola", 4, &escritos, nullptr);
+  CloseHandle(archivo);
+  DWORD banderas = 0;
+  GetVolumeInformationW(carpeta.substr(0, 3).c_str(), nullptr, 0, nullptr, nullptr, &banderas, nullptr, 0);
+  bool marcado = false;
+  std::thread hilo([&]() {
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    marcado = ventrik::cliente::marcar_de_internet(parte);
+    if (SUCCEEDED(com)) {
+      CoUninitialize();
+    }
+  });
+  hilo.join();
+  CHECK(marcado);
+  REQUIRE(MoveFileExW(parte.c_str(), destino.c_str(), MOVEFILE_WRITE_THROUGH) != 0);
+  if ((banderas & FILE_NAMED_STREAMS) != 0) {
+    CHECK(GetFileAttributesW((destino + L":Zone.Identifier").c_str()) != INVALID_FILE_ATTRIBUTES);
+    CHECK(GetFileAttributesW(parte.c_str()) == INVALID_FILE_ATTRIBUTES);
+  }
+  DeleteFileW(destino.c_str());
+  RemoveDirectoryW(carpeta.c_str());
+}
+
 TEST_CASE("Solo se baja solo lo chico, analizado, de un tipo inofensivo y hasta 200 MB por día") {
   using ventrik::cliente::kTopeBajadaSolaPorDia;
   using ventrik::cliente::se_baja_solo;

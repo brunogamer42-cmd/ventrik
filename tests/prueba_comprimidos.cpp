@@ -1064,4 +1064,85 @@ TEST_CASE("RAR5 armado a mano: sin contrasena queda listo y con contrasena la pi
   CHECK(corridas(b.temporales.ruta) == 0);
 }
 
+namespace {
+struct AntivirusContado final : antivirus::Antivirus {
+  int estados = 0;
+  int analisis = 0;
+  std::uint64_t fecha = 1;
+  std::vector<antivirus::Problema> problemas{antivirus::Problema::ninguno};
+
+  antivirus::Problema analizar(const std::vector<antivirus::ArchivoAAnalizar>& tanda,
+                               std::vector<antivirus::Resultado>& resultados) override {
+    ++analisis;
+    resultados.assign(tanda.size(), antivirus::Resultado{antivirus::Conclusion::limpio, std::string()});
+    const auto indice = static_cast<std::size_t>(analisis - 1);
+    return problemas[indice < problemas.size() ? indice : problemas.size() - 1];
+  }
+
+  protocolo::EstadoAntivirus estado() override {
+    ++estados;
+    return protocolo::EstadoAntivirus::listo;
+  }
+
+  std::uint64_t fecha_de_la_base_ms() override { return fecha; }
+};
+}
+
+TEST_CASE("Revisar un comprimido calcula las huellas de ClamAV una sola vez y pide la base solo cuando hace falta") {
+  Banco b;
+  REQUIRE(b.listo);
+  const std::wstring archivo = b.comprimido("bien\nclave\n");
+  {
+    AntivirusContado av;
+    Corrida c = revisar_con(av, archivo, "clave", b.opciones());
+    CHECK(c.revisado.motivo == Motivo::listo);
+    CHECK(av.estados == 0);
+    CHECK(av.analisis == 1);
+    CHECK(c.etapas == std::vector<Etapa>{Etapa::abriendo, Etapa::analizando});
+    c.revisado.trabado.reset();
+  }
+  const auto con_base = [&b](bool consigue, int& pedidas) {
+    OpcionesDeComprimido o = b.opciones();
+    o.conseguir_base = [consigue, &pedidas]() {
+      ++pedidas;
+      return consigue;
+    };
+    return o;
+  };
+  {
+    AntivirusContado av;
+    av.fecha = 0;
+    int pedidas = 0;
+    Corrida c = revisar_con(av, archivo, "clave", con_base(true, pedidas));
+    CHECK(c.revisado.motivo == Motivo::listo);
+    CHECK(pedidas == 1);
+    CHECK(av.estados == 0);
+    CHECK(av.analisis == 1);
+    CHECK(c.etapas == std::vector<Etapa>{Etapa::bajando_base, Etapa::abriendo, Etapa::analizando});
+    c.revisado.trabado.reset();
+  }
+  {
+    AntivirusContado av;
+    av.problemas = {antivirus::Problema::base_vencida, antivirus::Problema::ninguno};
+    int pedidas = 0;
+    Corrida c = revisar_con(av, archivo, "clave", con_base(true, pedidas));
+    CHECK(c.revisado.motivo == Motivo::listo);
+    CHECK(pedidas == 1);
+    CHECK(av.estados == 0);
+    CHECK(av.analisis == 2);
+    CHECK(c.etapas == std::vector<Etapa>{Etapa::abriendo, Etapa::analizando, Etapa::bajando_base});
+    c.revisado.trabado.reset();
+  }
+  {
+    AntivirusContado av;
+    av.problemas = {antivirus::Problema::base_vencida, antivirus::Problema::ninguno};
+    int pedidas = 0;
+    const Corrida c = revisar_con(av, archivo, "clave", con_base(false, pedidas));
+    CHECK(c.revisado.motivo == Motivo::sin_base);
+    CHECK(pedidas == 1);
+    CHECK(av.analisis == 1);
+  }
+  CHECK(corridas(b.temporales.ruta) == 0);
+}
+
 }

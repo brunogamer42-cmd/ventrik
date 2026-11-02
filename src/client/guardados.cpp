@@ -27,7 +27,8 @@ constexpr std::uint16_t kVersionConArchivos = 10;
 constexpr std::size_t kTexto = 2 + kMaximoBytesNombre;
 constexpr std::size_t kAjuste = 10;
 constexpr std::size_t kHuella = std::tuple_size<cifrado::Huella::Bytes>::value;
-constexpr std::size_t kAMedias = 6 + 1 + 4 + 16 + 16 + 2 + protocolo::kMaximoBytesNombreArchivo + 8 + 32 + 2 + kMaximoBytesRuta;
+constexpr std::size_t kAMedias =
+    6 + kHuella + 1 + 4 + 16 + 16 + 2 + protocolo::kMaximoBytesNombreArchivo + 8 + 32 + 2 + kMaximoBytesRuta;
 static_assert(kMaximoArchivoGuardados >=
               13 + kTexto + kMaximoServidoresGuardados *
                                 (6 + kHuella + 2 * kTexto + 14 + kMaximoLeidosPorServidor * 8 +
@@ -206,6 +207,10 @@ bool leer_a_medias(protocolo::Lector& lector, std::vector<TransferenciaGuardada>
     TransferenciaGuardada una;
     una.servidor.ipv4 = lector.leer_u32();
     una.servidor.puerto = lector.leer_u16();
+    const auto huella_servidor = lector.leer_bytes(una.huella_servidor.size());
+    if (lector.ok()) {
+      std::copy(huella_servidor.begin(), huella_servidor.end(), una.huella_servidor.begin());
+    }
     una.subida = lector.leer_booleano();
     una.canal = lector.leer_u32();
     const auto archivo = lector.leer_bytes(una.archivo.size());
@@ -233,6 +238,7 @@ void escribir_a_medias(protocolo::Escritor& escritor, const std::vector<Transfer
   for (const TransferenciaGuardada& una : a_medias) {
     escritor.escribir_u32(una.servidor.ipv4);
     escritor.escribir_u16(una.servidor.puerto);
+    escritor.escribir_bytes(una.huella_servidor);
     escritor.escribir_booleano(una.subida);
     escritor.escribir_u32(una.canal);
     escritor.escribir_bytes(una.archivo);
@@ -607,23 +613,24 @@ bool es_valida(const TransferenciaGuardada& transferencia) {
          tipos::es_nombre_de_archivo_valido(transferencia.nombre) &&
          protocolo::es_tamano_de_archivo_valido(transferencia.tamano) && !transferencia.ruta.empty() &&
          transferencia.ruta.size() <= kMaximoBytesRuta && es_utf8_valido(transferencia.ruta) &&
+         transferencia.huella_servidor != cifrado::Huella::Bytes{} &&
          (!transferencia.subida || transferencia.canal != 0);
 }
 
-std::vector<TransferenciaGuardada> a_medias_de(const Guardados& guardados, const red::Direccion& servidor) {
+std::vector<TransferenciaGuardada> a_medias_de(const Guardados& guardados, const ServidorGuardado& servidor) {
   std::vector<TransferenciaGuardada> resultado;
   for (const TransferenciaGuardada& una : guardados.a_medias) {
-    if (una.servidor == servidor) {
+    if (una.servidor == servidor.direccion && conoce_huella(servidor, una.huella_servidor)) {
       resultado.push_back(una);
     }
   }
   return resultado;
 }
 
-void poner_a_medias(Guardados& guardados, const red::Direccion& servidor, std::vector<TransferenciaGuardada> nuevas) {
+void poner_a_medias(Guardados& guardados, const ServidorGuardado& servidor, std::vector<TransferenciaGuardada> nuevas) {
   auto& a_medias = guardados.a_medias;
   a_medias.erase(std::remove_if(a_medias.begin(), a_medias.end(),
-                                [&servidor](const TransferenciaGuardada& una) { return una.servidor == servidor; }),
+                                [&servidor](const TransferenciaGuardada& una) { return una.servidor == servidor.direccion; }),
                  a_medias.end());
   std::size_t subidas = 0;
   std::size_t bajadas = 0;
@@ -631,7 +638,8 @@ void poner_a_medias(Guardados& guardados, const red::Direccion& servidor, std::v
     ++(una.subida ? subidas : bajadas);
   }
   for (TransferenciaGuardada& una : nuevas) {
-    if (!es_valida(una) || !(una.servidor == servidor)) {
+    una.huella_servidor = servidor.huella;
+    if (!es_valida(una) || !(una.servidor == servidor.direccion)) {
       continue;
     }
     std::size_t& cuantas = una.subida ? subidas : bajadas;

@@ -458,7 +458,7 @@ TEST_CASE("estres: muchas identidades nuevas suben a la vez" * doctest::skip()) 
     }
   }
   MESSAGE("identidades nuevas que subieron: " << subieron << "/" << cuantos
-                                              << (multi_ip ? " (IP distinta)" : " (misma IP)"));
+                                              << std::string(multi_ip ? " (IP distinta)" : " (misma IP)"));
   CHECK(subieron >= 1);
   CHECK(a.canario_ok());
 }

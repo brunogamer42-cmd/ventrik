@@ -115,7 +115,8 @@ std::vector<VistaDeArchivo> MotorDeArchivos::vistas() const {
   for (const auto& [id, t] : transferencias_) {
     if (!t.base) {
       lista.push_back(
-          {t.id, t.subida, t.canal, t.archivo, t.nombre, t.tamano, t.hecho, t.fase, t.falla, t.motivo, t.estado, t.ruta});
+          {t.id, t.subida, t.canal, t.archivo, t.nombre, t.tamano, t.hecho, t.fase, t.falla, t.motivo, t.estado, t.ruta,
+           t.sin_marca});
     }
   }
   return lista;
@@ -157,7 +158,7 @@ std::uint32_t MotorDeArchivos::subir(PedidoDeSubida pedido) {
   t->ruta = std::move(pedido.ruta);
   t->numero = pedido.retomar;
   t->huella_vieja = pedido.huella;
-  t->paso = pedido.pide_contrasena ? Paso::contrasena : Paso::preparar;
+  t->paso = (pedido.pide_contrasena || pedido.preguntar) ? Paso::contrasena : Paso::preparar;
   t->fase = pedido.pide_contrasena ? Fase::contrasena : Fase::preparando;
   return t->id;
 }
@@ -220,6 +221,22 @@ void MotorDeArchivos::con_contrasena(std::uint32_t id, antivirus::Manija trabado
   t.tamano = tamano;
   t.paso = Paso::preparar;
   t.fase = Fase::preparando;
+  ++cambios_;
+}
+
+void MotorDeArchivos::decidir_contrasena(std::uint32_t id, bool pide) {
+  const auto encontrada = transferencias_.find(id);
+  if (encontrada == transferencias_.end() || encontrada->second.paso != Paso::contrasena) {
+    return;
+  }
+  Transferencia& t = encontrada->second;
+  if (pide) {
+    t.paso = Paso::contrasena;
+    t.fase = Fase::contrasena;
+  } else {
+    t.paso = Paso::preparar;
+    t.fase = Fase::preparando;
+  }
   ++cambios_;
 }
 
@@ -625,6 +642,11 @@ void MotorDeArchivos::terminar_bajada(Transferencia& t) {
   }
   t.manija.reset();
   const std::wstring parte = t.ruta + kExtensionParte;
+  const bool marcado = opciones_.marcar ? opciones_.marcar(parte) : marcar_de_internet(parte);
+  if (!existe_archivo(parte)) {
+    fallar(t, Falla::windows_lo_bloqueo);
+    return;
+  }
   std::wstring destino = t.ruta;
   if (!MoveFileExW(parte.c_str(), destino.c_str(), MOVEFILE_WRITE_THROUGH)) {
     const auto otra = ruta_para_guardar(opciones_.carpeta, t.nombre, existe_archivo);
@@ -636,11 +658,7 @@ void MotorDeArchivos::terminar_bajada(Transferencia& t) {
     destino = *otra;
   }
   t.ruta = destino;
-  const bool marcado = opciones_.marcar ? opciones_.marcar(destino) : marcar_de_internet(destino);
-  if (!marcado && !existe_archivo(destino)) {
-    fallar(t, Falla::windows_lo_bloqueo);
-    return;
-  }
+  t.sin_marca = !marcado;
   t.paso = Paso::hecho;
   t.fase = Fase::lista;
   ++bajadas_listas_;

@@ -177,7 +177,9 @@ TEST_CASE("Tipos que no se aceptan") {
 
 TEST_CASE("Archivos peligrosos") {
   for (const char* nombre :
-       {"a.exe", "a.EXE", "b.js", "c.ps1", "d.iso", "e.html", "f.scr", "g.bat", "h.msi", "i.dll", "j.lnk", "k.library-ms"}) {
+       {"a.exe", "a.EXE", "b.js", "c.ps1", "d.iso", "e.html", "f.scr", "g.bat", "h.msi", "i.dll", "j.lnk", "k.library-ms",
+        "escritorio.rdp", "consulta.iqy", "planilla.slk", "app.appinstaller", "parche.msu", "notas.one", "notas.onepkg",
+        "raiz.cer", "busqueda.search-ms", "atajo.xnk", "programa.pyzw"}) {
     CAPTURE(nombre);
     CHECK(ventrik::tipos::es_peligroso(nombre));
   }
