@@ -34,6 +34,20 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
     total += static_cast<std::uint64_t>(ventrik::tipos::contrasena_por_cabecera(real, cabecera));
     total += static_cast<std::uint64_t>(ventrik::tipos::contrasena_por_cabecera(real, todo));
   }
+  if (largo >= 2) {
+    ventrik::antivirus::ResultadoDeCaja caja;
+    caja.fin = static_cast<ventrik::antivirus::FinDeCaja>(datos[0] % 8);
+    caja.codigo = static_cast<std::uint32_t>(datos[1]);
+    const std::string_view resto = texto.substr(2);
+    const auto pos = resto.find('\0');
+    if (pos != std::string_view::npos) {
+      caja.salida = std::string(resto.substr(0, pos));
+      caja.errores = std::string(resto.substr(pos + 1));
+    } else {
+      caja.salida = std::string(resto);
+    }
+    total += static_cast<std::uint64_t>(ventrik::cliente::pide_contrasena_segun_la_lista(caja) ? 1 : 0);
+  }
   if (total == 0x123456789ull) {
     return 1;
   }

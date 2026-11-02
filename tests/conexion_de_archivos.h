@@ -1,7 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -57,7 +59,8 @@ inline std::vector<std::uint8_t> contenido_de_prueba(std::size_t largo, std::uin
 
 class ConexionDeArchivosDePrueba {
  public:
-  ConexionDeArchivosDePrueba(const ServidorDePrueba& servidor, const ventrik::protocolo::Pase32& pase,
+  template <typename Servidor>
+  ConexionDeArchivosDePrueba(const Servidor& servidor, const ventrik::protocolo::Pase32& pase,
                              const ventrik::red::Direccion* origen = nullptr)
       : config_(ventrik::cifrado::ConfigTls::para_programa()),
         canal_(ventrik::red::conectar(servidor.direccion(), std::chrono::milliseconds(2000), nullptr, origen)) {
@@ -179,5 +182,104 @@ class ConexionDeArchivosDePrueba {
   std::vector<std::uint8_t> guardado_;
   std::uint16_t ultimo_tipo_ = 0;
 };
+
+inline ventrik::protocolo::Pase32 pedir_pase(Cliente& cliente) {
+  cliente.ordenar(ventrik::protocolo::PedirPase{});
+  const auto pase = cliente.esperar<ventrik::protocolo::Pase>();
+  REQUIRE(pase);
+  return pase->pase;
+}
+
+struct Subida {
+  std::optional<ventrik::protocolo::SubidaAceptada> aceptada;
+  std::optional<ventrik::protocolo::Terminada> terminada;
+  std::optional<ventrik::protocolo::Rechazada> rechazada;
+};
+
+inline Subida subir(ConexionDeArchivosDePrueba& conexion, std::uint32_t numero, std::uint32_t canal,
+                    const std::string& nombre, const std::vector<std::uint8_t>& datos,
+                    std::optional<ventrik::protocolo::HuellaArchivo> huella = {},
+                    std::optional<ventrik::protocolo::NumeroDeSubida> retomar = {}, std::uint64_t parar_en = ~0ull) {
+  using namespace ventrik::protocolo;
+  Subir pedido;
+  pedido.transferencia = numero;
+  pedido.canal = canal;
+  pedido.nombre = nombre;
+  pedido.tamano = datos.size();
+  pedido.huella = huella ? *huella : huella_de(datos);
+  pedido.retomar = retomar;
+  conexion.mandar(pedido);
+  Subida resultado;
+  const auto respuesta = conexion.siguiente();
+  REQUIRE(respuesta);
+  if (respuesta->tipo == static_cast<std::uint16_t>(TipoMensaje::rechazada)) {
+    resultado.rechazada = leer_mensaje<Rechazada>(respuesta->cuerpo);
+    return resultado;
+  }
+  REQUIRE(respuesta->tipo == static_cast<std::uint16_t>(TipoMensaje::subida_aceptada));
+  resultado.aceptada = leer_mensaje<SubidaAceptada>(respuesta->cuerpo);
+  REQUIRE(resultado.aceptada);
+  for (std::uint64_t desde = resultado.aceptada->desde; desde < datos.size() && desde < parar_en; desde += kBytesPedazo) {
+    Pedazo pedazo;
+    pedazo.transferencia = numero;
+    pedazo.desde = desde;
+    const std::size_t largo = static_cast<std::size_t>(std::min<std::uint64_t>(kBytesPedazo, datos.size() - desde));
+    pedazo.datos.assign(datos.begin() + static_cast<std::ptrdiff_t>(desde),
+                        datos.begin() + static_cast<std::ptrdiff_t>(desde + largo));
+    conexion.mandar(pedazo);
+    const auto confirmado = conexion.esperar<RecibidoHasta>();
+    REQUIRE(confirmado);
+    CHECK(confirmado->hasta == desde + largo);
+  }
+  if (parar_en < datos.size()) {
+    return resultado;
+  }
+  const auto final = conexion.siguiente();
+  REQUIRE(final);
+  if (final->tipo == static_cast<std::uint16_t>(TipoMensaje::rechazada)) {
+    resultado.rechazada = leer_mensaje<Rechazada>(final->cuerpo);
+  } else {
+    REQUIRE(final->tipo == static_cast<std::uint16_t>(TipoMensaje::terminada));
+    resultado.terminada = leer_mensaje<Terminada>(final->cuerpo);
+  }
+  return resultado;
+}
+
+inline std::optional<std::vector<std::uint8_t>> bajar(ConexionDeArchivosDePrueba& conexion, std::uint32_t numero,
+                                                       const ventrik::protocolo::IdArchivo& id,
+                                                       std::optional<ventrik::protocolo::Rechazada>* rechazo = nullptr) {
+  using namespace ventrik::protocolo;
+  conexion.mandar(Bajar{numero, id, 0});
+  const auto respuesta = conexion.siguiente();
+  REQUIRE(respuesta);
+  if (respuesta->tipo == static_cast<std::uint16_t>(TipoMensaje::rechazada)) {
+    if (rechazo != nullptr) {
+      *rechazo = leer_mensaje<Rechazada>(respuesta->cuerpo);
+    }
+    return std::nullopt;
+  }
+  REQUIRE(respuesta->tipo == static_cast<std::uint16_t>(TipoMensaje::bajada_aceptada));
+  const auto aceptada = leer_mensaje<BajadaAceptada>(respuesta->cuerpo);
+  REQUIRE(aceptada);
+  std::vector<std::uint8_t> datos;
+  while (datos.size() < aceptada->tamano) {
+    const auto marco = conexion.siguiente();
+    REQUIRE(marco);
+    if (marco->tipo == static_cast<std::uint16_t>(TipoMensaje::rechazada)) {
+      if (rechazo != nullptr) {
+        *rechazo = leer_mensaje<Rechazada>(marco->cuerpo);
+      }
+      return std::nullopt;
+    }
+    REQUIRE(marco->tipo == static_cast<std::uint16_t>(TipoMensaje::pedazo));
+    const auto pedazo = leer_mensaje<Pedazo>(marco->cuerpo);
+    REQUIRE(pedazo);
+    REQUIRE(pedazo->desde == datos.size());
+    datos.insert(datos.end(), pedazo->datos.begin(), pedazo->datos.end());
+    conexion.mandar(RecibidoHasta{numero, datos.size()});
+  }
+  CHECK(huella_de(datos) == aceptada->huella);
+  return datos;
+}
 
 }

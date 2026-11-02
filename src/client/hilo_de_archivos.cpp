@@ -313,7 +313,7 @@ bool HiloDeArchivos::hay_que_pedir_contrasena(const std::wstring& ruta) {
   if (h == INVALID_HANDLE_VALUE) {
     return false;
   }
-  const antivirus::Manija archivo(h);
+  antivirus::Manija archivo(h);
   const auto largo = largo_de(archivo.get());
   if (!largo) {
     return false;
@@ -323,8 +323,13 @@ bool HiloDeArchivos::hay_que_pedir_contrasena(const std::wstring& ruta) {
     return false;
   }
   const auto reconocido = tipos::reconocer(cabecera);
-  return tipos::es_comprimido(reconocido.real) &&
-         tipos::contrasena_por_cabecera(reconocido.real, cabecera) == tipos::Contrasena::si;
+  if (!tipos::es_comprimido(reconocido.real)) {
+    return false;
+  }
+  const tipos::Contrasena por_cabecera = tipos::contrasena_por_cabecera(reconocido.real, cabecera);
+  archivo.reset();
+  return por_cabecera == tipos::Contrasena::si ||
+         (por_cabecera == tipos::Contrasena::no_se_sabe && siete_zip_pide_contrasena(ruta, opciones_.comprimidos));
 }
 
 void HiloDeArchivos::revisar(std::uint32_t id, cifrado::Secreto secreto) {

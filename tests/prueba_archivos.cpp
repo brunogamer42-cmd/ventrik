@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -41,6 +42,29 @@ class AntivirusDePrueba : public ventrik::antivirus::Antivirus {
   }
   EstadoAntivirus estado() override { return EstadoAntivirus::listo; }
   std::uint64_t fecha_de_la_base_ms() override { return 1; }
+};
+
+class AntivirusLento : public ventrik::antivirus::Antivirus {
+ public:
+  ventrik::antivirus::Problema analizar(const std::vector<ventrik::antivirus::ArchivoAAnalizar>& tanda,
+                                        std::vector<ventrik::antivirus::Resultado>& resultados) override {
+    empezados_ += static_cast<int>(tanda.size());
+    while (!soltar_.load()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    for (std::size_t i = 0; i < tanda.size(); ++i) {
+      resultados.push_back(ventrik::antivirus::Resultado{ventrik::antivirus::Conclusion::limpio, ""});
+    }
+    return ventrik::antivirus::Problema::ninguno;
+  }
+  EstadoAntivirus estado() override { return EstadoAntivirus::listo; }
+  std::uint64_t fecha_de_la_base_ms() override { return 1; }
+  void soltar() { soltar_.store(true); }
+  int empezados() const { return empezados_.load(); }
+
+ private:
+  std::atomic<bool> soltar_{false};
+  std::atomic<int> empezados_{0};
 };
 
 struct Montaje {
@@ -88,106 +112,11 @@ void modo_del_clamscan(const Montaje& montaje, const std::string& modo) {
 
 std::vector<std::uint8_t> bytes_de(const std::string& texto) { return std::vector<std::uint8_t>(texto.begin(), texto.end()); }
 
-Pase32 pedir_pase(Cliente& cliente) {
-  cliente.ordenar(PedirPase{});
-  const auto pase = cliente.esperar<Pase>();
-  REQUIRE(pase);
-  return pase->pase;
-}
-
 std::uint32_t canal_de_texto(Cliente& dueno) {
   dueno.ordenar(CrearCanal{"charla", TipoCanal::texto, false});
   const auto creado = dueno.esperar<CanalCreado>([](const CanalCreado& c) { return c.canal.nombre == "charla"; });
   REQUIRE(creado);
   return creado->canal.id;
-}
-
-struct Subida {
-  std::optional<SubidaAceptada> aceptada;
-  std::optional<Terminada> terminada;
-  std::optional<Rechazada> rechazada;
-};
-
-Subida subir(ConexionDeArchivosDePrueba& conexion, std::uint32_t numero, std::uint32_t canal, const std::string& nombre,
-             const std::vector<std::uint8_t>& datos, std::optional<HuellaArchivo> huella = {},
-             std::optional<NumeroDeSubida> retomar = {}, std::uint64_t parar_en = ~0ull) {
-  Subir pedido;
-  pedido.transferencia = numero;
-  pedido.canal = canal;
-  pedido.nombre = nombre;
-  pedido.tamano = datos.size();
-  pedido.huella = huella ? *huella : huella_de(datos);
-  pedido.retomar = retomar;
-  conexion.mandar(pedido);
-  Subida resultado;
-  const auto respuesta = conexion.siguiente();
-  REQUIRE(respuesta);
-  if (respuesta->tipo == static_cast<std::uint16_t>(TipoMensaje::rechazada)) {
-    resultado.rechazada = leer_mensaje<Rechazada>(respuesta->cuerpo);
-    return resultado;
-  }
-  REQUIRE(respuesta->tipo == static_cast<std::uint16_t>(TipoMensaje::subida_aceptada));
-  resultado.aceptada = leer_mensaje<SubidaAceptada>(respuesta->cuerpo);
-  REQUIRE(resultado.aceptada);
-  for (std::uint64_t desde = resultado.aceptada->desde; desde < datos.size() && desde < parar_en; desde += kBytesPedazo) {
-    Pedazo pedazo;
-    pedazo.transferencia = numero;
-    pedazo.desde = desde;
-    const std::size_t largo = static_cast<std::size_t>(std::min<std::uint64_t>(kBytesPedazo, datos.size() - desde));
-    pedazo.datos.assign(datos.begin() + static_cast<std::ptrdiff_t>(desde),
-                        datos.begin() + static_cast<std::ptrdiff_t>(desde + largo));
-    conexion.mandar(pedazo);
-    const auto confirmado = conexion.esperar<RecibidoHasta>();
-    REQUIRE(confirmado);
-    CHECK(confirmado->hasta == desde + largo);
-  }
-  if (parar_en < datos.size()) {
-    return resultado;
-  }
-  const auto final = conexion.siguiente();
-  REQUIRE(final);
-  if (final->tipo == static_cast<std::uint16_t>(TipoMensaje::rechazada)) {
-    resultado.rechazada = leer_mensaje<Rechazada>(final->cuerpo);
-  } else {
-    REQUIRE(final->tipo == static_cast<std::uint16_t>(TipoMensaje::terminada));
-    resultado.terminada = leer_mensaje<Terminada>(final->cuerpo);
-  }
-  return resultado;
-}
-
-std::optional<std::vector<std::uint8_t>> bajar(ConexionDeArchivosDePrueba& conexion, std::uint32_t numero,
-                                                const IdArchivo& id, std::optional<Rechazada>* rechazo = nullptr) {
-  conexion.mandar(Bajar{numero, id, 0});
-  const auto respuesta = conexion.siguiente();
-  REQUIRE(respuesta);
-  if (respuesta->tipo == static_cast<std::uint16_t>(TipoMensaje::rechazada)) {
-    if (rechazo != nullptr) {
-      *rechazo = leer_mensaje<Rechazada>(respuesta->cuerpo);
-    }
-    return std::nullopt;
-  }
-  REQUIRE(respuesta->tipo == static_cast<std::uint16_t>(TipoMensaje::bajada_aceptada));
-  const auto aceptada = leer_mensaje<BajadaAceptada>(respuesta->cuerpo);
-  REQUIRE(aceptada);
-  std::vector<std::uint8_t> datos;
-  while (datos.size() < aceptada->tamano) {
-    const auto marco = conexion.siguiente();
-    REQUIRE(marco);
-    if (marco->tipo == static_cast<std::uint16_t>(TipoMensaje::rechazada)) {
-      if (rechazo != nullptr) {
-        *rechazo = leer_mensaje<Rechazada>(marco->cuerpo);
-      }
-      return std::nullopt;
-    }
-    REQUIRE(marco->tipo == static_cast<std::uint16_t>(TipoMensaje::pedazo));
-    const auto pedazo = leer_mensaje<Pedazo>(marco->cuerpo);
-    REQUIRE(pedazo);
-    REQUIRE(pedazo->desde == datos.size());
-    datos.insert(datos.end(), pedazo->datos.begin(), pedazo->datos.end());
-    conexion.mandar(RecibidoHasta{numero, datos.size()});
-  }
-  CHECK(huella_de(datos) == aceptada->huella);
-  return datos;
 }
 
 std::optional<MensajeChat> publicado(Cliente& cliente) {
@@ -1034,4 +963,78 @@ TEST_CASE("La base se actualiza una vez por dia, de preferencia sin nadie en la 
   CHECK_FALSE(toca_actualizar_la_base(ahora, ahora - 49 * hora, ahora + 1, false));
   CHECK(toca_actualizar_la_base(ahora, ahora - 49 * hora, ahora, false));
   CHECK_FALSE(toca_actualizar_la_base(ahora, ahora + hora, 0, false));
+}
+
+TEST_CASE("Con antivirus: tres virus seguidos frenan las subidas de esa identidad y el servidor sigue vivo") {
+  Montaje montaje([](ventrik::servidor::Opciones& opciones) {
+    opciones.seguridad = con_antivirus();
+    opciones.archivos.antivirus = [](const ventrik::servidor::ContextoDelAntivirus&) {
+      return std::make_unique<AntivirusDePrueba>();
+    };
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  CHECK(ana.esperar<PoliticaDeArchivos>([](const PoliticaDeArchivos& p) { return p.antivirus; }));
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  Cliente beto(*montaje.servidor, "Beto");
+  beto.entrar();
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(beto));
+  REQUIRE(conexion.abierta());
+  for (int i = 0; i < 3; ++i) {
+    const std::string nombre = "virus" + std::to_string(i) + ".txt";
+    const auto subida = subir(conexion, static_cast<std::uint32_t>(1 + i), canal, nombre, bytes_de("contiene un VIRUS malo"));
+    REQUIRE(subida.terminada);
+    CHECK(beto.esperar<EstadoDeArchivo>([&](const EstadoDeArchivo& e) {
+      return e.archivo == subida.terminada->archivo && e.estado == static_cast<std::uint8_t>(EstadoArchivo::bloqueado);
+    }));
+  }
+  const auto cuarta = subir(conexion, 4, canal, "otro.txt", bytes_de("texto comun"));
+  REQUIRE(cuarta.rechazada);
+  CHECK(cuarta.rechazada->motivo == MotivoNegado::subidas_bloqueadas);
+  CHECK(ana.esperar<AvisoDeSeguridad>([](const AvisoDeSeguridad& a) { return a.tipo == Seguridad::archivo_bloqueado; }));
+}
+
+TEST_CASE("Con antivirus: la cuarentena llena rechaza más subidas y el servidor sigue vivo") {
+  struct Compartido : ventrik::antivirus::Antivirus {
+    explicit Compartido(AntivirusLento& real) : real_(real) {}
+    ventrik::antivirus::Problema analizar(const std::vector<ventrik::antivirus::ArchivoAAnalizar>& t,
+                                          std::vector<ventrik::antivirus::Resultado>& r) override {
+      return real_.analizar(t, r);
+    }
+    EstadoAntivirus estado() override { return real_.estado(); }
+    std::uint64_t fecha_de_la_base_ms() override { return real_.fecha_de_la_base_ms(); }
+    AntivirusLento& real_;
+  };
+  AntivirusLento lento;
+  Montaje montaje([&lento](ventrik::servidor::Opciones& opciones) {
+    opciones.seguridad = con_antivirus();
+    opciones.archivos.cuarentena_archivos = 2;
+    opciones.archivos.antivirus = [&lento](const ventrik::servidor::ContextoDelAntivirus&) {
+      return std::unique_ptr<ventrik::antivirus::Antivirus>(new Compartido(lento));
+    };
+  });
+  Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
+  ana.entrar();
+  CHECK(ana.esperar<PoliticaDeArchivos>([](const PoliticaDeArchivos& p) { return p.antivirus; }));
+  const std::uint32_t canal = canal_de_texto(ana);
+  ana.ordenar(MirarCanal{canal});
+  Cliente beto(*montaje.servidor, "Beto");
+  beto.entrar();
+  ConexionDeArchivosDePrueba conexion(*montaje.servidor, pedir_pase(beto));
+  REQUIRE(conexion.abierta());
+  REQUIRE(subir(conexion, 1, canal, "uno.txt", bytes_de("archivo uno")).terminada);
+  REQUIRE(subir(conexion, 2, canal, "dos.txt", bytes_de("archivo dos")).terminada);
+  REQUIRE(esperar_que([&] { return lento.empezados() >= 1; }, std::chrono::seconds(10)));
+  const auto tercera = subir(conexion, 3, canal, "tres.txt", bytes_de("archivo tres"));
+  REQUIRE(tercera.rechazada);
+  CHECK(tercera.rechazada->motivo == MotivoNegado::cuarentena_llena);
+  lento.soltar();
+  CHECK(esperar_que(
+      [&] {
+        return ana.esperar<MensajeChat>([](const MensajeChat& m) { return m.adjunto.has_value(); },
+                                        std::chrono::milliseconds(200))
+            .has_value();
+      },
+      std::chrono::seconds(10)));
 }

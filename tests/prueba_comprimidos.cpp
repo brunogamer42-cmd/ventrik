@@ -689,6 +689,32 @@ TEST_CASE("Cancelar antes de abrir no abre nada") {
   CHECK(corridas(b.temporales.ruta) == 0);
 }
 
+TEST_CASE("Un 7z sin contrasena en la cabecera: 7-Zip dice si la pide") {
+  Banco b;
+  REQUIRE(b.listo);
+  CHECK(siete_zip_pide_contrasena(b.comprimido("bien\nclave\n"), b.opciones()));
+  CHECK(siete_zip_pide_contrasena(b.comprimido("bien\n"), b.opciones()));
+  CHECK_FALSE(siete_zip_pide_contrasena(b.comprimido("sin_cifrar\n"), b.opciones()));
+  CHECK_FALSE(siete_zip_pide_contrasena(b.comprimido("basura\n"), b.opciones()));
+  auto sin_huellas = b.opciones();
+  sin_huellas.siete_zip.huellas = {};
+  CHECK_FALSE(siete_zip_pide_contrasena(b.comprimido("bien\nclave\n"), sin_huellas));
+  CHECK(corridas(b.temporales.ruta) == 0);
+  const auto lista = [](antivirus::FinDeCaja fin, std::uint32_t codigo, std::string salida, std::string errores) {
+    antivirus::ResultadoDeCaja r;
+    r.fin = fin;
+    r.codigo = codigo;
+    r.salida = std::move(salida);
+    r.errores = std::move(errores);
+    return pide_contrasena_segun_la_lista(r);
+  };
+  CHECK_FALSE(lista(antivirus::FinDeCaja::tiempo, 0, "", "Wrong password"));
+  CHECK(lista(antivirus::FinDeCaja::termino, 2, "", "ERROR: x.7z : Cannot open encrypted archive. Wrong password?"));
+  CHECK(lista(antivirus::FinDeCaja::termino, 255, "Enter password (will not be echoed):", "Break signaled"));
+  CHECK_FALSE(lista(antivirus::FinDeCaja::termino, 2, "Archive size: 100\n", "Error code"));
+  CHECK_FALSE(lista(antivirus::FinDeCaja::termino, 0, "esto no es una lista", ""));
+}
+
 TEST_CASE("La carpeta temporal desaparece siempre y solo se borra lo suyo") {
   Banco b;
   REQUIRE(b.listo);
@@ -932,6 +958,29 @@ TEST_CASE("7-Zip de verdad: una contrasena con enie pasa por el cano en UTF-8") 
   buena.revisado.trabado.reset();
   const Corrida mala = revisar(b, ruta, "pano", opciones_reales(b), b.entorno());
   CHECK(mala.revisado.motivo == Motivo::contrasena_equivocada);
+  CHECK(corridas(b.temporales.ruta) == 0);
+}
+
+TEST_CASE("7-Zip de verdad: un 7z con contrasena se reconoce aunque la cabecera no lo diga") {
+  if (!hay_7zip_real()) {
+    MESSAGE("Sin 7-Zip de verdad: se saltea");
+    return;
+  }
+  Banco b;
+  REQUIRE(b.listo);
+  const std::wstring fuente = armar_fuente(b);
+  const std::wstring visible = armar(b, L"visible.7z", {L"-t7z", L"-pclave1"}, fuente);
+  const std::wstring oculto = armar(b, L"oculto.7z", {L"-t7z", L"-pclave1", L"-mhe=on"}, fuente);
+  const std::wstring plano = armar(b, L"plano.7z", {L"-t7z"}, fuente);
+  for (const std::wstring& ruta : {visible, oculto, plano}) {
+    cifrado::Secreto leido;
+    REQUIRE(leer_archivo(ruta, 4096 * 1024, leido) == LecturaArchivo::leido);
+    const gsl::span<const std::uint8_t> cabecera = leido.bytes().first(std::min<std::size_t>(4096, leido.size()));
+    CHECK(tipos::contrasena_por_cabecera(tipos::reconocer(cabecera).real, cabecera) == tipos::Contrasena::no_se_sabe);
+  }
+  CHECK(siete_zip_pide_contrasena(visible, opciones_reales(b)));
+  CHECK(siete_zip_pide_contrasena(oculto, opciones_reales(b)));
+  CHECK_FALSE(siete_zip_pide_contrasena(plano, opciones_reales(b)));
   CHECK(corridas(b.temporales.ruta) == 0);
 }
 

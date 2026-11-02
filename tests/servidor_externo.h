@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "common/archivos.h"
 #include "common/cifrado/codigo_dueno.h"
@@ -30,11 +31,10 @@ inline std::uint16_t puerto_libre() {
 
 class ServidorExterno {
  public:
-  ServidorExterno(const std::wstring& exe, const std::wstring& carpeta)
+  ServidorExterno(const std::wstring& exe, const std::wstring& carpeta, std::vector<std::wstring> extra = {})
       : carpeta_(carpeta),
         puerto_(puerto_libre()),
-        proceso_(exe, {L"--carpeta", carpeta, L"--puerto", std::to_wstring(puerto_), L"--local"},
-                 carpeta + L"\\salida.txt") {
+        proceso_(exe, argumentos(carpeta, puerto_, extra), carpeta + L"\\salida.txt") {
     const std::string listo = std::string(ventrik::texto(ventrik::idioma_de_windows(), ventrik::Clave::servidor_puerto)) +
                               " " + std::to_string(puerto_) + "\r\n";
     REQUIRE(esperar_que([&] { return salida().find(listo) != std::string::npos || !proceso_.vivo(); }, 20s));
@@ -60,6 +60,13 @@ class ServidorExterno {
   }
 
  private:
+  static std::vector<std::wstring> argumentos(const std::wstring& carpeta, std::uint16_t puerto,
+                                              const std::vector<std::wstring>& extra) {
+    std::vector<std::wstring> args = {L"--carpeta", carpeta, L"--puerto", std::to_wstring(puerto), L"--local"};
+    args.insert(args.end(), extra.begin(), extra.end());
+    return args;
+  }
+
   std::wstring carpeta_;
   std::uint16_t puerto_;
   Proceso proceso_;

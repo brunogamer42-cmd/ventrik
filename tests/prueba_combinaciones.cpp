@@ -15,6 +15,7 @@
 #include "client/ui/ventana.h"
 #include "cliente_de_prueba.h"
 #include "common/utf.h"
+#include "conexion_de_archivos.h"
 #include "servidor_externo.h"
 #include "sonido_de_prueba.h"
 #include <doctest/doctest.h>
@@ -70,6 +71,23 @@ void mirar(Cliente& cliente, std::uint32_t canal) {
   cliente.ordenar(MirarCanal{canal});
   cliente.ordenar(PedirHistorial{canal, 0});
   REQUIRE(cliente.esperar<Historial>());
+}
+
+void probar_subir_y_bajar(const ServidorExterno& servidor, Cliente& dueno) {
+  dueno.ordenar(CrearCanal{"archivos", TipoCanal::texto, false});
+  const auto creado = dueno.esperar<CanalCreado>([](const CanalCreado& c) { return c.canal.nombre == "archivos"; });
+  REQUIRE(creado);
+  const std::uint32_t canal = creado->canal.id;
+  dueno.ordenar(MirarCanal{canal});
+  ConexionDeArchivosDePrueba conexion(servidor, prueba::pedir_pase(dueno));
+  REQUIRE(conexion.abierta());
+  const auto datos = prueba::contenido_de_prueba(3 * kBytesPedazo + 77, 21);
+  const auto subida = prueba::subir(conexion, 1, canal, "archivo.bin", datos);
+  REQUIRE(subida.terminada);
+  REQUIRE(dueno.esperar<MensajeChat>([](const MensajeChat& m) { return m.adjunto.has_value(); }));
+  const auto bajados = prueba::bajar(conexion, 2, subida.terminada->archivo);
+  REQUIRE(bajados);
+  CHECK(*bajados == datos);
 }
 
 }
@@ -264,5 +282,13 @@ TEST_CASE("combinaciones: servidor y programa de verdad, de la misma versión o 
   PostMessageW(hwnd, WM_COMMAND, 1002, 0);
   CHECK(ventana.esperar_salida(15s) == DWORD{0});
   CHECK(ana.esperar<UsuarioSalio>([&](const UsuarioSalio& u) { return u.id == entro->usuario.id; }));
+  probar_subir_y_bajar(servidor, ana);
+  REQUIRE(ventrik::crear_carpetas(carpeta + L"\\cifrado"));
+  ServidorExterno cifrado(servidor_exe, carpeta + L"\\cifrado", {L"--cifrar-historial", L"si"});
+  Cliente duenio(cifrado.direccion(), cifrado.huella(), "Duenio", cifrado.codigo());
+  duenio.entrar();
+  REQUIRE(duenio.esperar<PoliticaDeArchivos>());
+  probar_subir_y_bajar(cifrado, duenio);
+  CHECK(cifrado.cerrar() == DWORD{0});
   CHECK(servidor.cerrar() == DWORD{0});
 }

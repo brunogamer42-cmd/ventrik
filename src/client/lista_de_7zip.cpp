@@ -128,6 +128,20 @@ bool es_contrasena_valida(std::string_view contrasena) {
   return true;
 }
 
+bool pide_contrasena_segun_la_lista(const antivirus::ResultadoDeCaja& lista) {
+  if (lista.fin != antivirus::FinDeCaja::termino) {
+    return false;
+  }
+  if (lista.errores.find("Wrong password") != std::string::npos) {
+    return true;
+  }
+  if (lista.codigo != 0) {
+    return lista.salida.find("Enter password") != std::string::npos;
+  }
+  const auto leida = leer_lista_de_7zip(lista.salida);
+  return leida.has_value() && leida->cifrado;
+}
+
 std::optional<ListaDe7zip> leer_lista_de_7zip(std::string_view salida) {
   if (salida.size() > kMaximoSalidaDe7zip) { return std::nullopt; }
 

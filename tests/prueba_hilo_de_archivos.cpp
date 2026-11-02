@@ -173,3 +173,50 @@ TEST_CASE("El hilo de archivos sube a un servidor real, se publica en el chat y 
   CHECK(termino);
   CHECK(leer_todo(descargas.ruta + L"\\informe.txt") == datos);
 }
+
+TEST_CASE("Un 7z con contraseña pide la contraseña aunque su cabecera no lo diga") {
+  namespace antivirus = ventrik::antivirus;
+  const antivirus::Programas siete{antivirus::carpeta_de_programas(antivirus::kCarpeta7zip), antivirus::huellas_de_7zip()};
+  if (antivirus::comprobar_programas(siete) != antivirus::Problema::ninguno) {
+    MESSAGE("Sin 7-Zip de verdad: se saltea");
+    return;
+  }
+  Lugar origen;
+  escribir(origen.ruta + L"\\a.txt", std::vector<std::uint8_t>(100, static_cast<std::uint8_t>('a')));
+  antivirus::PedidoDeCaja pedido;
+  pedido.programa = siete.carpeta + L"\\7z.exe";
+  pedido.argumentos = {L"a", L"-t7z", L"-pclave1", origen.ruta + L"\\x.7z", origen.ruta + L"\\a.txt"};
+  pedido.carpeta_de_trabajo = origen.ruta;
+  pedido.carpeta_escribible = origen.ruta;
+  pedido.tiempo_maximo = std::chrono::seconds(60);
+  const antivirus::ResultadoDeCaja resultado = antivirus::correr_en_caja(pedido);
+  REQUIRE(resultado.fin == antivirus::FinDeCaja::termino);
+  REQUIRE(resultado.codigo == 0);
+  cliente::OpcionesHilo opciones;
+  opciones.motor.carpeta = origen.ruta;
+  opciones.motor.tamano_maximo = 2147483647ull;
+  opciones.motor.espacio_libre = [](const std::wstring&) -> std::uint64_t { return 100ull << 30; };
+  opciones.motor.marcar = [](const std::wstring&) { return true; };
+  opciones.espera_minima = std::chrono::milliseconds(0);
+  opciones.espera_maxima = std::chrono::milliseconds(0);
+  opciones.comprimidos.siete_zip = siete;
+  opciones.comprimidos.carpeta_temporal = origen.ruta;
+  cliente::HiloDeArchivos hilo(opciones);
+  PoliticaDeArchivos politica;
+  politica.tamano_maximo = 1ull << 30;
+  politica.antivirus = true;
+  hilo.politica(politica);
+  hilo.subir(origen.ruta + L"\\x.7z", 7);
+  std::optional<cliente::PideContrasena> pide;
+  REQUIRE(esperar_que(
+      [&] {
+        auto novedades = hilo.tomar();
+        if (novedades.pide_contrasena) {
+          pide = novedades.pide_contrasena;
+        }
+        return pide.has_value();
+      },
+      std::chrono::seconds(20)));
+  CHECK(pide->nombre == "x.7z");
+  CHECK(pide->canal == 7u);
+}

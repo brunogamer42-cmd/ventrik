@@ -92,6 +92,10 @@ void vaciar_temporales_de_comprimidos(const std::wstring& carpeta);
 
 std::uint64_t espacio_libre_en(const std::wstring& carpeta);
 
+bool pide_contrasena_segun_la_lista(const antivirus::ResultadoDeCaja& lista);
+
+bool siete_zip_pide_contrasena(const std::wstring& comprimido, const OpcionesDeComprimido& opciones);
+
 Revisado revisar_comprimido(const std::wstring& comprimido, const cifrado::Secreto& contrasena,
                             antivirus::Antivirus& antivirus, const OpcionesDeComprimido& opciones,
                             const std::function<void(Etapa)>& avance, const std::atomic<bool>* cancelar = nullptr);

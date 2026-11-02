@@ -308,9 +308,10 @@ int como_7z(int cantidad, wchar_t** argumentos) {
         entrada(nombre.c_str(), "1", "A", "+");
       }
     } else {
+      const char* cifrada = modo == "sin_cifrar" ? "-" : "+";
       entrada("sub", "0", "D", "-");
-      entrada("a.txt", "5", modo == "enlace_lista" ? "AL" : "A", "+");
-      entrada("sub\\b.txt", "3", "A", "+");
+      entrada("a.txt", "5", modo == "enlace_lista" ? "AL" : "A", cifrada);
+      entrada("sub\\b.txt", "3", "A", cifrada);
     }
     return 0;
   }

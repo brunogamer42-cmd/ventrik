@@ -7,14 +7,18 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <windows.h>
 
 #include "client/conexion.h"
 #include "cliente_de_prueba.h"
+#include "client/puente_voz.h"
 #include "common/protocol/pedidos.h"
+#include "common/protocol/transferencias.h"
 #include "common/red/red.h"
+#include "conexion_de_archivos.h"
 #include "proceso_de_prueba.h"
 #include "server/base.h"
 #include "server/contrasena.h"
@@ -113,6 +117,63 @@ class Canario {
   int numero_ = 0;
 };
 
+std::wstring armar_carpeta(const std::wstring& sufijo) {
+  const auto servidor_exe = variable(L"VENTRIK_SERVIDOR");
+  const auto carpeta_base = variable(L"VENTRIK_CARPETA");
+  REQUIRE(!servidor_exe.empty());
+  REQUIRE(!carpeta_base.empty());
+  static std::atomic<int> corrida{0};
+  const auto carpeta = carpeta_base + L"\\" + sufijo + std::to_wstring(++corrida);
+  REQUIRE(ventrik::crear_carpetas(carpeta));
+  return carpeta;
+}
+
+struct AtaqueConArchivos {
+  std::wstring carpeta;
+  ServidorExterno servidor;
+  prueba::Cliente dueno;
+  std::uint32_t canal{};
+  int ping_ = 0;
+
+  explicit AtaqueConArchivos(const std::wstring& sufijo)
+      : carpeta(armar_carpeta(sufijo)),
+        servidor(variable(L"VENTRIK_SERVIDOR"), carpeta),
+        dueno(servidor.direccion(), servidor.huella(), "Jefe", servidor.codigo()) {
+    dueno.entrar();
+    REQUIRE(dueno.esperar<PoliticaDeArchivos>());
+    dueno.ordenar(CrearCanal{"archivos", TipoCanal::texto, false});
+    const auto creado = dueno.esperar<CanalCreado>();
+    REQUIRE(creado);
+    canal = creado->canal.id;
+    dueno.ordenar(MirarCanal{canal});
+  }
+
+  AtaqueConArchivos(const AtaqueConArchivos&) = delete;
+  AtaqueConArchivos& operator=(const AtaqueConArchivos&) = delete;
+
+  std::optional<long long> ida_y_vuelta(std::chrono::milliseconds limite) {
+    const std::string texto = "ping" + std::to_string(++ping_);
+    const auto desde = std::chrono::steady_clock::now();
+    dueno.ordenar(EnviarChat{canal, texto});
+    const auto eco = dueno.esperar<MensajeChat>([&](const MensajeChat& m) { return m.texto == texto; }, limite);
+    if (!eco) {
+      return std::nullopt;
+    }
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - desde).count();
+  }
+
+  bool canario_ok() { return ida_y_vuelta(std::chrono::seconds(5)).has_value() && servidor.proceso().vivo(); }
+};
+
+IdArchivo subir_y_publicar(AtaqueConArchivos& a, ConexionDeArchivosDePrueba& conexion, const std::string& nombre,
+                           const std::vector<std::uint8_t>& datos) {
+  const auto subida = prueba::subir(conexion, 1, a.canal, nombre, datos);
+  REQUIRE(subida.terminada);
+  const auto mensaje = a.dueno.esperar<MensajeChat>([&](const MensajeChat& m) { return m.adjunto.has_value(); });
+  REQUIRE(mensaje);
+  return mensaje->adjunto->id;
+}
+
 }
 
 TEST_CASE("estres: el servidor aguanta carga y ataques, y el canario sigue atendido" * doctest::skip()) {
@@ -135,9 +196,6 @@ TEST_CASE("estres: el servidor aguanta carga y ataques, y el canario sigue atend
   const std::size_t memoria_base = servidor.proceso().memoria_kb();
   const std::uint32_t manijas_base = servidor.proceso().manijas();
 
-  // Cada usuario simulado sale de una IP 127.0.x.y distinta para esquivar el tope por IP. XP deja atar
-  // esas IP pero no conectar desde ellas, así que la sonda intenta conectar de verdad al servidor desde
-  // una; si no puede (XP), todos salen de 127.0.0.1 y el tope por IP limita cuántos entran.
   const ventrik::red::Direccion sonda = origen_n(1);
   const bool multi_ip = ventrik::red::conectar(servidor.direccion(), 2s, nullptr, &sonda).valido();
   MESSAGE("IP de origen distinta por conexion, 1=si 127.0.x.y 0=todas 127.0.0.1: " << (multi_ip ? 1 : 0));
@@ -287,4 +345,188 @@ TEST_CASE("estres: muchas contraseñas equivocadas a la vez no frenan al canario
   CHECK(incorrectas.load() + ocupadas.load() > 0);
   CHECK(servidor.proceso().vivo());
   CHECK(servidor.cerrar() == DWORD{0});
+}
+
+TEST_CASE("estres: transferencias que nunca terminan no inflan al servidor" * doctest::skip()) {
+  AtaqueConArchivos a(L"colgadas");
+  REQUIRE(a.ida_y_vuelta(5s));
+  const std::size_t memoria_base = a.servidor.proceso().memoria_kb();
+  const std::uint32_t manijas_base = a.servidor.proceso().manijas();
+  ConexionDeArchivosDePrueba conexion(a.servidor, prueba::pedir_pase(a.dueno));
+  REQUIRE(conexion.abierta());
+  const auto datos = prueba::contenido_de_prueba(12 * kBytesPedazo, 7);
+  const IdArchivo id = subir_y_publicar(a, conexion, "grande.bin", datos);
+  const auto colgada = prueba::subir(conexion, 3, a.canal, "colgada.bin",
+                                     prueba::contenido_de_prueba(20 * kBytesPedazo, 3), {}, {}, 2 * kBytesPedazo);
+  REQUIRE(colgada.aceptada);
+  conexion.mandar(Bajar{2, id, 0});
+  REQUIRE(conexion.esperar<BajadaAceptada>());
+  std::size_t pedazos = 0;
+  while (conexion.esperar<Pedazo>(500ms)) {
+    ++pedazos;
+  }
+  CHECK(pedazos == kMaximoPedazosEnVuelo);
+  std::this_thread::sleep_for(2s);
+  const std::size_t memoria_fin = a.servidor.proceso().memoria_kb();
+  const std::uint32_t manijas_fin = a.servidor.proceso().manijas();
+  MESSAGE("colgadas: " << memoria_base / 1024 << " -> " << memoria_fin / 1024 << " MB, " << manijas_base << " -> "
+                       << manijas_fin << " manijas");
+  CHECK(a.canario_ok());
+  CHECK(manijas_fin < manijas_base + 256);
+}
+
+TEST_CASE("estres: marcos de archivos mentirosos echan al atacante o reciben Rechazada" * doctest::skip()) {
+  AtaqueConArchivos a(L"mentiras");
+  REQUIRE(a.canario_ok());
+  ConexionDeArchivosDePrueba rechazos(a.servidor, prueba::pedir_pase(a.dueno));
+  REQUIRE(rechazos.abierta());
+  const auto datos = prueba::contenido_de_prueba(12 * kBytesPedazo, 5);
+  const IdArchivo id = subir_y_publicar(a, rechazos, "real.bin", datos);
+  Subir retoma;
+  retoma.transferencia = 10;
+  retoma.canal = a.canal;
+  retoma.nombre = "real.bin";
+  retoma.tamano = datos.size();
+  retoma.huella = prueba::huella_de(datos);
+  retoma.retomar = NumeroDeSubida{};
+  rechazos.mandar(retoma);
+  const auto r1 = rechazos.esperar<Rechazada>();
+  REQUIRE(r1);
+  CHECK(r1->motivo == MotivoNegado::no_existe);
+  IdArchivo inventado{};
+  inventado[0] = 0xAB;
+  int rechazadas = 0;
+  for (std::uint32_t i = 0; i < 300u; ++i) {
+    rechazos.mandar(Bajar{static_cast<std::uint32_t>(100) + i, inventado, 0});
+    const auto r = rechazos.esperar<Rechazada>();
+    if (r && r->motivo == MotivoNegado::no_existe) {
+      ++rechazadas;
+    }
+  }
+  CHECK(rechazadas == 300);
+  CHECK(a.canario_ok());
+  ConexionDeArchivosDePrueba pedazo_malo(a.servidor, prueba::pedir_pase(a.dueno));
+  REQUIRE(pedazo_malo.abierta());
+  const auto parcial = prueba::subir(pedazo_malo, 1, a.canal, "parcial.bin",
+                                     prueba::contenido_de_prueba(4 * kBytesPedazo, 6), {}, {}, kBytesPedazo);
+  REQUIRE(parcial.aceptada);
+  Pedazo repetido;
+  repetido.transferencia = 1;
+  repetido.desde = 0;
+  repetido.datos = prueba::contenido_de_prueba(kBytesPedazo, 6);
+  pedazo_malo.mandar(repetido);
+  CHECK(pedazo_malo.cerrada());
+  CHECK(a.canario_ok());
+  ConexionDeArchivosDePrueba confirma_mal(a.servidor, prueba::pedir_pase(a.dueno));
+  REQUIRE(confirma_mal.abierta());
+  confirma_mal.mandar(Bajar{1, id, 0});
+  REQUIRE(confirma_mal.esperar<BajadaAceptada>());
+  confirma_mal.mandar(RecibidoHasta{1, datos.size()});
+  CHECK(confirma_mal.cerrada());
+  CHECK(a.canario_ok());
+}
+
+TEST_CASE("estres: muchas identidades nuevas suben a la vez" * doctest::skip()) {
+  AtaqueConArchivos a(L"identidades");
+  REQUIRE(a.canario_ok());
+  const ventrik::red::Direccion sonda = origen_n(1);
+  const bool multi_ip = ventrik::red::conectar(a.servidor.direccion(), 2s, nullptr, &sonda).valido();
+  const int cuantos = multi_ip ? 8 : 4;
+  int subieron = 0;
+  for (int i = 0; i < cuantos; ++i) {
+    ventrik::cliente::OpcionesSesion opciones;
+    if (multi_ip) {
+      opciones.conexion.origen = origen_n(static_cast<unsigned>(100 + i));
+    }
+    opciones.conexion.tiempo_para_conectar = 4s;
+    opciones.conexion.tiempo_para_saludar = 4s;
+    prueba::Cliente nuevo(a.servidor.direccion(), a.servidor.huella(), "nuevo" + std::to_string(i), {}, opciones);
+    const auto intento = nuevo.esperar<ventrik::cliente::IntentoDeConexion>();
+    if (!intento || intento->estado != EstadoConexion::conectado || !intento->presentado) {
+      continue;
+    }
+    REQUIRE(nuevo.esperar<PoliticaDeArchivos>());
+    const ventrik::red::Direccion* ip = multi_ip ? &*opciones.conexion.origen : nullptr;
+    ConexionDeArchivosDePrueba conexion(a.servidor, prueba::pedir_pase(nuevo), ip);
+    if (!conexion.abierta()) {
+      continue;
+    }
+    const auto subida = prueba::subir(conexion, 1, a.canal, "n" + std::to_string(i) + ".bin",
+                                      prueba::contenido_de_prueba(2048, static_cast<std::uint8_t>(i)));
+    if (subida.terminada) {
+      ++subieron;
+    }
+  }
+  MESSAGE("identidades nuevas que subieron: " << subieron << "/" << cuantos
+                                              << (multi_ip ? " (IP distinta)" : " (misma IP)"));
+  CHECK(subieron >= 1);
+  CHECK(a.canario_ok());
+}
+
+TEST_CASE("estres: la voz no se atrasa mientras pasa un archivo de 200 MB" * doctest::skip()) {
+  if (env_num(L"VENTRIK_ESTRES_200MB", 0) == 0) {
+    return;
+  }
+  AtaqueConArchivos a(L"voz200");
+  REQUIRE(a.canario_ok());
+  prueba::Cliente hablante(a.servidor.direccion(), a.servidor.huella(), "Hablante");
+  prueba::Cliente oyente(a.servidor.direccion(), a.servidor.huella(), "Oyente");
+  hablante.entrar();
+  oyente.entrar();
+  const auto puente_a = std::make_shared<ventrik::cliente::PuenteVoz>();
+  const auto puente_b = std::make_shared<ventrik::cliente::PuenteVoz>();
+  hablante.ordenar(EntrarACanal{ventrik::servidor::kCanalGeneral});
+  oyente.ordenar(EntrarACanal{ventrik::servidor::kCanalGeneral});
+  REQUIRE(hablante.esperar<UsuarioCambioCanal>(
+      [](const UsuarioCambioCanal& c) { return c.canal == ventrik::servidor::kCanalGeneral; }));
+  REQUIRE(oyente.esperar<UsuarioCambioCanal>(
+      [](const UsuarioCambioCanal& c) { return c.canal == ventrik::servidor::kCanalGeneral; }));
+  hablante.voz(puente_a);
+  oyente.voz(puente_b);
+  REQUIRE(prueba::esperar_que(
+      [&] {
+        return puente_a->estado == ventrik::cliente::EstadoVoz::lista &&
+               puente_b->estado == ventrik::cliente::EstadoVoz::lista;
+      },
+      10s));
+  const auto medir = [&](std::chrono::milliseconds ventana) {
+    long long suma = 0;
+    long long peor = 0;
+    int n = 0;
+    const auto hasta = std::chrono::steady_clock::now() + ventana;
+    while (std::chrono::steady_clock::now() < hasta) {
+      const auto t0 = std::chrono::steady_clock::now();
+      prueba::hablar(*puente_a);
+      if (prueba::escuchar(*puente_b, 500ms)) {
+        const long long d =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        suma += d;
+        peor = std::max(peor, d);
+        ++n;
+      }
+      std::this_thread::sleep_for(20ms);
+    }
+    return std::make_pair(n > 0 ? suma / n : -1, peor);
+  };
+  const auto sin_archivo = medir(3s);
+  prueba::Cliente sube(a.servidor.direccion(), a.servidor.huella(), "Sube");
+  sube.entrar();
+  REQUIRE(sube.esperar<PoliticaDeArchivos>());
+  ConexionDeArchivosDePrueba conexion(a.servidor, prueba::pedir_pase(sube));
+  REQUIRE(conexion.abierta());
+  const std::vector<std::uint8_t> datos = prueba::contenido_de_prueba(200ull * 1024 * 1024, 42);
+  std::atomic<bool> termino_subida{false};
+  std::thread subidor([&] {
+    const auto subida = prueba::subir(conexion, 1, a.canal, "grande.bin", datos);
+    termino_subida = subida.terminada.has_value();
+  });
+  const auto con_archivo = medir(5s);
+  subidor.join();
+  MESSAGE("voz sin archivo: " << sin_archivo.first << " ms prom, " << sin_archivo.second << " ms peor");
+  MESSAGE("voz con 200 MB subiendo: " << con_archivo.first << " ms prom, " << con_archivo.second << " ms peor; subida "
+                                      << (termino_subida.load() ? "OK" : "no terminó"));
+  CHECK(sin_archivo.first >= 0);
+  CHECK(con_archivo.first >= 0);
+  CHECK(con_archivo.second < 1000);
+  CHECK(a.canario_ok());
 }

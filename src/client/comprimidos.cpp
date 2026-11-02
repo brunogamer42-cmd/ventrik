@@ -362,6 +362,47 @@ Clave clave_de_motivo(Motivo motivo) {
   return Clave::protegido_no_se_pudo;
 }
 
+bool siete_zip_pide_contrasena(const std::wstring& comprimido, const OpcionesDeComprimido& opciones) {
+  if (!antivirus::se_puede_armar_la_caja()) {
+    return false;
+  }
+  antivirus::Trabados siete;
+  if (antivirus::trabar_programas(opciones.siete_zip, siete) != antivirus::Problema::ninguno) {
+    return false;
+  }
+  const std::wstring base = opciones.carpeta_temporal.empty() ? carpeta_temporal_de_comprimidos() : opciones.carpeta_temporal;
+  if (base.empty() || !crear_carpetas(base)) {
+    return false;
+  }
+  const std::wstring azar = nombre_al_azar();
+  if (azar.empty()) {
+    return false;
+  }
+  const std::wstring corrida = base + L"\\p" + azar;
+  if (CreateDirectoryW(con_prefijo_largo(corrida).c_str(), nullptr) == 0) {
+    return false;
+  }
+  struct Limpieza {
+    explicit Limpieza(std::wstring r) : ruta(std::move(r)) {}
+    ~Limpieza() { borrar_arbol(ruta, 0); }
+    Limpieza(const Limpieza&) = delete;
+    Limpieza& operator=(const Limpieza&) = delete;
+    std::wstring ruta;
+  } limpieza(corrida);
+  antivirus::PedidoDeCaja pedido;
+  pedido.programa = opciones.siete_zip.carpeta + L"\\7z.exe";
+  pedido.argumentos = {L"l", L"-slt", L"-bd", L"-sccUTF-8", L"--", comprimido};
+  pedido.carpeta_de_trabajo = corrida;
+  pedido.carpeta_escribible = corrida;
+  pedido.techo_de_memoria = opciones.techo_de_memoria;
+  pedido.tiempo_maximo = opciones.tiempo_de_lista;
+  pedido.prioridad_baja = true;
+  pedido.maximo_salida = kMaximoSalidaDe7zip;
+  pedido.entrada = cifrado::Secreto(1);
+  pedido.entrada.bytes()[0] = static_cast<std::uint8_t>('\n');
+  return pide_contrasena_segun_la_lista(antivirus::correr_en_caja(pedido));
+}
+
 Revisado revisar_comprimido(const std::wstring& comprimido, const cifrado::Secreto& contrasena,
                             antivirus::Antivirus& antivirus, const OpcionesDeComprimido& opciones,
                             const std::function<void(Etapa)>& avance, const std::atomic<bool>* cancelar) {
