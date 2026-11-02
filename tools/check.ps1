@@ -386,7 +386,8 @@ try {
                   (Join-Path $raiz 'tools\probar_en_xp.bat'),
                   (Join-Path $raiz 'tools\registro.bat'), (Join-Path $raiz 'tools\estres_xp.bat'),
                   (Join-Path $raiz 'tools\exportar_servidor.bat'), (Join-Path $raiz 'tools\importar_servidor.bat'),
-                  (Join-Path $raiz 'tools\cambiar_clave_servidor.bat'), (Join-Path $raiz 'tools\abrir_servidor.bat'))
+                  (Join-Path $raiz 'tools\cambiar_clave_servidor.bat'), (Join-Path $raiz 'tools\abrir_servidor.bat'),
+                  (Join-Path $raiz 'tools\eicar.bat'))
     if (Test-Path (Join-Path $raiz 'src\prueba_voz')) {
         $archivos += (Join-Path $clasica 'ventrik_eco.exe'), (Join-Path $clasica 'ventrik_red.exe'), (Join-Path $raiz 'tools\red_xp.bat'), (Join-Path $raiz 'tools\eco_complejidad5.bat'), (Join-Path $raiz 'tools\eco_complejidad5_cola4.bat'), (Join-Path $raiz 'tools\opus_complejidad.bat')
     }
