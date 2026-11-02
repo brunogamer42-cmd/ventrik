@@ -85,6 +85,30 @@ std::vector<std::uint8_t> a_bytes(const std::string& texto) {
   return bytes;
 }
 
+std::vector<std::uint8_t> con_campo(const std::vector<std::uint8_t>& cvd, std::size_t campo, const std::string& valor) {
+  std::string texto = a_texto(std::vector<std::uint8_t>(cvd.begin(), cvd.begin() + kBytesCabeceraCvd));
+  texto.erase(texto.find_last_not_of(' ') + 1);
+  std::vector<std::string> campos;
+  std::size_t inicio = 0;
+  for (std::size_t i = 0; i < 8; ++i) {
+    const std::size_t fin = texto.find(':', inicio);
+    REQUIRE(fin != std::string::npos);
+    campos.push_back(texto.substr(inicio, fin - inicio));
+    inicio = fin + 1;
+  }
+  campos.push_back(texto.substr(inicio));
+  campos.at(campo) = valor;
+  std::string nueva = campos.front();
+  for (std::size_t i = 1; i < campos.size(); ++i) {
+    nueva += ":" + campos[i];
+  }
+  REQUIRE(nueva.size() <= kBytesCabeceraCvd);
+  nueva.resize(kBytesCabeceraCvd, ' ');
+  auto resultado = a_bytes(nueva);
+  resultado.insert(resultado.end(), cvd.begin() + kBytesCabeceraCvd, cvd.end());
+  return resultado;
+}
+
 }
 
 TEST_CASE("leer_cabecera_cvd acepta una cabecera real y rechaza las rotas") {
@@ -199,7 +223,7 @@ TEST_CASE("verificar_cvd acepta los tres .cvd oficiales y rechaza el tipo equivo
     CHECK(verificar_cvd_de_archivo(ruta, caso.cual).has_value());
     const auto info = base_dentro_del_cvd(gsl::span<const std::uint8_t>(bytes).subspan(kBytesCabeceraCvd));
     REQUIRE(info);
-    CHECK(*info == caso.info);
+    CHECK(info->nombre == caso.info);
     for (const Caso& otro : casos) {
       if (otro.cual != caso.cual) {
         CHECK_FALSE(verificar_cvd(bytes, otro.cual).has_value());
@@ -261,6 +285,65 @@ TEST_CASE("verificar_cvd rechaza un .cvd oficial tocado en un byte del contenido
   auto recortado = original;
   recortado.resize(kBytesCabeceraCvd + 10);
   CHECK_FALSE(verificar_cvd(recortado, cual));
+}
+
+TEST_CASE("un cvd oficial con la version, las firmas o la fecha cambiadas en la cabecera no pasa") {
+  if (!hay_base_oficial()) {
+    MESSAGE("Sin la base oficial: se saltea");
+    return;
+  }
+  struct Caso {
+    const wchar_t* archivo;
+    protocolo::BaseDeVirus cual;
+    const char* info;
+  };
+  const Caso casos[] = {{L"main.cvd", protocolo::BaseDeVirus::principal, "main.info"},
+                        {L"daily.cvd", protocolo::BaseDeVirus::diaria, "daily.info"},
+                        {L"bytecode.cvd", protocolo::BaseDeVirus::bytecode, "bytecode.info"}};
+  for (const Caso& caso : casos) {
+    CAPTURE(caso.info);
+    const auto original = leer_bytes(base_oficial() + L"\\" + caso.archivo);
+    REQUIRE(verificar_cvd(original, caso.cual));
+    const auto info = base_dentro_del_cvd(gsl::span<const std::uint8_t>(original).subspan(kBytesCabeceraCvd));
+    REQUIRE(info);
+    CHECK(info->nombre == caso.info);
+    CHECK(info->primera_linea.rfind("ClamAV-VDB:", 0) == 0);
+    const auto cabecera = leer_cabecera_cvd(gsl::span<const std::uint8_t>(original).first(kBytesCabeceraCvd));
+    REQUIRE(cabecera);
+    CHECK(info->primera_linea.find(":" + std::to_string(cabecera->version) + ":") != std::string::npos);
+
+    const auto inflada = con_campo(original, 2, "999999999");
+    const auto leida = leer_cabecera_cvd(gsl::span<const std::uint8_t>(inflada).first(kBytesCabeceraCvd));
+    REQUIRE(leida);
+    CHECK(leida->version == 999999999u);
+    CHECK_FALSE(verificar_cvd(inflada, caso.cual));
+    CHECK_FALSE(verificar_cvd(con_campo(original, 3, std::to_string(cabecera->firmas + 1)), caso.cual));
+    CHECK_FALSE(verificar_cvd(con_campo(original, 4, std::to_string(cabecera->nivel + 1)), caso.cual));
+    CHECK_FALSE(verificar_cvd(con_campo(original, 8, std::to_string(cabecera->fecha_s + 86400)), caso.cual));
+    CHECK(verificar_cvd(con_campo(original, 2, std::to_string(cabecera->version)), caso.cual));
+  }
+}
+
+TEST_CASE("instalar_base no acepta la diaria con la version inflada y reemplaza una instalada asi") {
+  if (!hay_base_oficial()) {
+    MESSAGE("Sin la base oficial: se saltea");
+    return;
+  }
+  const auto diaria = leer_bytes(base_oficial() + L"\\daily.cvd");
+  REQUIRE(diaria.size() > kBytesCabeceraCvd);
+  const auto cabecera = leer_cabecera_cvd(gsl::span<const std::uint8_t>(diaria).first(kBytesCabeceraCvd));
+  REQUIRE(cabecera);
+  const std::uint64_t ahora_ms = (cabecera->fecha_s + 3600) * 1000;
+  const auto inflada = con_campo(diaria, 2, "999999999");
+  CarpetaTemporal carpeta(L"inflada");
+  const std::wstring ruta = carpeta.ruta + L"\\daily.cvd";
+  CHECK_FALSE(instalar_base(carpeta.ruta, protocolo::BaseDeVirus::diaria, inflada, ahora_ms));
+  escribir_bytes(ruta, a_texto(inflada));
+  CHECK_FALSE(verificar_cvd_de_archivo(ruta, protocolo::BaseDeVirus::diaria));
+  CHECK(instalar_base(carpeta.ruta, protocolo::BaseDeVirus::diaria, diaria, ahora_ms));
+  const auto instalada = verificar_cvd_de_archivo(ruta, protocolo::BaseDeVirus::diaria);
+  REQUIRE(instalada);
+  CHECK(instalada->version == cabecera->version);
 }
 
 TEST_CASE("se_puede_instalar rechaza fechas futuras, la diaria vencida y volver atras") {
