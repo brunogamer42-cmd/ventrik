@@ -24,50 +24,10 @@ struct IUnknown;
 namespace ventrik::cliente {
 namespace {
 
-std::wstring con_prefijo_largo(const std::wstring& ruta) {
-  if (ruta.rfind(L"\\\\?\\", 0) == 0) {
-    return ruta;
-  }
-  if (ruta.rfind(L"\\\\", 0) == 0) {
-    return L"\\\\?\\UNC\\" + ruta.substr(2);
-  }
-  return L"\\\\?\\" + ruta;
-}
+using antivirus::con_prefijo_largo;
 
-void borrar_arbol(const std::wstring& carpeta, int profundidad) {
-  WIN32_FIND_DATAW datos{};
-  const HANDLE buscador = FindFirstFileW(con_prefijo_largo(carpeta + L"\\*").c_str(), &datos);
-  if (buscador != INVALID_HANDLE_VALUE) {
-    do {
-      const std::wstring nombre = datos.cFileName;
-      if (nombre == L"." || nombre == L"..") {
-        continue;
-      }
-      const std::wstring completa = carpeta + L"\\" + nombre;
-      const std::wstring larga = con_prefijo_largo(completa);
-      const DWORD atributos = datos.dwFileAttributes;
-      const bool es_carpeta = (atributos & FILE_ATTRIBUTE_DIRECTORY) != 0;
-      if ((atributos & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-        if (es_carpeta) {
-          RemoveDirectoryW(larga.c_str());
-        } else {
-          DeleteFileW(larga.c_str());
-        }
-        continue;
-      }
-      if ((atributos & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) != 0) {
-        SetFileAttributesW(larga.c_str(), FILE_ATTRIBUTE_NORMAL);
-      }
-      if (es_carpeta && profundidad < 64) {
-        borrar_arbol(completa, profundidad + 1);
-      } else if (es_carpeta) {
-        RemoveDirectoryW(larga.c_str());
-      } else {
-        DeleteFileW(larga.c_str());
-      }
-    } while (FindNextFileW(buscador, &datos) != 0);
-    FindClose(buscador);
-  }
+void borrar_arbol(const std::wstring& carpeta) {
+  antivirus::vaciar_arbol(carpeta, 2 * kMaximoEntradasComprimido);
   RemoveDirectoryW(con_prefijo_largo(carpeta).c_str());
 }
 
@@ -359,7 +319,7 @@ void vaciar_temporales_de_comprimidos(const std::wstring& carpeta) {
     if ((datos.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
       RemoveDirectoryW(con_prefijo_largo(completa).c_str());
     } else {
-      borrar_arbol(completa, 0);
+      borrar_arbol(completa);
     }
   } while (FindNextFileW(buscador, &datos) != 0);
   FindClose(buscador);
@@ -432,7 +392,7 @@ bool siete_zip_pide_contrasena(const std::wstring& comprimido, const OpcionesDeC
   }
   struct Limpieza {
     explicit Limpieza(std::wstring r) : ruta(std::move(r)) {}
-    ~Limpieza() { borrar_arbol(ruta, 0); }
+    ~Limpieza() { borrar_arbol(ruta); }
     Limpieza(const Limpieza&) = delete;
     Limpieza& operator=(const Limpieza&) = delete;
     std::wstring ruta;
@@ -517,7 +477,7 @@ Revisado revisar_comprimido(const std::wstring& comprimido, const cifrado::Secre
   }
   struct Limpieza {
     explicit Limpieza(std::wstring ruta) : ruta_(std::move(ruta)) {}
-    ~Limpieza() { borrar_arbol(ruta_, 0); }
+    ~Limpieza() { borrar_arbol(ruta_); }
     Limpieza(const Limpieza&) = delete;
     Limpieza& operator=(const Limpieza&) = delete;
     std::wstring ruta_;

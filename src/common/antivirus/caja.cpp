@@ -241,12 +241,7 @@ bool permitir_escritura(const std::wstring& carpeta) {
                                                             nullptr)) {
     return false;
   }
-  PACL sacl = nullptr;
-  BOOL presente = FALSE;
-  BOOL por_defecto = FALSE;
-  bien = GetSecurityDescriptorSacl(etiqueta, &presente, &sacl, &por_defecto) != 0 && presente != FALSE &&
-         SetSecurityInfo(h.get(), SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, sacl) ==
-             ERROR_SUCCESS;
+  bien = SetKernelObjectSecurity(h.get(), LABEL_SECURITY_INFORMATION, etiqueta) != 0;
   LocalFree(etiqueta);
   return bien;
 }

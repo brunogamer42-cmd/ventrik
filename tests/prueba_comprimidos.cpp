@@ -11,7 +11,6 @@
 #include <vector>
 
 #include <windows.h>
-#include <winioctl.h>
 
 #include <mbedtls/sha256.h>
 #include <miniz.h>
@@ -22,6 +21,7 @@
 #include "common/archivos.h"
 #include "common/cifrado/secreto.h"
 #include "common/tipos_de_archivo.h"
+#include "junta.h"
 
 #include <doctest/doctest.h>
 
@@ -452,47 +452,6 @@ Corrida revisar(const Banco& b, const std::wstring& archivo, std::string_view co
   return revisar_con(*av, archivo, contrasena, o, cancelar);
 }
 
-void poner16(std::vector<std::uint8_t>& bufer, std::uint16_t valor) {
-  bufer.push_back(static_cast<std::uint8_t>(valor));
-  bufer.push_back(static_cast<std::uint8_t>(valor >> 8));
-}
-
-void poner32(std::vector<std::uint8_t>& bufer, std::uint32_t valor) {
-  bufer.push_back(static_cast<std::uint8_t>(valor));
-  bufer.push_back(static_cast<std::uint8_t>(valor >> 8));
-  bufer.push_back(static_cast<std::uint8_t>(valor >> 16));
-  bufer.push_back(static_cast<std::uint8_t>(valor >> 24));
-}
-
-bool hacer_union(const std::wstring& punto, const std::wstring& destino) {
-  const std::wstring sustituto = L"\\??\\" + destino;
-  const std::uint16_t largo_sustituto = static_cast<std::uint16_t>(sustituto.size() * sizeof(wchar_t));
-  const std::uint16_t largo_ruta = static_cast<std::uint16_t>(largo_sustituto + 2 * sizeof(wchar_t));
-  std::vector<std::uint8_t> bufer;
-  poner32(bufer, IO_REPARSE_TAG_MOUNT_POINT);
-  poner16(bufer, static_cast<std::uint16_t>(8 + largo_ruta));
-  poner16(bufer, 0);
-  poner16(bufer, 0);
-  poner16(bufer, largo_sustituto);
-  poner16(bufer, static_cast<std::uint16_t>(largo_sustituto + sizeof(wchar_t)));
-  poner16(bufer, 0);
-  for (const wchar_t letra : sustituto) {
-    poner16(bufer, static_cast<std::uint16_t>(letra));
-  }
-  poner16(bufer, 0);
-  poner16(bufer, 0);
-  const HANDLE h = CreateFileW(punto.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-                               FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-  if (h == INVALID_HANDLE_VALUE) {
-    return false;
-  }
-  DWORD devueltos = 0;
-  const BOOL bien = DeviceIoControl(h, FSCTL_SET_REPARSE_POINT, bufer.data(), static_cast<DWORD>(bufer.size()),
-                                    nullptr, 0, &devueltos, nullptr);
-  CloseHandle(h);
-  return bien != 0;
-}
-
 }
 
 TEST_CASE("Un comprimido limpio con la contrasena buena queda listo y trabado hasta que se suelta") {
@@ -747,6 +706,35 @@ TEST_CASE("Vaciar los temporales no sigue puntos de montaje") {
   CHECK(existe(afuera.ruta + L"\\testigo.txt"));
 }
 
+TEST_CASE("Vaciar los temporales no le cambia los atributos a un archivo de afuera enlazado adentro") {
+  Banco b;
+  REQUIRE(b.listo);
+  const CarpetaTemporal afuera{L"afuera"};
+  const std::wstring original = afuera.ruta + L"\\del_usuario.txt";
+  escribir_bytes(original, "x");
+  const DWORD atributos = FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
+  REQUIRE(SetFileAttributesW(original.c_str(), atributos) != 0);
+  const std::wstring corrida = b.temporales.ruta + L"\\p00112233aabbccdd";
+  crear_carpetas(corrida);
+  escribir_bytes(corrida + L"\\a.txt", "y");
+  REQUIRE(CreateHardLinkW((corrida + L"\\enlace.txt").c_str(), original.c_str(), nullptr) != 0);
+  vaciar_temporales_de_comprimidos(b.temporales.ruta);
+  CHECK((GetFileAttributesW(original.c_str()) & atributos) == atributos);
+  CHECK_FALSE(existe(corrida + L"\\a.txt"));
+}
+
+TEST_CASE("Una carpeta temporal con punto en el medio se limpia bien") {
+  Banco b;
+  REQUIRE(b.listo);
+  OpcionesDeComprimido o = b.opciones();
+  o.carpeta_temporal = b.temporales.ruta + L"\\.\\con_punto";
+  Corrida c = revisar(b, b.comprimido("bien\nclave\n"), "clave", o, b.entorno());
+  CHECK(c.revisado.motivo == Motivo::listo);
+  c.revisado.trabado.reset();
+  CHECK(existe(b.temporales.ruta + L"\\con_punto"));
+  CHECK(corridas(b.temporales.ruta + L"\\con_punto") == 0);
+}
+
 namespace {
 
 std::wstring carpeta_7zip_real() { return carpeta_del_exe() + L"\\7zip"; }
@@ -994,7 +982,7 @@ TEST_CASE("7-Zip de verdad: un ZIP con contrasena dentro de un 7z sin contrasena
   const std::wstring fuente = armar_fuente(b);
   const std::wstring fuente2 = b.datos.ruta + L"\\fuente2";
   crear_carpetas(fuente2);
-  armar_con_7zip({L"a", L"-tzip", L"-pclave1", fuente2 + L"\\adentro.zip", fuente + L"\\*"}, b.datos.ruta);
+  armar_con_7zip({L"a", L"-tzip", L"-pclave1", fuente2 + L"\\adentro.zip", fuente + L"\\*"}, fuente2);
   const std::wstring afuera = armar(b, L"afuera.7z", {L"-t7z"}, fuente2);
   Corrida falso = revisar(b, afuera, "lo que sea", opciones_reales(b), b.entorno());
   CHECK(falso.revisado.motivo == Motivo::listo);

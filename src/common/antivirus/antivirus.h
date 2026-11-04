@@ -82,6 +82,12 @@ Problema trabar_programas(const Programas& programas, Trabados& trabados);
 
 std::wstring ruta_en_ascii(const std::wstring& ruta);
 
+constexpr std::size_t kTechoDeEntradasAlVaciar = 5000;
+
+std::wstring con_prefijo_largo(const std::wstring& ruta);
+
+bool vaciar_arbol(const std::wstring& carpeta, std::size_t techo = kTechoDeEntradasAlVaciar);
+
 struct CabeceraCvd {
   std::uint32_t version = 0;
   std::uint32_t firmas = 0;

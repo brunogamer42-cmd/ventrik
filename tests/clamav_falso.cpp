@@ -6,8 +6,10 @@
 #include <vector>
 
 #include <windows.h>
+#include <sddl.h>
 #include <shellapi.h>
-#include <winioctl.h>
+
+#include "junta.h"
 
 namespace {
 
@@ -115,6 +117,27 @@ int ensuciar(const std::wstring& raiz) {
     hechos += SetFileAttributesW(ruta.c_str(), FILE_ATTRIBUTE_READONLY) != 0 ? 1 : 0;
   }
   hechos += MoveFileExW((raiz + L"\\b").c_str(), (hondo[0] + L"\\b").c_str(), 0) != 0 ? 1 : 0;
+  PSECURITY_DESCRIPTOR leer = nullptr;
+  PSECURITY_DESCRIPTOR todo = nullptr;
+  PSECURITY_DESCRIPTOR nada = nullptr;
+  ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;FR;;;WD)", SDDL_REVISION_1, &leer, nullptr);
+  ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;OICI;FA;;;WD)", SDDL_REVISION_1, &todo, nullptr);
+  ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P", SDDL_REVISION_1, &nada, nullptr);
+  SECURITY_ATTRIBUTES con_leer{sizeof(SECURITY_ATTRIBUTES), leer, FALSE};
+  SECURITY_ATTRIBUTES con_todo{sizeof(SECURITY_ATTRIBUTES), todo, FALSE};
+  const HANDLE protegido = CreateFileW((raiz + L"\\protegido.txt").c_str(), GENERIC_WRITE, 0, &con_leer, CREATE_ALWAYS,
+                                       FILE_ATTRIBUTE_READONLY, nullptr);
+  if (protegido != INVALID_HANDLE_VALUE) {
+    CloseHandle(protegido);
+    ++hechos;
+  }
+  const std::wstring cerrada = raiz + L"\\cerrada";
+  CreateDirectoryW(cerrada.c_str(), &con_todo);
+  escribir_archivo(cerrada + L"\\adentro.txt", 4, 'c');
+  hechos += SetFileSecurityW(cerrada.c_str(), DACL_SECURITY_INFORMATION, nada) != 0 ? 1 : 0;
+  for (const PSECURITY_DESCRIPTOR descriptor : {leer, todo, nada}) {
+    LocalFree(descriptor);
+  }
   return hechos;
 }
 
@@ -329,46 +352,6 @@ void entrada(const char* ruta, const char* tamano, const char* atributos, const 
       ruta, tamano, atributos, cifrada);
 }
 
-void poner16(std::vector<std::uint8_t>& bufer, std::uint16_t valor) {
-  bufer.push_back(static_cast<std::uint8_t>(valor));
-  bufer.push_back(static_cast<std::uint8_t>(valor >> 8));
-}
-
-void poner32(std::vector<std::uint8_t>& bufer, std::uint32_t valor) {
-  bufer.push_back(static_cast<std::uint8_t>(valor));
-  bufer.push_back(static_cast<std::uint8_t>(valor >> 8));
-  bufer.push_back(static_cast<std::uint8_t>(valor >> 16));
-  bufer.push_back(static_cast<std::uint8_t>(valor >> 24));
-}
-
-void hacer_union(const std::wstring& punto, const std::wstring& destino) {
-  const std::wstring sustituto = L"\\??\\" + destino;
-  const std::uint16_t largo_sustituto = static_cast<std::uint16_t>(sustituto.size() * sizeof(wchar_t));
-  const std::uint16_t largo_ruta = static_cast<std::uint16_t>(largo_sustituto + 2 * sizeof(wchar_t));
-  std::vector<std::uint8_t> bufer;
-  poner32(bufer, IO_REPARSE_TAG_MOUNT_POINT);
-  poner16(bufer, static_cast<std::uint16_t>(8 + largo_ruta));
-  poner16(bufer, 0);
-  poner16(bufer, 0);
-  poner16(bufer, largo_sustituto);
-  poner16(bufer, static_cast<std::uint16_t>(largo_sustituto + sizeof(wchar_t)));
-  poner16(bufer, 0);
-  for (const wchar_t letra : sustituto) {
-    poner16(bufer, static_cast<std::uint16_t>(letra));
-  }
-  poner16(bufer, 0);
-  poner16(bufer, 0);
-  const HANDLE h = CreateFileW(punto.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-                               FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-  if (h == INVALID_HANDLE_VALUE) {
-    return;
-  }
-  DWORD devueltos = 0;
-  DeviceIoControl(h, FSCTL_SET_REPARSE_POINT, bufer.data(), static_cast<DWORD>(bufer.size()), nullptr, 0, &devueltos,
-                  nullptr);
-  CloseHandle(h);
-}
-
 std::string leer_hasta_salto(bool& hubo_salto) {
   const HANDLE entrada_estandar = GetStdHandle(STD_INPUT_HANDLE);
   std::string leida;
@@ -479,9 +462,7 @@ int como_7z(int cantidad, wchar_t** argumentos) {
     escribir_archivo(salida + L"\\c.txt", 1, 'c');
   }
   if (modo == "union") {
-    const std::wstring junta = salida + L"\\junta";
-    CreateDirectoryW(junta.c_str(), nullptr);
-    hacer_union(junta, sub);
+    hacer_union(salida + L"\\junta", sub);
   }
   if (modo == "llena") {
     Sleep(3000);

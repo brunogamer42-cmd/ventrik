@@ -14,6 +14,8 @@
 struct IUnknown;
 
 #include <windows.h>
+#include <sddl.h>
+#include <winternl.h>
 
 #include "common/archivos.h"
 
@@ -132,31 +134,73 @@ bool es_punto_o_puntos(const WIN32_FIND_DATAW& dato) {
   return nombre == L"." || nombre == L"..";
 }
 
-constexpr std::size_t kTechoDeEntradas = 5000;
 constexpr std::size_t kTechoDeRuta = 1024;
 constexpr int kTemporalesViejos = 8;
-
-std::wstring con_prefijo_largo(const std::wstring& ruta) {
-  if (ruta.rfind(L"\\\\?\\", 0) == 0) {
-    return ruta;
-  }
-  const std::wstring completa = ruta_completa(ruta);
-  return completa.rfind(L"\\\\", 0) == 0 ? L"\\\\?\\UNC\\" + completa.substr(2) : L"\\\\?\\" + completa;
-}
 
 bool es_carpeta_de_verdad(DWORD atributos) {
   return atributos != INVALID_FILE_ATTRIBUTES &&
          (atributos & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == FILE_ATTRIBUTE_DIRECTORY;
 }
 
-void borrar_entrada(const std::wstring& ruta, DWORD atributos) {
+bool borrar_entrada(const std::wstring& ruta, DWORD atributos) {
   if ((atributos & FILE_ATTRIBUTE_READONLY) != 0) {
     SetFileAttributesW(ruta.c_str(), FILE_ATTRIBUTE_NORMAL);
   }
-  if ((atributos & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-    RemoveDirectoryW(ruta.c_str());
-  } else {
-    DeleteFileW(ruta.c_str());
+  return (atributos & FILE_ATTRIBUTE_DIRECTORY) != 0 ? RemoveDirectoryW(ruta.c_str()) != 0
+                                                     : DeleteFileW(ruta.c_str()) != 0;
+}
+
+bool como_ventrik(const std::function<void()>& hacer) {
+  HANDLE caja = nullptr;
+  if (OpenThreadToken(GetCurrentThread(), TOKEN_IMPERSONATE, TRUE, &caja) == 0) {
+    return false;
+  }
+  const Manija token(caja);
+  if (RevertToSelf() == 0) {
+    return false;
+  }
+  hacer();
+  return SetThreadToken(nullptr, token.get()) != 0;
+}
+
+void devolver_a_la_caja(const std::wstring& ruta) {
+  using Abrir = LONG(NTAPI*)(HANDLE*, ACCESS_MASK, OBJECT_ATTRIBUTES*, IO_STATUS_BLOCK*, ULONG, ULONG);
+  using Consultar = LONG(NTAPI*)(HANDLE, IO_STATUS_BLOCK*, void*, ULONG, int);
+  const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+  const auto abrir = ntdll != nullptr ? reinterpret_cast<Abrir>(GetProcAddress(ntdll, "NtOpenFile")) : nullptr;
+  const auto consultar =
+      ntdll != nullptr ? reinterpret_cast<Consultar>(GetProcAddress(ntdll, "NtQueryInformationFile")) : nullptr;
+  const bool vista = !es_windows_xp();
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (abrir == nullptr || consultar == nullptr || ruta.rfind(L"\\\\?\\", 0) != 0 ||
+      ConvertStringSecurityDescriptorToSecurityDescriptorW(vista ? L"D:(A;;FA;;;WD)S:(ML;;NW;;;LW)" : L"D:(A;;FA;;;WD)",
+                                                           SDDL_REVISION_1, &descriptor, nullptr) == 0) {
+    return;
+  }
+  const std::unique_ptr<void, decltype(&LocalFree)> liberar(descriptor, &LocalFree);
+  std::wstring nt = L"\\??\\" + ruta.substr(4);
+  const auto bytes = static_cast<USHORT>(nt.size() * sizeof(wchar_t));
+  UNICODE_STRING nombre{bytes, bytes, &nt[0]};
+  OBJECT_ATTRIBUTES objeto{sizeof(OBJECT_ATTRIBUTES), nullptr, &nombre, OBJ_CASE_INSENSITIVE, nullptr, nullptr};
+  for (const DWORD dueno : {static_cast<DWORD>(WRITE_OWNER), static_cast<DWORD>(0)}) {
+    HANDLE h = nullptr;
+    IO_STATUS_BLOCK estado{};
+    if (abrir(&h, WRITE_DAC | dueno, &objeto, &estado, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN_REPARSE_POINT) >= 0) {
+      const Manija guardia(h);
+      struct {
+        LARGE_INTEGER reservado;
+        LARGE_INTEGER fin;
+        ULONG enlaces;
+        BOOLEAN borrando;
+        BOOLEAN carpeta;
+      } info{};
+      if (consultar(h, &estado, &info, static_cast<ULONG>(sizeof(info)), 5) >= 0 && info.enlaces == 1) {
+        const DWORD que = static_cast<DWORD>(DACL_SECURITY_INFORMATION) |
+                          (vista && dueno != 0 ? static_cast<DWORD>(LABEL_SECURITY_INFORMATION) : 0u);
+        SetKernelObjectSecurity(h, que, descriptor);
+      }
+      return;
+    }
   }
 }
 
@@ -174,7 +218,7 @@ bool esta_vacia(const std::wstring& carpeta) {
   return vacia;
 }
 
-bool vaciar_como_la_caja(const std::wstring& raiz, const std::wstring& apartado) {
+bool vaciar_como_la_caja(const std::wstring& raiz, const std::wstring& apartado, std::size_t techo) {
   const DWORD de_la_raiz = GetFileAttributesW(raiz.c_str());
   if (!es_carpeta_de_verdad(de_la_raiz)) {
     return false;
@@ -182,6 +226,14 @@ bool vaciar_como_la_caja(const std::wstring& raiz, const std::wstring& apartado)
   if ((de_la_raiz & FILE_ATTRIBUTE_READONLY) != 0) {
     SetFileAttributesW(raiz.c_str(), FILE_ATTRIBUTE_NORMAL);
   }
+  bool seguir = true;
+  const auto con_arreglo = [&seguir](const std::wstring& ruta, const auto& hacer) {
+    if (hacer()) {
+      return true;
+    }
+    seguir = como_ventrik([&ruta]() { devolver_a_la_caja(ruta); });
+    return seguir && hacer();
+  };
   struct Pendiente {
     std::wstring ruta;
     DWORD atributos;
@@ -189,19 +241,23 @@ bool vaciar_como_la_caja(const std::wstring& raiz, const std::wstring& apartado)
   };
   std::vector<Pendiente> pila{Pendiente{raiz, 0, false}};
   std::size_t vistas = 0;
-  while (!pila.empty()) {
-    if (pila.back().abierta) {
-      if (pila.size() > 1) {
-        borrar_entrada(pila.back().ruta, pila.back().atributos);
-      }
+  while (!pila.empty() && seguir) {
+    const Pendiente actual = pila.back();
+    if (actual.abierta) {
       pila.pop_back();
+      if (!pila.empty()) {
+        con_arreglo(actual.ruta, [&actual]() { return borrar_entrada(actual.ruta, actual.atributos); });
+      }
       continue;
     }
     pila.back().abierta = true;
-    const std::wstring actual = pila.back().ruta;
     WIN32_FIND_DATAW dato{};
-    const HANDLE buscador = FindFirstFileW((actual + L"\\*").c_str(), &dato);
-    if (buscador == INVALID_HANDLE_VALUE) {
+    HANDLE buscador = INVALID_HANDLE_VALUE;
+    const auto buscar = [&actual, &dato, &buscador]() {
+      buscador = FindFirstFileW((actual.ruta + L"\\*").c_str(), &dato);
+      return buscador != INVALID_HANDLE_VALUE;
+    };
+    if (pila.size() == 1 ? !buscar() : !con_arreglo(actual.ruta, buscar)) {
       continue;
     }
     bool bien = true;
@@ -209,33 +265,27 @@ bool vaciar_como_la_caja(const std::wstring& raiz, const std::wstring& apartado)
       if (es_punto_o_puntos(dato)) {
         continue;
       }
-      std::wstring ruta = actual + L"\\" + dato.cFileName;
+      std::wstring ruta = actual.ruta + L"\\" + dato.cFileName;
       const DWORD atributos = dato.dwFileAttributes;
-      bien = ++vistas <= kTechoDeEntradas;
-      if (bien && es_carpeta_de_verdad(atributos) && ruta.size() > kTechoDeRuta) {
+      const bool carpeta = es_carpeta_de_verdad(atributos);
+      bien = ++vistas <= techo;
+      if (bien && carpeta && ruta.size() > kTechoDeRuta) {
         const std::wstring arriba = raiz + L"\\" + apartado + std::to_wstring(vistas);
-        bien = MoveFileExW(ruta.c_str(), arriba.c_str(), 0) != 0;
+        bien = con_arreglo(ruta, [&ruta, &arriba]() { return MoveFileExW(ruta.c_str(), arriba.c_str(), 0) != 0; });
         ruta = arriba;
       }
-      if (bien && es_carpeta_de_verdad(atributos)) {
+      if (bien && carpeta) {
         pila.push_back(Pendiente{ruta, atributos, false});
       } else if (bien) {
-        borrar_entrada(ruta, atributos);
+        con_arreglo(ruta, [&ruta, atributos]() { return borrar_entrada(ruta, atributos); });
       }
-    } while (bien && FindNextFileW(buscador, &dato) != 0);
+    } while (bien && seguir && FindNextFileW(buscador, &dato) != 0);
     FindClose(buscador);
     if (!bien) {
       return false;
     }
   }
-  return esta_vacia(raiz);
-}
-
-bool vaciar_arbol(const std::wstring& carpeta) {
-  const std::wstring raiz = con_prefijo_largo(carpeta);
-  const std::wstring apartado = nombre_al_azar(L"~");
-  return !apartado.empty() &&
-         como_la_caja([&raiz, &apartado]() { return vaciar_como_la_caja(raiz, apartado); });
+  return seguir && esta_vacia(raiz);
 }
 
 bool preparar_temporal(const std::wstring& trabajo) {
@@ -253,16 +303,34 @@ bool preparar_temporal(const std::wstring& trabajo) {
   if (vaciar_arbol(tmp)) {
     return true;
   }
+  const std::wstring azar = nombre_al_azar(L"~");
   for (int i = 1; i <= kTemporalesViejos; ++i) {
     const std::wstring viejo = con_prefijo_largo(tmp + L"-" + std::to_wstring(i));
-    if (GetFileAttributesW(viejo.c_str()) == INVALID_FILE_ATTRIBUTES) {
-      return MoveFileExW(con_prefijo_largo(tmp).c_str(), viejo.c_str(), 0) != 0 && crear_carpetas(tmp) &&
-             vaciar_arbol(tmp);
+    const DWORD atributos = GetFileAttributesW(viejo.c_str());
+    const bool libre = atributos == INVALID_FILE_ATTRIBUTES;
+    if (libre || (i == kTemporalesViejos && !azar.empty() && es_carpeta_de_verdad(atributos))) {
+      return MoveFileExW(con_prefijo_largo(tmp).c_str(), (libre ? viejo : viejo + L"\\" + azar).c_str(), 0) != 0 &&
+             crear_carpetas(tmp) && vaciar_arbol(tmp);
     }
   }
   return false;
 }
 
+}
+
+std::wstring con_prefijo_largo(const std::wstring& ruta) {
+  if (ruta.rfind(L"\\\\?\\", 0) == 0) {
+    return ruta;
+  }
+  const std::wstring completa = ruta_completa(ruta);
+  return completa.rfind(L"\\\\", 0) == 0 ? L"\\\\?\\UNC\\" + completa.substr(2) : L"\\\\?\\" + completa;
+}
+
+bool vaciar_arbol(const std::wstring& carpeta, std::size_t techo) {
+  const std::wstring raiz = con_prefijo_largo(carpeta);
+  const std::wstring apartado = nombre_al_azar(L"~");
+  return !apartado.empty() &&
+         como_la_caja([&raiz, &apartado, techo]() { return vaciar_como_la_caja(raiz, apartado, techo); });
 }
 
 Entorno entorno_de_la_pc(std::function<bool()> alguien_en_la_voz) {

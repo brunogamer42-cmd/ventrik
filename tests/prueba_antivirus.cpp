@@ -19,6 +19,8 @@
 #include "common/antivirus/antivirus.h"
 #include "common/antivirus/caja.h"
 #include "common/archivos.h"
+#include "common/proceso.h"
+#include "junta.h"
 
 #include <doctest/doctest.h>
 
@@ -80,12 +82,10 @@ DWORD aplicar_sddl(const std::wstring& carpeta, const wchar_t* sddl, SECURITY_IN
   return resultado;
 }
 
-bool hacer_junta(const std::wstring& punto, const std::wstring& destino) {
-  return _wsystem((L"mklink /J \"" + punto + L"\" \"" + destino + L"\" >nul").c_str()) == 0;
-}
-
 std::wstring seguridad_de(const std::wstring& ruta) {
-  const SECURITY_INFORMATION que = DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
+  const SECURITY_INFORMATION que =
+      static_cast<SECURITY_INFORMATION>(DACL_SECURITY_INFORMATION) |
+      (es_windows_xp() ? 0u : static_cast<SECURITY_INFORMATION>(LABEL_SECURITY_INFORMATION));
   PSECURITY_DESCRIPTOR descriptor = nullptr;
   if (GetNamedSecurityInfoW(ruta.c_str(), SE_FILE_OBJECT, que, nullptr, nullptr, nullptr, nullptr, &descriptor) !=
       ERROR_SUCCESS) {
@@ -1036,7 +1036,7 @@ TEST_CASE("freshclam y 7-Zip reales arrancan en la caja sin el SID de la sesion"
   CHECK(rz.salida.find("7-Zip") != std::string::npos);
 }
 
-TEST_CASE("el temporal de ClamAV se vacia aunque la caja deje solo lectura, enlaces y un arbol sin fondo") {
+TEST_CASE("el temporal de ClamAV se vacia aunque la caja deje solo lectura, permisos cerrados, enlaces y un arbol sin fondo, y nunca se traba") {
   Falso f;
   REQUIRE(f.listo);
   const auto tanda = tres_archivos(f);
@@ -1065,14 +1065,18 @@ TEST_CASE("el temporal de ClamAV se vacia aunque la caja deje solo lectura, enla
   sucio.argumentos = {L"--file-list=" + lista};
   sucio.carpeta_de_trabajo = f.trabajo.ruta;
   sucio.carpeta_escribible = tmp;
+  WIN32_FIND_DATAW dato{};
   for (int vuelta = 0; vuelta < 9; ++vuelta) {
     CAPTURE(vuelta);
     f.modo("ensucia");
     REQUIRE(crear_carpetas(tmp));
     const ResultadoDeCaja r = correr_en_caja(sucio);
     CAPTURE(r.salida);
-    REQUIRE(r.salida.find("ensucia 8") != std::string::npos);
+    REQUIRE(r.salida.find("ensucia 10") != std::string::npos);
     REQUIRE(solo_lectura(tmp + L"\\enlace.txt"));
+    REQUIRE(solo_lectura(tmp + L"\\protegido.txt"));
+    REQUIRE_FALSE(SetFileAttributesW((tmp + L"\\protegido.txt").c_str(), FILE_ATTRIBUTE_NORMAL));
+    REQUIRE(FindFirstFileW((tmp + L"\\cerrada\\*").c_str(), &dato) == INVALID_HANDLE_VALUE);
     REQUIRE_FALSE(existe(tmp + L"\\b"));
     f.modo("limpio");
     CHECK(analizar_tanda() == Conclusion::limpio);
@@ -1098,15 +1102,22 @@ TEST_CASE("el temporal de ClamAV se vacia aunque la caja deje solo lectura, enla
   CHECK(solo_lectura(original));
   CHECK(analizar_tanda() == Conclusion::limpio);
 
+  const std::wstring antes = seguridad_de(original);
+  REQUIRE(antes != L"?");
   for (int i = 2; i <= 8; ++i) {
     const std::wstring viejo = tmp + L"-" + std::to_wstring(i);
     REQUIRE(CreateDirectoryW(viejo.c_str(), nullptr) != 0);
     REQUIRE(enlace(viejo + L"\\enlace.txt", original));
   }
-  REQUIRE(enlace(tmp + L"\\enlace.txt", original));
-  CHECK(analizar_tanda() == Conclusion::no_se_pudo);
+  for (int vuelta = 0; vuelta < 2; ++vuelta) {
+    REQUIRE(enlace(tmp + L"\\enlace.txt", original));
+    CHECK(analizar_tanda() == Conclusion::limpio);
+    CHECK(carpeta_vacia(tmp));
+  }
   CHECK_FALSE(existe(tmp + L"-9"));
+  CHECK_FALSE(carpeta_vacia(tmp + L"-8"));
   CHECK(solo_lectura(original));
+  CHECK(seguridad_de(original) == antes);
 }
 
 TEST_CASE("una carpeta de trabajo con punto, dos puntos o barra comun analiza y vacia su temporal") {
@@ -1147,7 +1158,7 @@ TEST_CASE("una junta en lugar del temporal o adentro no hace tocar nada de afuer
   const std::wstring antes = seguridad_de(afuera.ruta);
   REQUIRE(antes != L"?");
   const std::wstring tmp = f.trabajo.ruta + L"\\tmp";
-  REQUIRE(hacer_junta(tmp, afuera.ruta));
+  REQUIRE(hacer_union(tmp, afuera.ruta));
   PedidoDeCaja p;
   p.programa = f.programas.ruta + L"\\clamscan.exe";
   p.carpeta_de_trabajo = f.trabajo.ruta;
@@ -1160,7 +1171,7 @@ TEST_CASE("una junta en lugar del temporal o adentro no hace tocar nada de afuer
   CHECK(existe(del_usuario));
   CHECK(seguridad_de(afuera.ruta) == antes);
 
-  REQUIRE(hacer_junta(tmp + L"\\sub", afuera.ruta));
+  REQUIRE(hacer_union(tmp + L"\\sub", afuera.ruta));
   CHECK_FALSE(como_la_caja([&]() { return DeleteFileW((tmp + L"\\sub\\del_usuario.txt").c_str()) != 0; }));
   CHECK_FALSE(como_la_caja([&]() { return DeleteFileW(del_usuario.c_str()) != 0; }));
   CHECK(como_la_caja([&]() {
