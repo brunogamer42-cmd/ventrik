@@ -57,6 +57,10 @@ ResultadoDeCaja correr_en_caja(const PedidoDeCaja& pedido, const std::atomic<boo
 
 bool se_puede_armar_la_caja();
 
+bool como_la_caja(const std::function<bool()>& hacer);
+
+std::wstring nombre_al_azar(const std::wstring& prefijo);
+
 std::mutex& candado_para_crear_procesos();
 
 class CandadoDeProcesos {

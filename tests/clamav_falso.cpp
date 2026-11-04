@@ -92,6 +92,32 @@ void escribir_archivo(const std::wstring& ruta, std::size_t bytes, char letra) {
   CloseHandle(h);
 }
 
+int ensuciar(const std::wstring& raiz) {
+  const std::wstring solo = raiz + L"\\solo.txt";
+  const std::wstring carpeta = raiz + L"\\carpeta_ro";
+  escribir_archivo(solo, 4, 's');
+  CreateDirectoryW(carpeta.c_str(), nullptr);
+  escribir_archivo(carpeta + L"\\adentro.txt", 4, 'a');
+  int hechos = CreateHardLinkW((raiz + L"\\enlace.txt").c_str(), solo.c_str(), nullptr) != 0 ? 1 : 0;
+  const std::wstring nombre(200, L'h');
+  std::wstring hondo[2] = {raiz + L"\\a", raiz + L"\\b"};
+  for (std::wstring& camino : hondo) {
+    bool bien = CreateDirectoryW(camino.c_str(), nullptr) != 0;
+    for (int i = 0; i < 140 && bien; ++i) {
+      camino += L"\\" + nombre;
+      bien = CreateDirectoryW(camino.c_str(), nullptr) != 0;
+    }
+    hechos += bien ? 1 : 0;
+  }
+  const std::wstring fondo = hondo[1] + L"\\fondo.txt";
+  escribir_archivo(fondo, 4, 'f');
+  for (const std::wstring& ruta : {solo, carpeta + L"\\adentro.txt", carpeta, fondo}) {
+    hechos += SetFileAttributesW(ruta.c_str(), FILE_ATTRIBUTE_READONLY) != 0 ? 1 : 0;
+  }
+  hechos += MoveFileExW((raiz + L"\\b").c_str(), (hondo[0] + L"\\b").c_str(), 0) != 0 ? 1 : 0;
+  return hechos;
+}
+
 int como_clamscan(int cantidad, wchar_t** argumentos) {
   const std::wstring lista = valor_de_argumento(cantidad, argumentos, L"--file-list=");
   if (lista.empty()) {
@@ -101,17 +127,17 @@ int como_clamscan(int cantidad, wchar_t** argumentos) {
   const std::string modo = modo_desde(carpeta);
   const auto rutas = lineas_de(leer_texto(lista));
 
+  wchar_t temporal[MAX_PATH] = {};
+  const DWORD largo = GetEnvironmentVariableW(L"TEMP", temporal, MAX_PATH);
+  const std::wstring base = largo > 0 && largo < MAX_PATH ? std::wstring(temporal, largo) : std::wstring();
   if (modo == "escribe_afuera") {
     escribir_archivo(carpeta + L"\\intruso.txt", 4, 'x');
-  } else if (modo == "deja_basura") {
-    wchar_t temporal[MAX_PATH] = {};
-    const DWORD largo = GetEnvironmentVariableW(L"TEMP", temporal, MAX_PATH);
-    if (largo > 0 && largo < MAX_PATH) {
-      const std::wstring base = temporal;
-      escribir_archivo(base + L"\\basura.txt", 4, 'b');
-      CreateDirectoryW((base + L"\\sub").c_str(), nullptr);
-      escribir_archivo(base + L"\\sub\\otra.txt", 4, 'b');
-    }
+  } else if (modo == "deja_basura" && !base.empty()) {
+    escribir_archivo(base + L"\\basura.txt", 4, 'b');
+    CreateDirectoryW((base + L"\\sub").c_str(), nullptr);
+    escribir_archivo(base + L"\\sub\\otra.txt", 4, 'b');
+  } else if (modo == "ensucia" && !base.empty()) {
+    std::printf("ensucia %d\n", ensuciar(L"\\\\?\\" + base));
   }
   if (modo == "tarda") {
     Sleep(60000);
@@ -250,14 +276,45 @@ int como_escritorio() {
   GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), UOI_NAME, nombre.data(),
                             static_cast<DWORD>(sizeof(nombre)), &necesarios);
   const HDESK otro = OpenDesktopW(L"Default", 0, FALSE, DESKTOP_JOURNALPLAYBACK | DESKTOP_HOOKCONTROL);
+  const HDESK leer = OpenDesktopW(L"Default", 0, FALSE, DESKTOP_READOBJECTS);
+  const HDESK propio =
+      OpenDesktopW(nombre.data(), 0, FALSE, DESKTOP_SWITCHDESKTOP | DESKTOP_HOOKCONTROL | DESKTOP_JOURNALRECORD);
   const HDESK entrada = OpenInputDesktop(0, FALSE, DESKTOP_JOURNALPLAYBACK);
   INPUT nada{};
   nada.type = INPUT_MOUSE;
   nada.mi.dwFlags = MOUSEEVENTF_MOVE;
   const UINT tecleadas = SendInput(1, &nada, sizeof(nada));
-  std::printf("en %ls\ndefault %s\nentrada %s\nteclear %u\n", nombre.data(), otro != nullptr ? "abierto" : "negado",
-              entrada != nullptr ? "abierto" : "negado", tecleadas);
-  for (const HDESK d : {otro, entrada}) {
+  constexpr int kLado = 64;
+  if (leer != nullptr) {
+    SetThreadDesktop(leer);
+  }
+  const HDC pantalla = GetDC(nullptr);
+  const HDC memoria = CreateCompatibleDC(pantalla);
+  const HBITMAP imagen = CreateCompatibleBitmap(pantalla, kLado, kLado);
+  const HGDIOBJ anterior = SelectObject(memoria, imagen);
+  const bool copiada = BitBlt(memoria, 0, 0, kLado, kLado, pantalla, 0, 0, SRCCOPY) != 0;
+  SelectObject(memoria, anterior);
+  BITMAPINFO formato{};
+  formato.bmiHeader.biSize = sizeof(formato.bmiHeader);
+  formato.bmiHeader.biWidth = kLado;
+  formato.bmiHeader.biHeight = -kLado;
+  formato.bmiHeader.biPlanes = 1;
+  formato.bmiHeader.biBitCount = 32;
+  formato.bmiHeader.biCompression = BI_RGB;
+  std::vector<std::uint32_t> pixeles(kLado * kLado);
+  const bool leida = copiada && GetDIBits(memoria, imagen, 0, kLado, pixeles.data(), &formato, DIB_RGB_COLORS) == kLado;
+  int con_algo = 0;
+  for (const std::uint32_t p : pixeles) {
+    con_algo += (p & 0xFFFFFFu) != 0u ? 1 : 0;
+  }
+  DeleteObject(imagen);
+  DeleteDC(memoria);
+  ReleaseDC(nullptr, pantalla);
+  std::printf("en %ls\ndefault %s\nleer default %s\npropio %s\nentrada %s\nteclear %u\ncaptura %s\n", nombre.data(),
+              otro != nullptr ? "abierto" : "negado", leer != nullptr ? "abierto" : "negado",
+              propio != nullptr ? "abierto" : "negado", entrada != nullptr ? "abierto" : "negado", tecleadas,
+              leida ? std::to_string(con_algo).c_str() : "negada");
+  for (const HDESK d : {otro, leer, propio, entrada}) {
     if (d != nullptr) {
       CloseDesktop(d);
     }

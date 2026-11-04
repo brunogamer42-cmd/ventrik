@@ -196,23 +196,26 @@ bool ya_tiene_permiso(PACL lista, PSID sid) {
 }
 
 bool permitir_escritura(const std::wstring& carpeta) {
-  const DWORD atributos = GetFileAttributesW(carpeta.c_str());
-  if (atributos == INVALID_FILE_ATTRIBUTES || (atributos & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
-      (atributos & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-    return false;
-  }
+  const DWORD acceso = static_cast<DWORD>(READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES) |
+                       (es_vista_o_mas() ? static_cast<DWORD>(WRITE_OWNER) : 0u);
+  const Manija h = manija(CreateFileW(carpeta.c_str(), acceso, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                      OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                                      nullptr));
+  BY_HANDLE_FILE_INFORMATION info{};
   std::vector<BYTE> nulo;
-  if (!sid_conocido(WinNullSid, nulo)) {
+  if (!h || GetFileInformationByHandle(h.get(), &info) == 0 ||
+      (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) !=
+          FILE_ATTRIBUTE_DIRECTORY ||
+      !sid_conocido(WinNullSid, nulo)) {
     return false;
   }
   PACL actual = nullptr;
   PSECURITY_DESCRIPTOR descriptor = nullptr;
-  if (GetNamedSecurityInfoW(carpeta.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &actual,
-                            nullptr, &descriptor) != ERROR_SUCCESS) {
+  if (GetSecurityInfo(h.get(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &actual, nullptr,
+                      &descriptor) != ERROR_SUCCESS) {
     return false;
   }
-  std::wstring copia = carpeta;
-  DWORD error = ERROR_SUCCESS;
+  bool bien = true;
   if (!ya_tiene_permiso(actual, reinterpret_cast<PSID>(nulo.data()))) {
     EXPLICIT_ACCESSW permiso{};
     permiso.grfAccessPermissions = FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE;
@@ -222,21 +225,16 @@ bool permitir_escritura(const std::wstring& carpeta) {
     permiso.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
     permiso.Trustee.ptstrName = reinterpret_cast<LPWSTR>(nulo.data());
     PACL nueva = nullptr;
-    error = SetEntriesInAclW(1, &permiso, actual, &nueva);
-    if (error == ERROR_SUCCESS) {
-      error = SetNamedSecurityInfoW(&copia[0], SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, nueva,
-                                    nullptr);
-    }
+    bien = SetEntriesInAclW(1, &permiso, actual, &nueva) == ERROR_SUCCESS &&
+           SetSecurityInfo(h.get(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, nueva, nullptr) ==
+               ERROR_SUCCESS;
     if (nueva != nullptr) {
       LocalFree(nueva);
     }
   }
   LocalFree(descriptor);
-  if (error != ERROR_SUCCESS) {
-    return false;
-  }
-  if (!es_vista_o_mas()) {
-    return true;
+  if (!bien || !es_vista_o_mas()) {
+    return bien;
   }
   PSECURITY_DESCRIPTOR etiqueta = nullptr;
   if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"S:(ML;OICI;NW;;;LW)", SDDL_REVISION_1, &etiqueta,
@@ -246,9 +244,9 @@ bool permitir_escritura(const std::wstring& carpeta) {
   PACL sacl = nullptr;
   BOOL presente = FALSE;
   BOOL por_defecto = FALSE;
-  const bool bien = GetSecurityDescriptorSacl(etiqueta, &presente, &sacl, &por_defecto) != 0 && presente != FALSE &&
-                    SetNamedSecurityInfoW(&copia[0], SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, nullptr, nullptr,
-                                          nullptr, sacl) == ERROR_SUCCESS;
+  bien = GetSecurityDescriptorSacl(etiqueta, &presente, &sacl, &por_defecto) != 0 && presente != FALSE &&
+         SetSecurityInfo(h.get(), SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, sacl) ==
+             ERROR_SUCCESS;
   LocalFree(etiqueta);
   return bien;
 }
@@ -275,28 +273,26 @@ EscritorioDeLaCaja::EscritorioDeLaCaja() {
     return;
   }
   estacion.back() = L'\0';
-  std::array<unsigned char, 8> azar{};
-  if (cifrado::aleatorio(nullptr, azar.data(), azar.size()) != 0) {
-    return;
-  }
-  std::wstring propio = L"VentrikCaja";
-  const wchar_t hex[] = L"0123456789abcdef";
-  for (const unsigned char b : azar) {
-    propio.push_back(hex[(b >> 4) & 0x0F]);
-    propio.push_back(hex[b & 0x0F]);
-  }
-  const wchar_t* sddl =
-      es_vista_o_mas() ? L"D:(A;;GA;;;WD)(A;;GA;;;SY)S:(ML;;NW;;;LW)" : L"D:(A;;GA;;;WD)(A;;GA;;;SY)";
+  const std::wstring propio = nombre_al_azar(L"VentrikCaja");
+  const wchar_t* sddl = es_vista_o_mas() ? L"D:(A;;0x200c7;;;WD)(A;;GA;;;SY)S:(ML;;NW;;;LW)"
+                                         : L"D:(A;;0x200c7;;;WD)(A;;GA;;;SY)";
   PSECURITY_DESCRIPTOR descriptor = nullptr;
-  if (ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &descriptor, nullptr) == 0) {
+  if (propio.empty() ||
+      ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &descriptor, nullptr) == 0) {
     return;
   }
   SECURITY_ATTRIBUTES atributos{};
   atributos.nLength = sizeof(atributos);
   atributos.lpSecurityDescriptor = descriptor;
   atributos.bInheritHandle = FALSE;
-  escritorio_ = CreateDesktopW(propio.c_str(), nullptr, nullptr, 0, GENERIC_ALL, &atributos);
+  SetLastError(ERROR_SUCCESS);
+  escritorio_ = CreateDesktopW(propio.c_str(), nullptr, nullptr, 0, DESKTOP_CREATEWINDOW, &atributos);
+  const bool ya_estaba = GetLastError() == ERROR_ALREADY_EXISTS;
   LocalFree(descriptor);
+  if (escritorio_ != nullptr && ya_estaba) {
+    CloseDesktop(escritorio_);
+    escritorio_ = nullptr;
+  }
   if (escritorio_ != nullptr) {
     nombre_ = std::wstring(estacion.data()) + L"\\" + propio;
   }
@@ -462,6 +458,31 @@ bool se_puede_armar_la_caja() {
   }
   return (actual.BasicLimitInformation.LimitFlags &
           (JOB_OBJECT_LIMIT_BREAKAWAY_OK | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK)) != 0;
+}
+
+bool como_la_caja(const std::function<bool()>& hacer) {
+  const Manija token = token_de_la_caja();
+  if (!token || ImpersonateLoggedOnUser(token.get()) == 0) {
+    return false;
+  }
+  struct Volver {
+    ~Volver() { RevertToSelf(); }
+  } volver;
+  return hacer();
+}
+
+std::wstring nombre_al_azar(const std::wstring& prefijo) {
+  std::array<unsigned char, 8> azar{};
+  if (cifrado::aleatorio(nullptr, azar.data(), azar.size()) != 0) {
+    return std::wstring();
+  }
+  std::wstring nombre = prefijo;
+  const wchar_t hex[] = L"0123456789abcdef";
+  for (const unsigned char b : azar) {
+    nombre.push_back(hex[(b >> 4) & 0x0F]);
+    nombre.push_back(hex[b & 0x0F]);
+  }
+  return nombre;
 }
 
 namespace {

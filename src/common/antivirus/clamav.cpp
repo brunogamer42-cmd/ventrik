@@ -140,10 +140,24 @@ std::wstring con_prefijo_largo(const std::wstring& ruta) {
   if (ruta.rfind(L"\\\\?\\", 0) == 0) {
     return ruta;
   }
-  if (ruta.rfind(L"\\\\", 0) == 0) {
-    return L"\\\\?\\UNC\\" + ruta.substr(2);
+  const std::wstring completa = ruta_completa(ruta);
+  return completa.rfind(L"\\\\", 0) == 0 ? L"\\\\?\\UNC\\" + completa.substr(2) : L"\\\\?\\" + completa;
+}
+
+bool es_carpeta_de_verdad(DWORD atributos) {
+  return atributos != INVALID_FILE_ATTRIBUTES &&
+         (atributos & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == FILE_ATTRIBUTE_DIRECTORY;
+}
+
+void borrar_entrada(const std::wstring& ruta, DWORD atributos) {
+  if ((atributos & FILE_ATTRIBUTE_READONLY) != 0) {
+    SetFileAttributesW(ruta.c_str(), FILE_ATTRIBUTE_NORMAL);
   }
-  return L"\\\\?\\" + ruta;
+  if ((atributos & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+    RemoveDirectoryW(ruta.c_str());
+  } else {
+    DeleteFileW(ruta.c_str());
+  }
 }
 
 bool esta_vacia(const std::wstring& carpeta) {
@@ -160,79 +174,77 @@ bool esta_vacia(const std::wstring& carpeta) {
   return vacia;
 }
 
-bool vaciar_arbol(const std::wstring& carpeta) {
-  const DWORD atributos = GetFileAttributesW(con_prefijo_largo(carpeta).c_str());
-  if (atributos == INVALID_FILE_ATTRIBUTES || (atributos & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
-      (atributos & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+bool vaciar_como_la_caja(const std::wstring& raiz, const std::wstring& apartado) {
+  const DWORD de_la_raiz = GetFileAttributesW(raiz.c_str());
+  if (!es_carpeta_de_verdad(de_la_raiz)) {
     return false;
+  }
+  if ((de_la_raiz & FILE_ATTRIBUTE_READONLY) != 0) {
+    SetFileAttributesW(raiz.c_str(), FILE_ATTRIBUTE_NORMAL);
   }
   struct Pendiente {
     std::wstring ruta;
+    DWORD atributos;
     bool abierta;
   };
-  std::vector<Pendiente> pila;
+  std::vector<Pendiente> pila{Pendiente{raiz, 0, false}};
   std::size_t vistas = 0;
-  pila.push_back(Pendiente{carpeta, false});
   while (!pila.empty()) {
-    const Pendiente actual = pila.back();
-    if (actual.abierta) {
-      pila.pop_back();
-      if (actual.ruta != carpeta) {
-        RemoveDirectoryW(con_prefijo_largo(actual.ruta).c_str());
+    if (pila.back().abierta) {
+      if (pila.size() > 1) {
+        borrar_entrada(pila.back().ruta, pila.back().atributos);
       }
+      pila.pop_back();
       continue;
     }
     pila.back().abierta = true;
+    const std::wstring actual = pila.back().ruta;
     WIN32_FIND_DATAW dato{};
-    const HANDLE buscador = FindFirstFileW(con_prefijo_largo(actual.ruta + L"\\*").c_str(), &dato);
+    const HANDLE buscador = FindFirstFileW((actual + L"\\*").c_str(), &dato);
     if (buscador == INVALID_HANDLE_VALUE) {
       continue;
     }
+    bool bien = true;
     do {
       if (es_punto_o_puntos(dato)) {
         continue;
       }
-      ++vistas;
-      if (vistas > kTechoDeEntradas) {
-        FindClose(buscador);
-        return false;
+      std::wstring ruta = actual + L"\\" + dato.cFileName;
+      const DWORD atributos = dato.dwFileAttributes;
+      bien = ++vistas <= kTechoDeEntradas;
+      if (bien && es_carpeta_de_verdad(atributos) && ruta.size() > kTechoDeRuta) {
+        const std::wstring arriba = raiz + L"\\" + apartado + std::to_wstring(vistas);
+        bien = MoveFileExW(ruta.c_str(), arriba.c_str(), 0) != 0;
+        ruta = arriba;
       }
-      const std::wstring ruta = actual.ruta + L"\\" + dato.cFileName;
-      const DWORD de_esta = dato.dwFileAttributes;
-      if ((de_esta & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-        if ((de_esta & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-          RemoveDirectoryW(con_prefijo_largo(ruta).c_str());
-        } else {
-          DeleteFileW(con_prefijo_largo(ruta).c_str());
-        }
-      } else if ((de_esta & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-        if (ruta.size() > kTechoDeRuta) {
-          FindClose(buscador);
-          return false;
-        }
-        pila.push_back(Pendiente{ruta, false});
-      } else {
-        DeleteFileW(con_prefijo_largo(ruta).c_str());
+      if (bien && es_carpeta_de_verdad(atributos)) {
+        pila.push_back(Pendiente{ruta, atributos, false});
+      } else if (bien) {
+        borrar_entrada(ruta, atributos);
       }
-    } while (FindNextFileW(buscador, &dato) != 0);
+    } while (bien && FindNextFileW(buscador, &dato) != 0);
     FindClose(buscador);
+    if (!bien) {
+      return false;
+    }
   }
-  return esta_vacia(carpeta);
+  return esta_vacia(raiz);
+}
+
+bool vaciar_arbol(const std::wstring& carpeta) {
+  const std::wstring raiz = con_prefijo_largo(carpeta);
+  const std::wstring apartado = nombre_al_azar(L"~");
+  return !apartado.empty() &&
+         como_la_caja([&raiz, &apartado]() { return vaciar_como_la_caja(raiz, apartado); });
 }
 
 bool preparar_temporal(const std::wstring& trabajo) {
   const std::wstring tmp = trabajo + L"\\tmp";
   for (int i = 1; i <= kTemporalesViejos; ++i) {
-    const std::wstring viejo = tmp + L"-" + std::to_wstring(i);
-    const DWORD atributos = GetFileAttributesW(con_prefijo_largo(viejo).c_str());
-    if (atributos == INVALID_FILE_ATTRIBUTES) {
-      continue;
-    }
-    if ((atributos & FILE_ATTRIBUTE_DIRECTORY) != 0 && (atributos & FILE_ATTRIBUTE_REPARSE_POINT) == 0) {
+    const std::wstring viejo = con_prefijo_largo(tmp + L"-" + std::to_wstring(i));
+    if (GetFileAttributesW(viejo.c_str()) != INVALID_FILE_ATTRIBUTES) {
       vaciar_arbol(viejo);
-    }
-    if ((atributos & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-      RemoveDirectoryW(con_prefijo_largo(viejo).c_str());
+      RemoveDirectoryW(viejo.c_str());
     }
   }
   if (!crear_carpetas(tmp)) {
@@ -242,12 +254,10 @@ bool preparar_temporal(const std::wstring& trabajo) {
     return true;
   }
   for (int i = 1; i <= kTemporalesViejos; ++i) {
-    const std::wstring viejo = tmp + L"-" + std::to_wstring(i);
-    if (GetFileAttributesW(con_prefijo_largo(viejo).c_str()) == INVALID_FILE_ATTRIBUTES) {
-      if (MoveFileExW(con_prefijo_largo(tmp).c_str(), con_prefijo_largo(viejo).c_str(), 0) == 0) {
-        return false;
-      }
-      return crear_carpetas(tmp) && vaciar_arbol(tmp);
+    const std::wstring viejo = con_prefijo_largo(tmp + L"-" + std::to_wstring(i));
+    if (GetFileAttributesW(viejo.c_str()) == INVALID_FILE_ATTRIBUTES) {
+      return MoveFileExW(con_prefijo_largo(tmp).c_str(), viejo.c_str(), 0) != 0 && crear_carpetas(tmp) &&
+             vaciar_arbol(tmp);
     }
   }
   return false;
