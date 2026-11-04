@@ -70,10 +70,6 @@ int valor_de_firma(char c) {
   return -1;
 }
 
-bool en_el_futuro(std::uint64_t fecha_s, std::uint64_t ahora_s) {
-  return fecha_s > ahora_s && fecha_s - ahora_s > kSegundosPorDia;
-}
-
 std::string_view info_de_base(protocolo::BaseDeVirus cual) {
   switch (cual) {
     case protocolo::BaseDeVirus::principal:
@@ -219,10 +215,92 @@ std::optional<MapaDeRutas> mapa_de_rutas(const std::vector<std::wstring>& rutas)
 
 struct EstadoRuta {
   int ok_cnt = 0;
+  bool encontrado = false;
   bool no_se_pudo = false;
   bool tiene_firma = false;
   std::string firma;
 };
+
+enum class LineaDeRuta : std::uint8_t { cuenta, no_cuenta, mala };
+
+LineaDeRuta leer_linea_de_ruta(std::string_view linea, const MapaDeRutas& rutas, std::vector<EstadoRuta>& estados) {
+  const std::size_t sep = linea.find(": ");
+  if (sep == std::string_view::npos) {
+    return LineaDeRuta::mala;
+  }
+  const std::string_view ruta = linea.substr(0, sep);
+  const std::string_view resto = linea.substr(sep + 2);
+  const auto it = rutas.find(ruta);
+  if (it == rutas.end()) {
+    return LineaDeRuta::mala;
+  }
+  EstadoRuta& est = estados[it->second];
+  if (resto == "OK" || resto == "Empty file") {
+    ++est.ok_cnt;
+    return LineaDeRuta::cuenta;
+  }
+  const bool es_encontrado = resto.size() >= 6 && resto.substr(resto.size() - 6) == " FOUND";
+  const bool es_error = !es_encontrado && resto.size() >= 6 && resto.substr(resto.size() - 6) == " ERROR";
+  if (es_encontrado) {
+    const std::string_view nombre = resto.substr(0, resto.size() - 6);
+    if (nombre.empty() || nombre.size() > kMaximoFirma || !std::all_of(nombre.begin(), nombre.end(), es_impreso)) {
+      return LineaDeRuta::mala;
+    }
+    if (nombre.rfind("Heuristics.Limits.Exceeded", 0) == 0 || nombre.rfind("Heuristics.Encrypted", 0) == 0) {
+      est.no_se_pudo = true;
+    } else if (!est.tiene_firma) {
+      est.firma.assign(nombre.begin(), nombre.end());
+      est.tiene_firma = true;
+    }
+    const bool repetida = est.encontrado;
+    est.encontrado = true;
+    return repetida ? LineaDeRuta::no_cuenta : LineaDeRuta::cuenta;
+  }
+  if (es_error) {
+    est.no_se_pudo = true;
+    return LineaDeRuta::cuenta;
+  }
+  return LineaDeRuta::mala;
+}
+
+bool leer_linea_de_resumen(std::string_view linea, ResumenDeClamscan& resumen, bool& kv_ok, bool& engine_ok,
+                           bool& files_ok) {
+  const std::size_t sep = linea.find(": ");
+  if (sep == std::string_view::npos) {
+    return false;
+  }
+  const std::string_view clave = linea.substr(0, sep);
+  const std::string_view valor = linea.substr(sep + 2);
+  if (clave == "Known viruses") {
+    const auto opt = numero(valor, 9);
+    if (kv_ok || !opt) {
+      return false;
+    }
+    resumen.firmas = static_cast<std::uint32_t>(*opt);
+    kv_ok = true;
+    return true;
+  }
+  if (clave == "Engine version") {
+    if (engine_ok || valor.empty() || valor.size() > 32 || !std::all_of(valor.begin(), valor.end(), es_visible)) {
+      return false;
+    }
+    resumen.motor.assign(valor.begin(), valor.end());
+    engine_ok = true;
+    return true;
+  }
+  if (clave == "Scanned files") {
+    const auto opt = numero(valor, 9);
+    if (files_ok || !opt) {
+      return false;
+    }
+    resumen.archivos = static_cast<std::uint32_t>(*opt);
+    files_ok = true;
+    return true;
+  }
+  return clave == "Scanned directories" || clave == "Infected files" || clave == "Total errors" ||
+         clave == "Data scanned" || clave == "Data read" || clave == "Time" || clave == "Start Date" ||
+         clave == "End Date";
+}
 
 }
 
@@ -424,14 +502,11 @@ std::optional<CabeceraCvd> verificar_cvd(gsl::span<const std::uint8_t> contenido
 
 bool se_puede_instalar(const CabeceraCvd& nueva, const std::optional<CabeceraCvd>& instalada, protocolo::BaseDeVirus cual,
                        std::uint64_t ahora_s) {
-  if (en_el_futuro(nueva.fecha_s, ahora_s)) {
-    return false;
-  }
   if (cual == protocolo::BaseDeVirus::diaria && ahora_s > nueva.fecha_s &&
       (ahora_s - nueva.fecha_s) / kSegundosPorDia >= kDiasBaseVencida) {
     return false;
   }
-  return !instalada || en_el_futuro(instalada->fecha_s, ahora_s) || nueva.version >= instalada->version;
+  return !instalada || nueva.version >= instalada->version;
 }
 
 const wchar_t* nombre_de_base(protocolo::BaseDeVirus cual) {
@@ -457,96 +532,51 @@ std::optional<SalidaDeClamscan> leer_salida_de_clamscan(std::string_view salida,
   if (!rutas_ascii) {
     return std::nullopt;
   }
-  const auto divididas = dividir_lineas(salida, 4u * rutas.size() + 64u);
-  if (!divididas || divididas->empty() ||
-      std::any_of(divididas->begin(), divididas->end(), [](std::string_view l) { return l.size() > 8192; })) {
-    return std::nullopt;
-  }
-  const std::vector<std::string_view>& lineas = *divididas;
-
+  const std::size_t maximo = 4u * rutas.size() + 64u;
+  std::size_t contadas = 0;
   std::vector<EstadoRuta> estados(rutas.size());
   bool en_resumen = false;
   ResumenDeClamscan resumen{};
   bool kv_ok = false;
   bool engine_ok = false;
   bool files_ok = false;
-
-  for (const std::string_view line : lineas) {
-    if (line.empty()) {
-      continue;
+  std::size_t pos = 0;
+  while (pos < salida.size()) {
+    const std::size_t fin = salida.find('\n', pos);
+    const std::size_t largo = fin == std::string_view::npos ? salida.size() - pos : fin - pos;
+    std::string_view linea = salida.substr(pos, largo);
+    if (!linea.empty() && linea.back() == '\r') {
+      linea.remove_suffix(1);
     }
-    if (line == "----------- SCAN SUMMARY -----------") {
-      if (en_resumen) {
-        return std::nullopt;
-      }
-      en_resumen = true;
-      continue;
-    }
-    const std::size_t sep = line.find(": ");
-    if (sep == std::string_view::npos) {
+    pos = fin == std::string_view::npos ? salida.size() : fin + 1;
+    if (linea.size() > 8192) {
       return std::nullopt;
     }
-    if (!en_resumen) {
-      const std::string_view ruta_sv = line.substr(0, sep);
-      const std::string_view resto = line.substr(sep + 2);
-      const auto it = rutas_ascii->find(ruta_sv);
-      if (it == rutas_ascii->end()) {
-        return std::nullopt;
-      }
-      EstadoRuta& est = estados[it->second];
-      if (resto == "OK" || resto == "Empty file") {
-        ++est.ok_cnt;
-        continue;
-      }
-      if (resto.size() >= 6 && resto.substr(resto.size() - 6) == " FOUND") {
-        const std::string_view nombre = resto.substr(0, resto.size() - 6);
-        if (nombre.empty() || nombre.size() > kMaximoFirma || !std::all_of(nombre.begin(), nombre.end(), es_impreso)) {
+    bool cuenta = true;
+    if (!linea.empty()) {
+      if (linea == "----------- SCAN SUMMARY -----------") {
+        if (en_resumen) {
           return std::nullopt;
         }
-        if (nombre.rfind("Heuristics.Limits.Exceeded", 0) == 0 || nombre.rfind("Heuristics.Encrypted", 0) == 0) {
-          est.no_se_pudo = true;
-        } else if (!est.tiene_firma) {
-          est.firma.assign(nombre.begin(), nombre.end());
-          est.tiene_firma = true;
+        en_resumen = true;
+      } else if (!en_resumen) {
+        const LineaDeRuta tipo = leer_linea_de_ruta(linea, *rutas_ascii, estados);
+        if (tipo == LineaDeRuta::mala) {
+          return std::nullopt;
         }
-        continue;
+        cuenta = tipo == LineaDeRuta::cuenta;
+      } else if (!leer_linea_de_resumen(linea, resumen, kv_ok, engine_ok, files_ok)) {
+        return std::nullopt;
       }
-      if (resto.size() >= 6 && resto.substr(resto.size() - 6) == " ERROR") {
-        est.no_se_pudo = true;
-        continue;
-      }
-      return std::nullopt;
     }
-    const std::string_view clave = line.substr(0, sep);
-    const std::string_view valor = line.substr(sep + 2);
-    if (clave == "Known viruses") {
-      const auto opt = numero(valor, 9);
-      if (kv_ok || !opt) {
+    if (cuenta) {
+      ++contadas;
+      if (contadas > maximo) {
         return std::nullopt;
       }
-      resumen.firmas = static_cast<std::uint32_t>(*opt);
-      kv_ok = true;
-    } else if (clave == "Engine version") {
-      if (engine_ok || valor.empty() || valor.size() > 32 || !std::all_of(valor.begin(), valor.end(), es_visible)) {
-        return std::nullopt;
-      }
-      resumen.motor.assign(valor.begin(), valor.end());
-      engine_ok = true;
-    } else if (clave == "Scanned files") {
-      const auto opt = numero(valor, 9);
-      if (files_ok || !opt) {
-        return std::nullopt;
-      }
-      resumen.archivos = static_cast<std::uint32_t>(*opt);
-      files_ok = true;
-    } else if (clave != "Scanned directories" && clave != "Infected files" && clave != "Total errors" &&
-               clave != "Data scanned" && clave != "Data read" && clave != "Time" && clave != "Start Date" &&
-               clave != "End Date") {
-      return std::nullopt;
     }
   }
-
-  if (!en_resumen || !kv_ok || !engine_ok || !files_ok || resumen.archivos > rutas.size()) {
+  if (!en_resumen || !kv_ok || !engine_ok || !files_ok || static_cast<std::size_t>(resumen.archivos) > rutas.size()) {
     return std::nullopt;
   }
   SalidaDeClamscan salida_res;

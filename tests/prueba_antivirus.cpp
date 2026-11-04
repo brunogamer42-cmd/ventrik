@@ -1,10 +1,13 @@
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <windows.h>
@@ -346,7 +349,7 @@ TEST_CASE("instalar_base no acepta la diaria con la version inflada y reemplaza 
   CHECK(instalada->version == cabecera->version);
 }
 
-TEST_CASE("se_puede_instalar rechaza fechas futuras, la diaria vencida y volver atras") {
+TEST_CASE("se_puede_instalar acepta fechas futuras (reloj atrasado) y rechaza la diaria vencida y volver atras") {
   constexpr std::uint64_t ahora = 1767225600;
   constexpr std::uint64_t dia = 86400;
   const auto cabecera = [](std::uint32_t version, std::uint64_t fecha_s) {
@@ -361,8 +364,11 @@ TEST_CASE("se_puede_instalar rechaza fechas futuras, la diaria vencida y volver 
   CHECK(se_puede_instalar(cabecera(10, ahora), std::nullopt, principal, ahora));
 
   CHECK(se_puede_instalar(cabecera(10, ahora + dia), std::nullopt, diaria, ahora));
-  CHECK_FALSE(se_puede_instalar(cabecera(10, ahora + dia + 1), std::nullopt, diaria, ahora));
-  CHECK_FALSE(se_puede_instalar(cabecera(10, ahora + 30 * dia), std::nullopt, bytecode, ahora));
+  CHECK(se_puede_instalar(cabecera(10, ahora + dia + 1), std::nullopt, diaria, ahora));
+  CHECK(se_puede_instalar(cabecera(10, ahora + 30 * dia), std::nullopt, bytecode, ahora));
+  constexpr std::uint64_t pila_gastada = 1230768000;
+  CHECK(se_puede_instalar(cabecera(10, ahora), std::nullopt, diaria, pila_gastada));
+  CHECK(se_puede_instalar(cabecera(11, ahora), cabecera(10, ahora - dia), diaria, pila_gastada));
 
   CHECK_FALSE(se_puede_instalar(cabecera(10, ahora - 30 * dia), std::nullopt, diaria, ahora));
   CHECK(se_puede_instalar(cabecera(10, ahora - 29 * dia), std::nullopt, diaria, ahora));
@@ -375,11 +381,11 @@ TEST_CASE("se_puede_instalar rechaza fechas futuras, la diaria vencida y volver 
   CHECK(se_puede_instalar(cabecera(21, ahora), instalada, diaria, ahora));
 
   const std::optional<CabeceraCvd> futura = cabecera(999999, ahora + 10 * dia);
-  CHECK(se_puede_instalar(cabecera(5, ahora), futura, principal, ahora));
+  CHECK_FALSE(se_puede_instalar(cabecera(5, ahora), futura, principal, ahora));
   CHECK(se_puede_instalar(cabecera(5, ahora), std::nullopt, principal, ahora));
 
   CHECK(se_puede_instalar(cabecera(1, 1), std::nullopt, diaria, 0));
-  CHECK_FALSE(se_puede_instalar(cabecera(1, ~0ull), std::nullopt, principal, ahora));
+  CHECK(se_puede_instalar(cabecera(1, ~0ull), std::nullopt, principal, ahora));
 }
 
 TEST_CASE("instalar_base acepta solo la base oficial y reemplaza una instalada que no sirve") {
@@ -415,33 +421,32 @@ TEST_CASE("instalar_base acepta solo la base oficial y reemplaza una instalada q
   CHECK_FALSE(instalar_base(carpeta.ruta, bytecode, diaria, ahora_ms));
 
   CarpetaTemporal otra(L"instalar_futuro");
-  CHECK_FALSE(instalar_base(otra.ruta, bytecode, oficial, (cabecera->fecha_s - 2 * 86400) * 1000));
-  CHECK_FALSE(existe(otra.ruta + L"\\bytecode.cvd"));
+  CHECK(instalar_base(otra.ruta, bytecode, oficial, (cabecera->fecha_s - 2 * 86400) * 1000));
+  CHECK(existe(otra.ruta + L"\\bytecode.cvd"));
 
   CarpetaTemporal vacia(L"instalar_falso");
   CHECK_FALSE(instalar_base(vacia.ruta, bytecode, a_bytes(cabecera_cvd(5, cabecera->fecha_s)), ahora_ms));
   CHECK_FALSE(existe(vacia.ruta + L"\\bytecode.cvd"));
 }
 
-TEST_CASE("una base con fecha de mas de un dia en el futuro no se usa y queda sin fecha") {
+TEST_CASE("con el reloj atrasado una base de fecha futura se usa con su fecha") {
   Falso f;
   REQUIRE(f.listo);
-  escribir_base(f.base.ruta, kAhoraMs / 1000ull + 3ull * 86400ull);
+  const std::uint64_t fecha_s = kAhoraMs / 1000ull + 3000ull * 86400ull;
+  escribir_base(f.base.ruta, fecha_s);
   Trabados trabados;
   std::uint64_t fecha = 123;
-  CHECK(trabar_base(f.base.ruta, kAhoraMs, trabados, fecha) == Problema::base_vencida);
-  CHECK(fecha == 0);
+  CHECK(trabar_base(f.base.ruta, kAhoraMs, trabados, fecha) == Problema::ninguno);
+  CHECK(fecha == fecha_s * 1000ull);
+  trabados.clear();
   auto clam = clamav(f.opciones(), f.entorno());
-  CHECK(clam->estado() == protocolo::EstadoAntivirus::base_vencida);
-  CHECK(clam->fecha_de_la_base_ms() == 0);
+  CHECK(clam->estado() == protocolo::EstadoAntivirus::listo);
+  CHECK(clam->fecha_de_la_base_ms() == fecha_s * 1000ull);
   f.modo("limpio");
   std::vector<Resultado> r;
-  CHECK(clam->analizar(tres_archivos(f), r) == Problema::base_vencida);
-  trabados.clear();
-  escribir_base(f.base.ruta, kAhoraMs / 1000ull + 86400ull);
-  Trabados otros;
-  CHECK(trabar_base(f.base.ruta, kAhoraMs, otros, fecha) == Problema::ninguno);
-  CHECK(fecha == (kAhoraMs / 1000ull + 86400ull) * 1000ull);
+  CHECK(clam->analizar(tres_archivos(f), r) == Problema::ninguno);
+  REQUIRE(r.size() == 3);
+  CHECK(r[0].conclusion == Conclusion::limpio);
 }
 
 TEST_CASE("trabar_base sin carpeta o con un cvd que falta no sirve") {
@@ -925,6 +930,244 @@ TEST_CASE("ClamAV real bloquea un archivo con una firma de prueba propia" * doct
   CHECK(r[0].conclusion == Conclusion::virus);
   CHECK(r[0].firma.find("Ventrik.Prueba.Firma") != std::string::npos);
   CHECK(r[1].conclusion == Conclusion::limpio);
+}
+
+TEST_CASE("la caja elige la bandera de solo escritura segun Windows y comprueba que restringe solo eso") {
+  CHECK(bandera_de_solo_escritura(5) == 0x4ul);
+  CHECK(bandera_de_solo_escritura(6) == 0x8ul);
+  CHECK(bandera_de_solo_escritura(10) == 0x8ul);
+  HANDLE propio = nullptr;
+  REQUIRE(OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY, &propio) != 0);
+  const Manija token_propio(propio);
+  std::vector<BYTE> nulo(SECURITY_MAX_SID_SIZE);
+  DWORD tam = SECURITY_MAX_SID_SIZE;
+  REQUIRE(CreateWellKnownSid(WinNullSid, nullptr, nulo.data(), &tam) != 0);
+  SID_AND_ATTRIBUTES restrictivo = {reinterpret_cast<PSID>(nulo.data()), 0};
+  const auto restringido = [&](DWORD bandera) {
+    HANDLE nuevo = nullptr;
+    CreateRestrictedToken(propio, bandera, 0, nullptr, 0, nullptr, 1, &restrictivo, &nuevo);
+    return Manija(nuevo);
+  };
+  const Manija solo_escritura = restringido(bandera_de_solo_escritura(10));
+  const Manija todo = restringido(0);
+  REQUIRE(solo_escritura);
+  REQUIRE(todo);
+  CHECK(restringe_solo_la_escritura(solo_escritura.get()));
+  CHECK_FALSE(restringe_solo_la_escritura(todo.get()));
+}
+
+TEST_CASE("la caja corre en un escritorio propio: no abre el del usuario ni le mueve el raton") {
+  CarpetaTemporal programa(L"escritorio_prog");
+  CarpetaTemporal permitida(L"escritorio_si");
+  REQUIRE(copiar(carpeta_del_exe() + L"\\clamav_falso.exe", programa.ruta + L"\\escritorio.exe"));
+  PedidoDeCaja p;
+  p.programa = programa.ruta + L"\\escritorio.exe";
+  p.carpeta_de_trabajo = programa.ruta;
+  p.carpeta_escribible = permitida.ruta;
+  const ResultadoDeCaja r = correr_en_caja(p);
+  CAPTURE(r.salida);
+  CHECK(r.fin == FinDeCaja::termino);
+  CHECK(r.salida.find("en VentrikCaja") != std::string::npos);
+  CHECK(r.salida.find("default negado") != std::string::npos);
+  CHECK(r.salida.find("entrada negado") != std::string::npos);
+  CHECK(r.salida.find("teclear 0") != std::string::npos);
+}
+
+TEST_CASE("freshclam y 7-Zip reales arrancan en la caja sin el SID de la sesion" * doctest::timeout(120)) {
+  const std::wstring freshclam = carpeta_clamav_real() + L"\\freshclam.exe";
+  const std::wstring siete = carpeta_del_exe() + L"\\7zip\\7z.exe";
+  if (!existe(freshclam) || !existe(siete)) {
+    MESSAGE("Sin freshclam ni 7-Zip reales: se saltea");
+    return;
+  }
+  CarpetaTemporal trabajo(L"reales_caja");
+  const std::wstring datos = trabajo.ruta + L"\\datos";
+  crear_carpetas(datos);
+  std::string datos_ascii;
+  for (const wchar_t c : datos) {
+    datos_ascii.push_back(static_cast<char>(c));
+  }
+  const std::wstring conf = trabajo.ruta + L"\\freshclam.conf";
+  escribir_texto(conf, "DatabaseDirectory " + datos_ascii +
+                           "\nDatabaseMirror 127.0.0.1\nDNSDatabaseInfo no\nScriptedUpdates no\nTestDatabases no\n"
+                           "ConnectTimeout 5\nReceiveTimeout 5\nMaxAttempts 1\n");
+  PedidoDeCaja fresh;
+  fresh.programa = freshclam;
+  fresh.argumentos = {L"--config-file=" + conf, L"--datadir=" + datos, L"--stdout"};
+  fresh.carpeta_de_trabajo = trabajo.ruta;
+  fresh.carpeta_escribible = datos;
+  fresh.techo_de_memoria = 1024ull * 1024 * 1024;
+  const ResultadoDeCaja rf = correr_en_caja(fresh);
+  CAPTURE(rf.salida);
+  CHECK(rf.fin == FinDeCaja::termino);
+  CHECK(rf.salida.find("127.0.0.1") != std::string::npos);
+  PedidoDeCaja zip;
+  zip.programa = siete;
+  zip.argumentos = {L"i"};
+  zip.carpeta_de_trabajo = trabajo.ruta;
+  zip.carpeta_escribible = datos;
+  const ResultadoDeCaja rz = correr_en_caja(zip);
+  CHECK(rz.fin == FinDeCaja::termino);
+  CHECK(rz.codigo == 0u);
+  CHECK(rz.salida.find("7-Zip") != std::string::npos);
+}
+
+TEST_CASE("el temporal de ClamAV se vacia con nombres raros y muy hondo, y si no se puede se aparta") {
+  Falso f;
+  REQUIRE(f.listo);
+  f.modo("limpio");
+  const auto tanda = tres_archivos(f);
+  const std::wstring tmp = f.trabajo.ruta + L"\\tmp";
+  const std::wstring largo = L"\\\\?\\" + tmp;
+  const auto archivo = [](const std::wstring& ruta) {
+    const Manija h(CreateFileW(ruta.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+    return h.get() != INVALID_HANDLE_VALUE;
+  };
+  const auto enlace = [](const std::wstring& ruta, const std::wstring& original) {
+    return CreateHardLinkW(ruta.c_str(), original.c_str(), nullptr) != 0;
+  };
+  const auto solo_lectura = [](const std::wstring& ruta) {
+    const DWORD atributos = GetFileAttributesW(ruta.c_str());
+    return atributos != INVALID_FILE_ATTRIBUTES && (atributos & FILE_ATTRIBUTE_READONLY) != 0;
+  };
+  const auto analizar_tanda = [&]() {
+    std::vector<Resultado> r;
+    clamav(f.opciones(), f.entorno())->analizar(tanda, r);
+    return r.size() == 3 ? r[0].conclusion : Conclusion::no_se_pudo;
+  };
+  REQUIRE(crear_carpetas(tmp));
+  std::wstring hondo = largo;
+  for (int i = 0; i < 40; ++i) {
+    hondo += L"\\carpeta_" + std::to_wstring(i);
+    REQUIRE(CreateDirectoryW(hondo.c_str(), nullptr) != 0);
+  }
+  REQUIRE(archivo(hondo + L"\\fondo.txt"));
+  REQUIRE(archivo(largo + L"\\con"));
+  REQUIRE(archivo(largo + L"\\punto."));
+  REQUIRE(CreateDirectoryW((largo + L"\\carpeta.").c_str(), nullptr) != 0);
+  REQUIRE(archivo(largo + L"\\carpeta.\\aux.txt"));
+  CHECK(analizar_tanda() == Conclusion::limpio);
+  CHECK(carpeta_vacia(tmp));
+  CHECK_FALSE(existe(tmp + L"-1"));
+
+  CarpetaTemporal afuera(L"tmp_afuera");
+  const std::wstring original = afuera.ruta + L"\\del_usuario.txt";
+  REQUIRE(archivo(original));
+  REQUIRE(SetFileAttributesW(original.c_str(), FILE_ATTRIBUTE_READONLY) != 0);
+  REQUIRE(enlace(tmp + L"\\enlace.txt", original));
+  CHECK(analizar_tanda() == Conclusion::limpio);
+  CHECK(carpeta_vacia(tmp));
+  CHECK(existe(tmp + L"-1\\enlace.txt"));
+  CHECK(solo_lectura(original));
+  CHECK(analizar_tanda() == Conclusion::limpio);
+
+  for (int i = 2; i <= 8; ++i) {
+    const std::wstring viejo = tmp + L"-" + std::to_wstring(i);
+    REQUIRE(CreateDirectoryW(viejo.c_str(), nullptr) != 0);
+    REQUIRE(enlace(viejo + L"\\enlace.txt", original));
+  }
+  REQUIRE(enlace(tmp + L"\\enlace.txt", original));
+  CHECK(analizar_tanda() == Conclusion::no_se_pudo);
+  CHECK_FALSE(existe(tmp + L"-9"));
+  CHECK(solo_lectura(original));
+}
+
+TEST_CASE("con --allmatch un archivo con muchas detecciones da virus y no llena el techo") {
+  const std::vector<std::wstring> rutas = {L"C:\\a\\uno", L"C:\\a\\dos"};
+  std::string salida;
+  for (int i = 0; i < 500; ++i) {
+    salida += "C:\\a\\uno: Firma.Numero" + std::to_string(i) + " FOUND\n";
+  }
+  salida += "C:\\a\\dos: OK\n----------- SCAN SUMMARY -----------\nKnown viruses: 3\nEngine version: 1.4.6\n"
+            "Scanned files: 2\n";
+  const auto leida = leer_salida_de_clamscan(salida, rutas);
+  REQUIRE(leida);
+  REQUIRE(leida->resultados.size() == 2);
+  CHECK(leida->resultados[0].conclusion == Conclusion::virus);
+  CHECK(leida->resultados[0].firma == "Firma.Numero0");
+  CHECK(leida->resultados[1].conclusion == Conclusion::limpio);
+}
+
+TEST_CASE("la espera del candado de la base, el analisis y freshclam se cortan al pedirlo" * doctest::timeout(120)) {
+  Falso f;
+  REQUIRE(f.listo);
+  f.modo("limpio");
+  const auto tanda = tres_archivos(f);
+  const auto corte_en = [](DWORD ms) {
+    const DWORD desde = GetTickCount();
+    return std::function<bool()>([desde, ms]() { return GetTickCount() - desde > ms; });
+  };
+  const auto tardo = [](DWORD desde) { return GetTickCount() - desde; };
+  std::atomic<int> paso{0};
+  std::thread otro([&paso]() {
+    const CandadoDeLaBase tiene(std::chrono::milliseconds(5000));
+    paso = tiene.tomado() ? 1 : 2;
+    while (paso != 3) {
+      Sleep(10);
+    }
+  });
+  while (paso == 0) {
+    Sleep(10);
+  }
+  CHECK(paso == 1);
+  DWORD desde = GetTickCount();
+  {
+    const CandadoDeLaBase espera(std::chrono::minutes(5), corte_en(300));
+    CHECK_FALSE(espera.tomado());
+  }
+  CHECK(tardo(desde) < 3000u);
+  Opciones o = f.opciones();
+  o.cortar = corte_en(300);
+  std::vector<Resultado> r;
+  desde = GetTickCount();
+  CHECK(clamav(o, f.entorno())->analizar(tanda, r) == Problema::fallo);
+  CHECK(actualizar_base(o) == Actualizacion::fallo);
+  CHECK(tardo(desde) < 3000u);
+  paso = 3;
+  otro.join();
+
+  f.modo("tarda");
+  o.tiempo_de_carga = std::chrono::milliseconds(30000);
+  o.cortar = corte_en(500);
+  desde = GetTickCount();
+  CHECK(clamav(o, f.entorno())->analizar(tanda, r) == Problema::fallo);
+  CHECK(tardo(desde) < 5000u);
+
+  o.espera_por_memoria = std::chrono::minutes(10);
+  o.cortar = corte_en(500);
+  desde = GetTickCount();
+  CHECK(clamav(o, f.entorno(256ull * 1024 * 1024))->analizar(tanda, r) == Problema::fallo);
+  CHECK(tardo(desde) < 5000u);
+
+  crear_carpetas(o.carpeta_trabajo + L"\\fresh\\datos");
+  escribir_texto(o.carpeta_trabajo + L"\\fresh\\datos\\ventrik_falso.txt", "fresh_tarda");
+  o.cortar = corte_en(500);
+  desde = GetTickCount();
+  CHECK(actualizar_base(o) == Actualizacion::fallo);
+  CHECK(tardo(desde) < 5000u);
+}
+
+TEST_CASE("quien tiene el candado de crear procesos sube a prioridad normal y despues vuelve a la suya") {
+  int durante = 0;
+  int despues = 0;
+  bool libre_durante = true;
+  std::thread([&]() {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+    {
+      const CandadoDeProcesos candado;
+      durante = GetThreadPriority(GetCurrentThread());
+      std::thread([&libre_durante]() {
+        libre_durante = candado_para_crear_procesos().try_lock();
+        if (libre_durante) {
+          candado_para_crear_procesos().unlock();
+        }
+      }).join();
+    }
+    despues = GetThreadPriority(GetCurrentThread());
+  }).join();
+  CHECK(durante == THREAD_PRIORITY_NORMAL);
+  CHECK_FALSE(libre_durante);
+  CHECK(despues == THREAD_PRIORITY_LOWEST);
 }
 
 }

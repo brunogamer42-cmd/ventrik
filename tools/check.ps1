@@ -257,6 +257,11 @@ try {
 
     & (Join-Path $PSScriptRoot 'huellas_terceros.ps1')
     Informar 'Bibliotecas de terceros sin cambios (third_party\HUELLAS.txt)' ($LASTEXITCODE -eq 0)
+    if (-not $SoloModerna) {
+        $faltan = @('main.cvd', 'daily.cvd', 'bytecode.cvd') | Where-Object { -not (Test-Path (Join-Path $raiz "build\base_de_virus\$_")) }
+        Informar 'Base oficial de ClamAV para las pruebas (build\base_de_virus)' (@($faltan).Count -eq 0) `
+            ('Falta en build\base_de_virus: ' + ($faltan -join ', ') + '; sin ella las pruebas de la base firmada se saltean')
+    }
 
     $versiones = if ($SoloModerna) { @('moderna') } else { @('moderna', 'clasica') }
     foreach ($version in $versiones) {

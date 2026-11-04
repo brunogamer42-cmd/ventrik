@@ -63,7 +63,8 @@ protocolo::EstadoAntivirus estado_de_problema_programas(Problema p) {
   }
 }
 
-bool esperar_recurso(const std::function<bool()>& libre, std::chrono::minutes espera) {
+bool esperar_recurso(const std::function<bool()>& libre, std::chrono::minutes espera,
+                     const std::function<bool()>& cortar) {
   if (libre()) {
     return true;
   }
@@ -72,6 +73,9 @@ bool esperar_recurso(const std::function<bool()>& libre, std::chrono::minutes es
   for (;;) {
     if (static_cast<std::uint64_t>(GetTickCount() - inicio) >= tope_ms) {
       return libre();
+    }
+    if (cortar && cortar()) {
+      return false;
     }
     Sleep(kPausaDeEsperaMs);
     if (libre()) {
@@ -128,55 +132,125 @@ bool es_punto_o_puntos(const WIN32_FIND_DATAW& dato) {
   return nombre == L"." || nombre == L"..";
 }
 
-void borrar_lo_de_adentro(const std::wstring& carpeta, int profundidad) {
-  if (profundidad > 16) {
-    return;
+constexpr std::size_t kTechoDeEntradas = 5000;
+constexpr std::size_t kTechoDeRuta = 1024;
+constexpr int kTemporalesViejos = 8;
+
+std::wstring con_prefijo_largo(const std::wstring& ruta) {
+  if (ruta.rfind(L"\\\\?\\", 0) == 0) {
+    return ruta;
   }
-  WIN32_FIND_DATAW dato{};
-  const HANDLE buscador = FindFirstFileW((carpeta + L"\\*").c_str(), &dato);
-  if (buscador == INVALID_HANDLE_VALUE) {
-    return;
+  if (ruta.rfind(L"\\\\", 0) == 0) {
+    return L"\\\\?\\UNC\\" + ruta.substr(2);
   }
-  do {
-    if (es_punto_o_puntos(dato)) {
-      continue;
-    }
-    const std::wstring ruta = carpeta + L"\\" + dato.cFileName;
-    const bool es_carpeta = (dato.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-    if (es_carpeta && (dato.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-      RemoveDirectoryW(ruta.c_str());
-    } else if (es_carpeta) {
-      borrar_lo_de_adentro(ruta, profundidad + 1);
-      RemoveDirectoryW(ruta.c_str());
-    } else {
-      SetFileAttributesW(ruta.c_str(), FILE_ATTRIBUTE_NORMAL);
-      DeleteFileW(ruta.c_str());
-    }
-  } while (FindNextFileW(buscador, &dato) != 0);
-  FindClose(buscador);
+  return L"\\\\?\\" + ruta;
 }
 
-bool vaciar_carpeta(const std::wstring& carpeta) {
-  if (carpeta.empty() || !crear_carpetas(carpeta)) {
+bool esta_vacia(const std::wstring& carpeta) {
+  WIN32_FIND_DATAW dato{};
+  const HANDLE buscador = FindFirstFileW(con_prefijo_largo(carpeta + L"\\*").c_str(), &dato);
+  if (buscador == INVALID_HANDLE_VALUE) {
     return false;
   }
-  const DWORD atributos = GetFileAttributesW(carpeta.c_str());
+  bool vacia = es_punto_o_puntos(dato);
+  while (vacia && FindNextFileW(buscador, &dato) != 0) {
+    vacia = es_punto_o_puntos(dato);
+  }
+  FindClose(buscador);
+  return vacia;
+}
+
+bool vaciar_arbol(const std::wstring& carpeta) {
+  const DWORD atributos = GetFileAttributesW(con_prefijo_largo(carpeta).c_str());
   if (atributos == INVALID_FILE_ATTRIBUTES || (atributos & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
       (atributos & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
     return false;
   }
-  borrar_lo_de_adentro(carpeta, 0);
-  WIN32_FIND_DATAW dato{};
-  const HANDLE buscador = FindFirstFileW((carpeta + L"\\*").c_str(), &dato);
-  if (buscador == INVALID_HANDLE_VALUE) {
+  struct Pendiente {
+    std::wstring ruta;
+    bool abierta;
+  };
+  std::vector<Pendiente> pila;
+  std::size_t vistas = 0;
+  pila.push_back(Pendiente{carpeta, false});
+  while (!pila.empty()) {
+    const Pendiente actual = pila.back();
+    if (actual.abierta) {
+      pila.pop_back();
+      if (actual.ruta != carpeta) {
+        RemoveDirectoryW(con_prefijo_largo(actual.ruta).c_str());
+      }
+      continue;
+    }
+    pila.back().abierta = true;
+    WIN32_FIND_DATAW dato{};
+    const HANDLE buscador = FindFirstFileW(con_prefijo_largo(actual.ruta + L"\\*").c_str(), &dato);
+    if (buscador == INVALID_HANDLE_VALUE) {
+      continue;
+    }
+    do {
+      if (es_punto_o_puntos(dato)) {
+        continue;
+      }
+      ++vistas;
+      if (vistas > kTechoDeEntradas) {
+        FindClose(buscador);
+        return false;
+      }
+      const std::wstring ruta = actual.ruta + L"\\" + dato.cFileName;
+      const DWORD de_esta = dato.dwFileAttributes;
+      if ((de_esta & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        if ((de_esta & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+          RemoveDirectoryW(con_prefijo_largo(ruta).c_str());
+        } else {
+          DeleteFileW(con_prefijo_largo(ruta).c_str());
+        }
+      } else if ((de_esta & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        if (ruta.size() > kTechoDeRuta) {
+          FindClose(buscador);
+          return false;
+        }
+        pila.push_back(Pendiente{ruta, false});
+      } else {
+        DeleteFileW(con_prefijo_largo(ruta).c_str());
+      }
+    } while (FindNextFileW(buscador, &dato) != 0);
+    FindClose(buscador);
+  }
+  return esta_vacia(carpeta);
+}
+
+bool preparar_temporal(const std::wstring& trabajo) {
+  const std::wstring tmp = trabajo + L"\\tmp";
+  for (int i = 1; i <= kTemporalesViejos; ++i) {
+    const std::wstring viejo = tmp + L"-" + std::to_wstring(i);
+    const DWORD atributos = GetFileAttributesW(con_prefijo_largo(viejo).c_str());
+    if (atributos == INVALID_FILE_ATTRIBUTES) {
+      continue;
+    }
+    if ((atributos & FILE_ATTRIBUTE_DIRECTORY) != 0 && (atributos & FILE_ATTRIBUTE_REPARSE_POINT) == 0) {
+      vaciar_arbol(viejo);
+    }
+    if ((atributos & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+      RemoveDirectoryW(con_prefijo_largo(viejo).c_str());
+    }
+  }
+  if (!crear_carpetas(tmp)) {
     return false;
   }
-  bool vacia = true;
-  do {
-    vacia = es_punto_o_puntos(dato);
-  } while (vacia && FindNextFileW(buscador, &dato) != 0);
-  FindClose(buscador);
-  return vacia;
+  if (vaciar_arbol(tmp)) {
+    return true;
+  }
+  for (int i = 1; i <= kTemporalesViejos; ++i) {
+    const std::wstring viejo = tmp + L"-" + std::to_wstring(i);
+    if (GetFileAttributesW(con_prefijo_largo(viejo).c_str()) == INVALID_FILE_ATTRIBUTES) {
+      if (MoveFileExW(con_prefijo_largo(tmp).c_str(), con_prefijo_largo(viejo).c_str(), 0) == 0) {
+        return false;
+      }
+      return crear_carpetas(tmp) && vaciar_arbol(tmp);
+    }
+  }
+  return false;
 }
 
 }
@@ -231,7 +305,7 @@ std::optional<SalidaDeClamscan> ClamavReal::correr_clamscan(const std::vector<st
                                                            std::uint64_t bytes_total, Problema& problema) {
   problema = Problema::ninguno;
   const std::wstring temporal = opciones_.carpeta_trabajo + L"\\tmp";
-  if (!vaciar_carpeta(temporal)) {
+  if (!preparar_temporal(opciones_.carpeta_trabajo)) {
     problema = Problema::fallo;
     return std::nullopt;
   }
@@ -255,21 +329,26 @@ std::optional<SalidaDeClamscan> ClamavReal::correr_clamscan(const std::vector<st
   pedido.tiempo_maximo = limite;
   pedido.prioridad_baja = true;
   DWORD ultima = GetTickCount();
-  if (entorno_.espacio_libre) {
-    const std::uint64_t piso = std::min<std::uint64_t>(kReservaDeDisco, entorno_.espacio_libre(temporal) / 2);
-    pedido.seguir = [this, &temporal, piso, &ultima]() -> bool {
-      const DWORD ahora = GetTickCount();
-      if (static_cast<DWORD>(ahora - ultima) < kCadaCuantoMirarElDisco) {
-        return true;
-      }
-      ultima = ahora;
-      return entorno_.espacio_libre(temporal) >= piso;
-    };
-  }
+  const std::uint64_t piso =
+      entorno_.espacio_libre ? std::min<std::uint64_t>(kReservaDeDisco, entorno_.espacio_libre(temporal) / 2) : 0ull;
+  pedido.seguir = [this, &temporal, piso, &ultima]() -> bool {
+    if (opciones_.cortar && opciones_.cortar()) {
+      return false;
+    }
+    if (!entorno_.espacio_libre) {
+      return true;
+    }
+    const DWORD ahora = GetTickCount();
+    if (static_cast<DWORD>(ahora - ultima) < kCadaCuantoMirarElDisco) {
+      return true;
+    }
+    ultima = ahora;
+    return entorno_.espacio_libre(temporal) >= piso;
+  };
   const ResultadoDeCaja r = correr_en_caja(pedido);
   DeleteFileW(lista_ruta.c_str());
   borrar_temporales_de(lista_ruta);
-  vaciar_carpeta(temporal);
+  vaciar_arbol(temporal);
   if (r.fin == FinDeCaja::sin_caja) {
     problema = Problema::sin_caja;
     return std::nullopt;
@@ -291,13 +370,14 @@ std::optional<SalidaDeClamscan> ClamavReal::correr_clamscan(const std::vector<st
 
 Problema ClamavReal::analizar(const std::vector<ArchivoAAnalizar>& tanda, std::vector<Resultado>& resultados) {
   resultados.assign(tanda.size(), Resultado{});
+  const auto cortado = [this]() -> bool { return opciones_.cortar && opciones_.cortar(); };
   if (tanda.empty()) {
     return Problema::ninguno;
   }
   if (!se_puede_armar_la_caja()) {
     return Problema::sin_caja;
   }
-  CandadoDeLaBase candado(kEsperaDelCandado);
+  CandadoDeLaBase candado(kEsperaDelCandado, opciones_.cortar);
   if (!candado.tomado()) {
     return Problema::fallo;
   }
@@ -316,8 +396,8 @@ Problema ClamavReal::analizar(const std::vector<ArchivoAAnalizar>& tanda, std::v
   const auto hay_memoria = [this]() -> bool {
     return !entorno_.memoria_libre || entorno_.memoria_libre() >= kMemoriaLibreParaAnalizar;
   };
-  if (!esperar_recurso(hay_memoria, opciones_.espera_por_memoria)) {
-    return Problema::sin_memoria;
+  if (!esperar_recurso(hay_memoria, opciones_.espera_por_memoria, opciones_.cortar)) {
+    return cortado() ? Problema::fallo : Problema::sin_memoria;
   }
   const auto nucleos_ok = [this]() -> bool {
     const unsigned n = entorno_.nucleos ? entorno_.nucleos() : 2u;
@@ -326,8 +406,8 @@ Problema ClamavReal::analizar(const std::vector<ArchivoAAnalizar>& tanda, std::v
     }
     return !entorno_.alguien_en_la_voz || !entorno_.alguien_en_la_voz();
   };
-  if (!esperar_recurso(nucleos_ok, opciones_.espera_por_voz)) {
-    return Problema::un_nucleo_en_voz;
+  if (!esperar_recurso(nucleos_ok, opciones_.espera_por_voz, opciones_.cortar)) {
+    return cortado() ? Problema::fallo : Problema::un_nucleo_en_voz;
   }
   std::vector<std::wstring> ascii(tanda.size());
   std::vector<char> escaneable(tanda.size(), 0);
@@ -357,6 +437,9 @@ Problema ClamavReal::analizar(const std::vector<ArchivoAAnalizar>& tanda, std::v
   if (prob_caja == Problema::sin_caja) {
     return Problema::sin_caja;
   }
+  if (cortado()) {
+    return Problema::fallo;
+  }
   if (salida && salida->resultados.size() == rutas.size()) {
     for (std::size_t k = 0; k < rutas.size(); ++k) {
       resultados[indices[k]] = salida->resultados[k];
@@ -364,6 +447,9 @@ Problema ClamavReal::analizar(const std::vector<ArchivoAAnalizar>& tanda, std::v
     return Problema::ninguno;
   }
   for (std::size_t k = 0; k < rutas.size(); ++k) {
+    if (cortado()) {
+      return Problema::fallo;
+    }
     const std::vector<std::wstring> uno{rutas[k]};
     Problema pc = Problema::ninguno;
     const auto una = correr_clamscan(uno, 0ull, pc);
@@ -439,12 +525,16 @@ Actualizacion actualizar_base(const Opciones& opciones, bool* vieja) {
   if (!se_puede_armar_la_caja()) {
     return Actualizacion::sin_caja;
   }
-  CandadoDeLaBase candado(kEsperaDelCandado);
+  CandadoDeLaBase candado(kEsperaDelCandado, opciones.cortar);
   if (!candado.tomado()) {
     return Actualizacion::fallo;
   }
   const std::wstring prep = opciones.carpeta_trabajo + L"\\fresh";
   const std::wstring datos = prep + L"\\datos";
+  const DWORD atributos_datos = GetFileAttributesW(datos.c_str());
+  if (atributos_datos != INVALID_FILE_ATTRIBUTES && (atributos_datos & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+    RemoveDirectoryW(datos.c_str());
+  }
   if (!crear_carpetas(datos)) {
     return Actualizacion::fallo;
   }
@@ -463,6 +553,7 @@ Actualizacion actualizar_base(const Opciones& opciones, bool* vieja) {
   pedido.techo_de_memoria = opciones.techo_de_memoria;
   pedido.tiempo_maximo = std::chrono::milliseconds(600000);
   pedido.prioridad_baja = true;
+  pedido.seguir = [&opciones]() -> bool { return !opciones.cortar || !opciones.cortar(); };
   const ResultadoDeCaja r = correr_en_caja(pedido);
   if (r.fin == FinDeCaja::sin_caja) {
     return Actualizacion::sin_caja;

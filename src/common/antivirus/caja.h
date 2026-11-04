@@ -59,4 +59,21 @@ bool se_puede_armar_la_caja();
 
 std::mutex& candado_para_crear_procesos();
 
+class CandadoDeProcesos {
+ public:
+  CandadoDeProcesos();
+  ~CandadoDeProcesos();
+  CandadoDeProcesos(const CandadoDeProcesos&) = delete;
+  CandadoDeProcesos& operator=(const CandadoDeProcesos&) = delete;
+
+ private:
+  int prioridad_ = 0;
+  bool cambiada_ = false;
+  std::unique_lock<std::mutex> candado_;
+};
+
+unsigned long bandera_de_solo_escritura(unsigned long version_mayor);
+
+bool restringe_solo_la_escritura(void* token);
+
 }

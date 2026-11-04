@@ -100,7 +100,7 @@ std::optional<ProcesoDelServidor> ProcesoDelServidor::lanzar(const std::wstring&
   PROCESS_INFORMATION info = {};
   bool lanzado = false;
   {
-    const std::lock_guard<std::mutex> candado(antivirus::candado_para_crear_procesos());
+    const antivirus::CandadoDeProcesos candado;
     const bool heredable = SetHandleInformation(leer, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) != 0;
     if (heredable && con_lista &&
         actualizar(lista.data(), 0, kListaDeManijas, &leer, sizeof(leer), nullptr, nullptr) != 0) {

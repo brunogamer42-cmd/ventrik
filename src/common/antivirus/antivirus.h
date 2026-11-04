@@ -130,7 +130,7 @@ std::optional<ArchivoDeBase> base_para_dar(const std::wstring& carpeta_base, pro
 
 class CandadoDeLaBase {
  public:
-  explicit CandadoDeLaBase(std::chrono::milliseconds espera);
+  explicit CandadoDeLaBase(std::chrono::milliseconds espera, const std::function<bool()>& cortar = {});
   ~CandadoDeLaBase();
   CandadoDeLaBase(const CandadoDeLaBase&) = delete;
   CandadoDeLaBase& operator=(const CandadoDeLaBase&) = delete;
@@ -191,6 +191,7 @@ struct Opciones {
   std::uint32_t minimo_firmas = kMinimoDeFirmas;
   std::string motor_esperado;
   bool solo_base_oficial = true;
+  std::function<bool()> cortar;
 };
 
 class Antivirus {

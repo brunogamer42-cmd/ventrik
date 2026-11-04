@@ -63,7 +63,6 @@ Problema trabar_base(const std::wstring& carpeta_base, std::uint64_t ahora_ms, T
   const std::uint64_t ahora_s = ahora_ms / 1000ull;
   std::uint64_t mas_nueva_s = 0;
   bool hubo = false;
-  bool futura = false;
   const protocolo::BaseDeVirus bases[] = {protocolo::BaseDeVirus::principal, protocolo::BaseDeVirus::diaria,
                                           protocolo::BaseDeVirus::bytecode};
   for (const auto cual : bases) {
@@ -86,15 +85,9 @@ Problema trabar_base(const std::wstring& carpeta_base, std::uint64_t ahora_ms, T
       mas_nueva_s = cab->fecha_s;
       hubo = true;
     }
-    if (cab->fecha_s > ahora_s && cab->fecha_s - ahora_s > 86400ull) {
-      futura = true;
-    }
   }
   if (!hubo) {
     return Problema::sin_base;
-  }
-  if (futura) {
-    return Problema::base_vencida;
   }
   fecha_ms = mas_nueva_s * 1000ull;
   if (ahora_s > mas_nueva_s && (ahora_s - mas_nueva_s) / 86400ull >= kDiasBaseVencida) {
@@ -220,7 +213,7 @@ bool instalar_base(const std::wstring& carpeta_base, protocolo::BaseDeVirus cual
   return true;
 }
 
-CandadoDeLaBase::CandadoDeLaBase(std::chrono::milliseconds espera) {
+CandadoDeLaBase::CandadoDeLaBase(std::chrono::milliseconds espera, const std::function<bool()>& cortar) {
   HANDLE m = CreateMutexW(nullptr, FALSE, L"Global\\VentrikClamAVBase");
   if (m == nullptr) {
     m = CreateMutexW(nullptr, FALSE, L"VentrikClamAVBase");
@@ -229,9 +222,24 @@ CandadoDeLaBase::CandadoDeLaBase(std::chrono::milliseconds espera) {
   if (m == nullptr) {
     return;
   }
-  const DWORD ms = static_cast<DWORD>(std::max<long long>(0, espera.count()));
-  const DWORD r = WaitForSingleObject(m, ms);
-  tomado_ = (r == WAIT_OBJECT_0 || r == WAIT_ABANDONED);
+  const std::uint64_t total = static_cast<std::uint64_t>(std::max<long long>(0, espera.count()));
+  const DWORD inicio = GetTickCount();
+  const std::uint64_t pedazo = cortar ? 250ull : 0xFFFFFFFEull;
+  for (;;) {
+    const std::uint64_t pasado = static_cast<std::uint64_t>(static_cast<DWORD>(GetTickCount() - inicio));
+    const std::uint64_t falta = pasado >= total ? 0 : total - pasado;
+    const DWORD r = WaitForSingleObject(m, static_cast<DWORD>(std::min(falta, pedazo)));
+    if (r == WAIT_OBJECT_0 || r == WAIT_ABANDONED) {
+      tomado_ = true;
+      return;
+    }
+    if (r != WAIT_TIMEOUT || falta == 0) {
+      return;
+    }
+    if (cortar && cortar()) {
+      return;
+    }
+  }
 }
 
 CandadoDeLaBase::~CandadoDeLaBase() {

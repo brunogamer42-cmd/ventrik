@@ -205,6 +205,9 @@ int como_freshclam(int cantidad, wchar_t** argumentos) {
   if (modo == "fresh_vieja") {
     std::printf("WARNING: Your ClamAV installation is OUTDATED!\n");
   }
+  if (modo == "fresh_tarda") {
+    Sleep(60000);
+  }
   const auto lineas = lineas_de(leer_texto(datos + L"\\ventrik_falso.txt"));
   std::wstring oficial;
   if (lineas.size() >= 2) {
@@ -237,6 +240,27 @@ int como_escritor(int cantidad, wchar_t** argumentos) {
     WriteFile(h, "si", 2, &escritos, nullptr);
     CloseHandle(h);
     std::printf("escrito %ls\n", argumentos[i]);
+  }
+  return 0;
+}
+
+int como_escritorio() {
+  std::array<wchar_t, 256> nombre{};
+  DWORD necesarios = 0;
+  GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), UOI_NAME, nombre.data(),
+                            static_cast<DWORD>(sizeof(nombre)), &necesarios);
+  const HDESK otro = OpenDesktopW(L"Default", 0, FALSE, DESKTOP_JOURNALPLAYBACK | DESKTOP_HOOKCONTROL);
+  const HDESK entrada = OpenInputDesktop(0, FALSE, DESKTOP_JOURNALPLAYBACK);
+  INPUT nada{};
+  nada.type = INPUT_MOUSE;
+  nada.mi.dwFlags = MOUSEEVENTF_MOVE;
+  const UINT tecleadas = SendInput(1, &nada, sizeof(nada));
+  std::printf("en %ls\ndefault %s\nentrada %s\nteclear %u\n", nombre.data(), otro != nullptr ? "abierto" : "negado",
+              entrada != nullptr ? "abierto" : "negado", tecleadas);
+  for (const HDESK d : {otro, entrada}) {
+    if (d != nullptr) {
+      CloseDesktop(d);
+    }
   }
   return 0;
 }
@@ -421,7 +445,8 @@ int main() {
   for (auto& c : exe) {
     c = static_cast<wchar_t>(towlower(c));
   }
-  const int codigo = exe.find(L"escritor") != std::wstring::npos    ? como_escritor(cantidad, argumentos)
+  const int codigo = exe.find(L"escritorio") != std::wstring::npos  ? como_escritorio()
+                     : exe.find(L"escritor") != std::wstring::npos  ? como_escritor(cantidad, argumentos)
                      : exe.find(L"freshclam") != std::wstring::npos ? como_freshclam(cantidad, argumentos)
                      : exe.find(L"7z") != std::wstring::npos        ? como_7z(cantidad, argumentos)
                                                                     : como_clamscan(cantidad, argumentos);
