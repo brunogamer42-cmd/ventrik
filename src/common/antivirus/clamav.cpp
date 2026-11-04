@@ -665,7 +665,7 @@ Actualizacion actualizar_base(const Opciones& opciones, bool* vieja) {
       continue;
     }
     if (instalar_base(opciones.carpeta_base, b, gsl::span<const std::uint8_t>(contenido.data(), contenido.size()),
-                      ahora_ms)) {
+                      ahora_ms, opciones.cortar)) {
       alguno_movido = true;
     }
   }
