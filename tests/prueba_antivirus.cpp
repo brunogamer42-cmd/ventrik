@@ -1116,6 +1116,19 @@ TEST_CASE("el temporal de ClamAV se vacia aunque la caja deje solo lectura, perm
   }
   CHECK_FALSE(existe(tmp + L"-9"));
   CHECK_FALSE(carpeta_vacia(tmp + L"-8"));
+  for (int i = 3; i < 16; ++i) {
+    REQUIRE(enlace(tmp + L"-8\\relleno" + std::to_wstring(i) + L".txt", original));
+  }
+  REQUIRE(enlace(tmp + L"\\enlace.txt", original));
+  CHECK(analizar_tanda() == Conclusion::no_se_pudo);
+  CHECK(existe(tmp + L"\\enlace.txt"));
+  const std::wstring relleno = tmp + L"-8\\relleno15.txt";
+  REQUIRE(SetFileAttributesW(relleno.c_str(), FILE_ATTRIBUTE_NORMAL) != 0);
+  REQUIRE(DeleteFileW(relleno.c_str()) != 0);
+  REQUIRE(SetFileAttributesW(original.c_str(), FILE_ATTRIBUTE_READONLY) != 0);
+  CHECK(analizar_tanda() == Conclusion::limpio);
+  CHECK(carpeta_vacia(tmp));
+  CHECK(analizar_tanda() == Conclusion::limpio);
   CHECK(solo_lectura(original));
   CHECK(seguridad_de(original) == antes);
 }
@@ -1182,6 +1195,31 @@ TEST_CASE("una junta en lugar del temporal o adentro no hace tocar nada de afuer
   CHECK(carpeta_vacia(tmp));
   CHECK(existe(del_usuario));
   CHECK(seguridad_de(afuera.ruta) == antes);
+}
+
+TEST_CASE("devolver a la caja no atraviesa una junta del medio y si arregla una carpeta de verdad") {
+  CarpetaTemporal afuera(L"medio_afuera");
+  const std::wstring del_usuario = afuera.ruta + L"\\del_usuario.txt";
+  escribir_texto(del_usuario, "x");
+  REQUIRE(SetFileAttributesW(del_usuario.c_str(), FILE_ATTRIBUTE_READONLY) != 0);
+  const std::wstring antes = seguridad_de(del_usuario);
+  REQUIRE(antes != L"?");
+  CarpetaTemporal tmp(L"medio_tmp");
+  const std::wstring raiz = con_prefijo_largo(tmp.ruta);
+  REQUIRE(hacer_union(tmp.ruta + L"\\d", afuera.ruta));
+  REQUIRE(crear_carpetas(tmp.ruta + L"\\e\\f"));
+  const std::wstring propio = tmp.ruta + L"\\e\\f\\propio.txt";
+  escribir_texto(propio, "x");
+  REQUIRE_FALSE(como_la_caja([&]() { return DeleteFileW(propio.c_str()) != 0; }));
+  devolver_a_la_caja(raiz, raiz + L"\\d\\del_usuario.txt");
+  devolver_a_la_caja(raiz, raiz + L"\\e\\f\\propio.txt");
+  const std::wstring por_la_junta = tmp.ruta + L"\\d\\del_usuario.txt";
+  CHECK_FALSE(como_la_caja([&]() { return SetFileAttributesW(por_la_junta.c_str(), FILE_ATTRIBUTE_NORMAL) != 0; }));
+  CHECK_FALSE(como_la_caja([&]() { return DeleteFileW(por_la_junta.c_str()) != 0; }));
+  CHECK(seguridad_de(del_usuario) == antes);
+  CHECK((GetFileAttributesW(del_usuario.c_str()) & FILE_ATTRIBUTE_READONLY) != 0);
+  CHECK(como_la_caja([&]() { return DeleteFileW(propio.c_str()) != 0; }));
+  RemoveDirectoryW((tmp.ruta + L"\\d").c_str());
 }
 
 TEST_CASE("con --allmatch un archivo con muchas detecciones da virus y no llena el techo") {

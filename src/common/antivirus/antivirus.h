@@ -88,6 +88,8 @@ std::wstring con_prefijo_largo(const std::wstring& ruta);
 
 bool vaciar_arbol(const std::wstring& carpeta, std::size_t techo = kTechoDeEntradasAlVaciar);
 
+void devolver_a_la_caja(const std::wstring& raiz, const std::wstring& ruta);
+
 struct CabeceraCvd {
   std::uint32_t version = 0;
   std::uint32_t firmas = 0;
