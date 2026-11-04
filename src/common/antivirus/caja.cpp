@@ -14,6 +14,7 @@
 #include <sddl.h>
 
 #include "common/cifrado/inicio.h"
+#include "common/sistema.h"
 
 namespace ventrik::antivirus {
 
@@ -158,7 +159,10 @@ Manija trabajo_de_la_caja(std::uint64_t techo_de_memoria, HANDLE puerto) {
   return trabajo;
 }
 
-bool ya_tiene_permiso(PACL lista, PSID sid) {
+constexpr DWORD kPermisoDeEscritura = FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE;
+constexpr DWORD kPermisoDeLectura = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
+
+bool ya_tiene_permiso(PACL lista, PSID sid, DWORD necesario) {
   if (lista == nullptr) {
     return false;
   }
@@ -166,7 +170,6 @@ bool ya_tiene_permiso(PACL lista, PSID sid) {
   if (GetAclInformation(lista, &info, sizeof(info), AclSizeInformation) == FALSE) {
     return false;
   }
-  constexpr DWORD kPermisoNecesario = FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE;
   for (DWORD i = 0; i < info.AceCount; ++i) {
     void* entrada = nullptr;
     if (GetAce(lista, i, &entrada) == FALSE) {
@@ -184,7 +187,7 @@ bool ya_tiene_permiso(PACL lista, PSID sid) {
       continue;
     }
     const ACCESS_ALLOWED_ACE* permitida = static_cast<const ACCESS_ALLOWED_ACE*>(entrada);
-    if ((permitida->Mask & kPermisoNecesario) != kPermisoNecesario) {
+    if ((permitida->Mask & necesario) != necesario) {
       continue;
     }
     if (EqualSid(const_cast<PSID>(static_cast<const void*>(&permitida->SidStart)), sid) == 0) {
@@ -195,57 +198,98 @@ bool ya_tiene_permiso(PACL lista, PSID sid) {
   return false;
 }
 
-bool permitir_escritura(const std::wstring& carpeta) {
-  const DWORD acceso = static_cast<DWORD>(READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES) |
-                       (es_vista_o_mas() ? static_cast<DWORD>(WRITE_OWNER) : 0u);
-  const Manija h = manija(CreateFileW(carpeta.c_str(), acceso, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                                      OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
-                                      nullptr));
+Manija abrir_carpeta(const std::wstring& carpeta, DWORD acceso) {
+  Manija h = manija(CreateFileW(carpeta.c_str(), acceso, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
   BY_HANDLE_FILE_INFORMATION info{};
-  std::vector<BYTE> nulo;
   if (!h || GetFileInformationByHandle(h.get(), &info) == 0 ||
-      (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) !=
-          FILE_ATTRIBUTE_DIRECTORY ||
-      !sid_conocido(WinNullSid, nulo)) {
-    return false;
+      (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != FILE_ATTRIBUTE_DIRECTORY) {
+    return Manija();
   }
+  return h;
+}
+
+bool dar_permiso(HANDLE carpeta, PSID sid, DWORD permiso) {
   PACL actual = nullptr;
   PSECURITY_DESCRIPTOR descriptor = nullptr;
-  if (GetSecurityInfo(h.get(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &actual, nullptr,
+  if (GetSecurityInfo(carpeta, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &actual, nullptr,
                       &descriptor) != ERROR_SUCCESS) {
     return false;
   }
   bool bien = true;
-  if (!ya_tiene_permiso(actual, reinterpret_cast<PSID>(nulo.data()))) {
-    EXPLICIT_ACCESSW permiso{};
-    permiso.grfAccessPermissions = FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE;
-    permiso.grfAccessMode = GRANT_ACCESS;
-    permiso.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
-    permiso.Trustee.TrusteeForm = TRUSTEE_IS_SID;
-    permiso.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
-    permiso.Trustee.ptstrName = reinterpret_cast<LPWSTR>(nulo.data());
+  if (!ya_tiene_permiso(actual, sid, permiso)) {
+    EXPLICIT_ACCESSW entrada{};
+    entrada.grfAccessPermissions = permiso;
+    entrada.grfAccessMode = GRANT_ACCESS;
+    entrada.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+    entrada.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    entrada.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+    entrada.Trustee.ptstrName = reinterpret_cast<LPWSTR>(sid);
     PACL nueva = nullptr;
-    bien = SetEntriesInAclW(1, &permiso, actual, &nueva) == ERROR_SUCCESS &&
-           SetSecurityInfo(h.get(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, nueva, nullptr) ==
+    bien = SetEntriesInAclW(1, &entrada, actual, &nueva) == ERROR_SUCCESS &&
+           SetSecurityInfo(carpeta, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, nueva, nullptr) ==
                ERROR_SUCCESS;
     if (nueva != nullptr) {
       LocalFree(nueva);
     }
   }
   LocalFree(descriptor);
-  if (!bien || !es_vista_o_mas()) {
-    return bien;
+  return bien;
+}
+
+bool permitir_escritura(const std::wstring& carpeta, std::vector<BYTE>& contenedor) {
+  const DWORD acceso = static_cast<DWORD>(READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES) |
+                       (es_vista_o_mas() ? static_cast<DWORD>(WRITE_OWNER) : 0u);
+  const Manija h = abrir_carpeta(carpeta, acceso);
+  std::vector<BYTE> nulo;
+  if (!h || !sid_conocido(WinNullSid, nulo) || !dar_permiso(h.get(), nulo.data(), kPermisoDeEscritura) ||
+      (!contenedor.empty() && !dar_permiso(h.get(), contenedor.data(), kPermisoDeEscritura))) {
+    return false;
+  }
+  if (!es_vista_o_mas()) {
+    return true;
   }
   PSECURITY_DESCRIPTOR etiqueta = nullptr;
   if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"S:(ML;OICI;NW;;;LW)", SDDL_REVISION_1, &etiqueta,
                                                             nullptr)) {
     return false;
   }
-  bien = SetKernelObjectSecurity(h.get(), LABEL_SECURITY_INFORMATION, etiqueta) != 0;
+  const bool bien = SetKernelObjectSecurity(h.get(), LABEL_SECURITY_INFORMATION, etiqueta) != 0;
   LocalFree(etiqueta);
   return bien;
 }
 
+void permitir_lectura(const std::wstring& carpeta, std::vector<BYTE>& contenedor) {
+  const Manija h = abrir_carpeta(carpeta, static_cast<DWORD>(READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES));
+  if (h) {
+    dar_permiso(h.get(), contenedor.data(), kPermisoDeLectura);
+  }
+}
+
+std::vector<BYTE> sid_del_contenedor() {
+  static const std::vector<BYTE> sid = []() {
+    std::vector<BYTE> copia;
+    const HMODULE userenv = cargar_de_sistema(L"userenv.dll");
+    if (userenv == nullptr) {
+      return copia;
+    }
+    using Crear = HRESULT(WINAPI*)(PCWSTR, PCWSTR, PCWSTR, PSID_AND_ATTRIBUTES, DWORD, PSID*);
+    using Derivar = HRESULT(WINAPI*)(PCWSTR, PSID*);
+    const auto crear = reinterpret_cast<Crear>(GetProcAddress(userenv, "CreateAppContainerProfile"));
+    const auto derivar = reinterpret_cast<Derivar>(GetProcAddress(userenv, "DeriveAppContainerSidFromAppContainerName"));
+    const wchar_t* nombre = L"Ventrik.Caja";
+    PSID propio = nullptr;
+    if (crear != nullptr && derivar != nullptr &&
+        (crear(nombre, nombre, nombre, nullptr, 0, &propio) >= 0 || derivar(nombre, &propio) >= 0) &&
+        propio != nullptr) {
+      const BYTE* inicio = static_cast<const BYTE*>(propio);
+      copia.assign(inicio, inicio + GetLengthSid(propio));
+      FreeSid(propio);
+    }
+    return copia;
+  }();
+  return sid;
+}
 class EscritorioDeLaCaja {
  public:
   EscritorioDeLaCaja();
@@ -269,11 +313,12 @@ EscritorioDeLaCaja::EscritorioDeLaCaja() {
   }
   estacion.back() = L'\0';
   const std::wstring propio = nombre_al_azar(L"VentrikCaja");
-  const wchar_t* sddl = es_vista_o_mas() ? L"D:(A;;0x200c7;;;WD)(A;;GA;;;SY)S:(ML;;NW;;;LW)"
-                                         : L"D:(A;;0x200c7;;;WD)(A;;GA;;;SY)";
+  const std::wstring sddl = std::wstring(L"D:(A;;0x200c7;;;WD)(A;;GA;;;SY)") +
+                            (es_windows_8_o_mas() ? L"(A;;0x200c7;;;AC)" : L"") +
+                            (es_vista_o_mas() ? L"S:(ML;;NW;;;LW)" : L"");
   PSECURITY_DESCRIPTOR descriptor = nullptr;
   if (propio.empty() ||
-      ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &descriptor, nullptr) == 0) {
+      ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr) == 0) {
     return;
   }
   SECURITY_ATTRIBUTES atributos{};
@@ -299,8 +344,15 @@ EscritorioDeLaCaja::~EscritorioDeLaCaja() {
   }
 }
 
-std::wstring entorno_de_la_caja(const std::wstring& escribible) {
+std::wstring entorno_de_la_caja(const std::wstring& escribible, bool contenedor) {
   std::wstring bloque;
+  std::array<wchar_t, MAX_PATH> local{};
+  const DWORD largo_local = contenedor ? GetEnvironmentVariableW(L"LOCALAPPDATA", local.data(), MAX_PATH) : 0;
+  if (largo_local > 0 && largo_local < MAX_PATH) {
+    bloque.append(L"LOCALAPPDATA=");
+    bloque.append(local.data(), largo_local);
+    bloque.push_back(L'\0');
+  }
   wchar_t buffer[MAX_PATH] = {};
   const UINT largo = GetSystemWindowsDirectoryW(buffer, MAX_PATH);
   const bool hay_windows = largo > 0 && largo < MAX_PATH;
@@ -485,6 +537,7 @@ namespace {
 constexpr DWORD kInicioExtendido = 0x00080000;
 constexpr DWORD_PTR kListaDeManijas = 0x00020002;
 constexpr DWORD_PTR kPoliticaDeMitigacion = 0x00020007;
+constexpr DWORD_PTR kCapacidadesDeSeguridad = 0x00020009;
 constexpr DWORD64 kPreferirSystem32 = 0x1ull << 60;
 constexpr DWORD64 kSinImagenesDeIntegridadBaja = 0x1ull << 56;
 constexpr std::size_t kMaximoEntrada = 1u << 20;
@@ -497,6 +550,13 @@ using ListaCruda = void*;
 struct InicioExtendido {
   STARTUPINFOW inicio;
   void* atributos;
+};
+
+struct CapacidadesDeSeguridad {
+  PSID contenedor;
+  SID_AND_ATTRIBUTES* capacidades;
+  DWORD cuantas;
+  DWORD reservado;
 };
 
 bool leer_lo_que_hay(HANDLE cano, std::string& destino, std::size_t maximo, bool& desbordo) {
@@ -547,7 +607,7 @@ bool hubo_aviso_de_memoria(HANDLE puerto) {
 
 class ListaDeAtributos {
  public:
-  ListaDeAtributos(HANDLE* manijas, DWORD cantidad, DWORD64* mitigacion) {
+  ListaDeAtributos(HANDLE* manijas, DWORD cantidad, DWORD64* mitigacion, CapacidadesDeSeguridad* capacidades) {
     HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
     if (kernel == nullptr) {
       return;
@@ -567,7 +627,7 @@ class ListaDeAtributos {
       return;
     }
 
-    const DWORD atributos = (mitigacion != nullptr) ? 2 : 1;
+    const DWORD atributos = 1u + (mitigacion != nullptr ? 1u : 0u) + (capacidades != nullptr ? 1u : 0u);
     SIZE_T tamano = 0;
     inicializar(nullptr, atributos, 0, &tamano);
     if (tamano == 0) {
@@ -590,6 +650,11 @@ class ListaDeAtributos {
     if (mitigacion != nullptr &&
         actualizar(lista, 0, kPoliticaDeMitigacion, mitigacion,
                    sizeof(DWORD64), nullptr, nullptr) == 0) {
+      return;
+    }
+    if (capacidades != nullptr &&
+        actualizar(lista, 0, kCapacidadesDeSeguridad, capacidades, sizeof(CapacidadesDeSeguridad), nullptr, nullptr) ==
+            0) {
       return;
     }
 
@@ -647,9 +712,14 @@ ResultadoDeCaja correr_en_caja(const PedidoDeCaja& pedido, const std::atomic<boo
     return resultado;
   }
 
-  if (!permitir_escritura(pedido.carpeta_escribible)) {
+  std::vector<BYTE> contenedor = pedido.con_internet ? sid_del_contenedor() : std::vector<BYTE>();
+  if (!permitir_escritura(pedido.carpeta_escribible, contenedor)) {
     resultado.fin = FinDeCaja::sin_caja;
     return resultado;
+  }
+  if (!contenedor.empty()) {
+    permitir_lectura(pedido.programa.substr(0, pedido.programa.find_last_of(L'\\')), contenedor);
+    permitir_lectura(pedido.carpeta_de_trabajo, contenedor);
   }
 
   const Manija token = token_de_la_caja();
@@ -710,11 +780,15 @@ ResultadoDeCaja correr_en_caja(const PedidoDeCaja& pedido, const std::atomic<boo
     linea += L' ';
     linea += argumento_con_comillas(arg);
   }
-  std::wstring entorno = entorno_de_la_caja(pedido.carpeta_escribible);
+  std::wstring entorno = entorno_de_la_caja(pedido.carpeta_escribible, !contenedor.empty());
 
   BOOL en_trabajo = FALSE;
   IsProcessInJob(GetCurrentProcess(), nullptr, &en_trabajo);
   const bool windows10 = version_de_windows().mayor >= 10;
+
+  BYTE internet[] = {1, 2, 0, 0, 0, 0, 0, 15, 3, 0, 0, 0, 1, 0, 0, 0};
+  SID_AND_ATTRIBUTES capacidad = {internet, SE_GROUP_ENABLED};
+  CapacidadesDeSeguridad capacidades{contenedor.data(), &capacidad, 1, 0};
 
   PROCESS_INFORMATION info{};
   bool creado = false;
@@ -735,7 +809,8 @@ ResultadoDeCaja correr_en_caja(const PedidoDeCaja& pedido, const std::atomic<boo
         const bool usar_mitigacion = (intento == 0) && windows10;
         const bool usar_breakaway = (intento == 0) && en_trabajo != FALSE;
         DWORD64 politica = kPreferirSystem32 | kSinImagenesDeIntegridadBaja;
-        ListaDeAtributos lista(heredables, 3, usar_mitigacion ? &politica : nullptr);
+        ListaDeAtributos lista(heredables, 3, usar_mitigacion ? &politica : nullptr,
+                               contenedor.empty() ? nullptr : &capacidades);
 
         InicioExtendido inicio{};
         inicio.inicio.cb = sizeof(STARTUPINFOW);

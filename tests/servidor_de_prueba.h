@@ -5,6 +5,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
@@ -59,7 +60,11 @@ class ServidorDePrueba {
     opciones.nombre_general = "General";
     servidor_ = std::make_unique<ventrik::servidor::Servidor>(
         identidad_, opciones,
-        [this](Evento evento, const ventrik::red::Direccion&, const std::string&) {
+        [this](Evento evento, const ventrik::red::Direccion&, const std::string& detalle) {
+          {
+            const std::lock_guard<std::mutex> candado(candado_);
+            detalles_[static_cast<std::size_t>(evento)] = detalle;
+          }
           ++eventos_[static_cast<std::size_t>(evento)];
         });
     ventrik::cifrado::Secreto clave(ventrik::cifrado::kBytesClaveSimetrica);
@@ -80,11 +85,17 @@ class ServidorDePrueba {
   ventrik::red::Direccion direccion() const { return {kLocal, servidor_->puerto()}; }
   const ventrik::cifrado::Huella& huella() const { return identidad_.huella(); }
   int cuantos(Evento evento) const { return eventos_[static_cast<std::size_t>(evento)].load(); }
+  std::string detalle(Evento evento) const {
+    const std::lock_guard<std::mutex> candado(candado_);
+    return detalles_[static_cast<std::size_t>(evento)];
+  }
 
  private:
   std::optional<ventrik::cifrado::IdentidadServidor> propia_;
   ventrik::cifrado::IdentidadServidor& identidad_;
   std::array<std::atomic<int>, 48> eventos_{};
+  mutable std::mutex candado_;
+  std::array<std::string, 48> detalles_{};
   std::atomic<bool> seguir_{true};
   std::unique_ptr<ventrik::servidor::Servidor> servidor_;
   std::thread hilo_;

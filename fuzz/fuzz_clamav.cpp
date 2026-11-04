@@ -1,6 +1,8 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,6 +30,10 @@ void probar_freshclam(std::string_view salida) {
   if (leido) {
     (void)leido->errores;
     (void)leido->enfriamiento;
+    if (leido->primer_error.size() > 200 ||
+        std::any_of(leido->primer_error.begin(), leido->primer_error.end(), [](char c) { return c < 0x20 || c > 0x7E; })) {
+      std::abort();
+    }
   }
 }
 

@@ -137,6 +137,9 @@ ventrik::Clave clave_de(ventrik::servidor::Evento evento) {
     case Evento::segundo_paso_permitido: return Clave::servidor_segundo_paso_permitido;
     case Evento::pase_invalido: return Clave::servidor_archivos_pase_invalido;
     case Evento::archivo_bloqueado: return Clave::servidor_archivos_bloqueado;
+    case Evento::base_actualizada: return Clave::servidor_base_actualizada;
+    case Evento::base_no_actualizada: return Clave::servidor_base_no_actualizada;
+    case Evento::base_sin_caja: return Clave::servidor_base_sin_caja;
   }
   return Clave::servidor_conectada;
 }
@@ -716,12 +719,15 @@ int wmain(int cantidad, wchar_t** argumentos) {
       DeleteFileW(archivo_codigo.c_str());
     }
     if (evento == ventrik::servidor::Evento::error_base || evento == ventrik::servidor::Evento::maximo_en_xp ||
-        evento == ventrik::servidor::Evento::contrasena_rehecha) {
+        evento == ventrik::servidor::Evento::contrasena_rehecha || evento == ventrik::servidor::Evento::base_sin_caja) {
       registro.agregar(texto(clave_de(evento)));
       return;
     }
-    if (evento == ventrik::servidor::Evento::archivo_bloqueado) {
-      registro.agregar(ventrik::con_datos(texto(clave_de(evento)), {nombre}));
+    if (evento == ventrik::servidor::Evento::archivo_bloqueado || evento == ventrik::servidor::Evento::base_actualizada ||
+        evento == ventrik::servidor::Evento::base_no_actualizada) {
+      const bool sin_motivo = evento == ventrik::servidor::Evento::base_no_actualizada && nombre.empty();
+      registro.agregar(ventrik::con_datos(texto(clave_de(evento)),
+                                          {sin_motivo ? texto(ventrik::Clave::servidor_base_sin_motivo) : nombre}));
       return;
     }
     const std::string ip = ventrik::red::a_texto(origen);

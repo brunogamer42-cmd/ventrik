@@ -8,6 +8,7 @@
 #include <windows.h>
 #include <sddl.h>
 #include <shellapi.h>
+#include <wincrypt.h>
 
 #include "junta.h"
 
@@ -221,20 +222,22 @@ int como_clamscan(int cantidad, wchar_t** argumentos) {
   return hubo_virus ? 1 : 0;
 }
 
-void escribir_cvd(const std::wstring& ruta) {
-  std::string cabecera = "ClamAV-VDB:01 Jan 2026 00-00 +0000:100:5000000:90:00112233445566778899aabbccddeeff:AAAA:falso:" +
-                         std::to_string(epoca_segundos());
-  cabecera.resize(512, ' ');
-  std::string cuerpo(2048, 'x');
+void escribir_archivo(const std::wstring& ruta, const std::string& texto) {
   const HANDLE h =
       CreateFileW(ruta.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (h == INVALID_HANDLE_VALUE) {
     return;
   }
   DWORD escritos = 0;
-  WriteFile(h, cabecera.data(), static_cast<DWORD>(cabecera.size()), &escritos, nullptr);
-  WriteFile(h, cuerpo.data(), static_cast<DWORD>(cuerpo.size()), &escritos, nullptr);
+  WriteFile(h, texto.data(), static_cast<DWORD>(texto.size()), &escritos, nullptr);
   CloseHandle(h);
+}
+
+void escribir_cvd(const std::wstring& ruta) {
+  std::string cabecera = "ClamAV-VDB:01 Jan 2026 00-00 +0000:100:5000000:90:00112233445566778899aabbccddeeff:AAAA:falso:" +
+                         std::to_string(epoca_segundos());
+  cabecera.resize(512, ' ');
+  escribir_archivo(ruta, cabecera + std::string(2048, 'x'));
 }
 
 int como_freshclam(int cantidad, wchar_t** argumentos) {
@@ -248,11 +251,15 @@ int como_freshclam(int cantidad, wchar_t** argumentos) {
     return 1;
   }
   if (modo == "fresh_falla") {
-    std::printf("ERROR: no se pudo bajar la base\n");
+    std::printf("WARNING: aviso\nERROR: no se pudo bajar la base\nERROR: Update failed.\n");
     return 1;
   }
-  if (modo == "fresh_vieja") {
+  const std::wstring registro = valor_de_argumento(cantidad, argumentos, L"--log=");
+  if (modo == "fresh_vieja" && registro.empty()) {
     std::printf("WARNING: Your ClamAV installation is OUTDATED!\n");
+  }
+  if (modo == "fresh_vieja" && !registro.empty()) {
+    escribir_archivo(registro, "WARNING: Your ClamAV installation is OUTDATED!\n");
   }
   if (modo == "fresh_tarda") {
     Sleep(60000);
@@ -290,6 +297,23 @@ int como_escritor(int cantidad, wchar_t** argumentos) {
     CloseHandle(h);
     std::printf("escrito %ls\n", argumentos[i]);
   }
+  return 0;
+}
+
+int como_certificados() {
+  const HCERTSTORE leer = CertOpenStore(CERT_STORE_PROV_SYSTEM_A, 0, 0,
+                                        CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_READONLY_FLAG, "ROOT");
+  std::printf("raices leer %s\n", leer != nullptr ? "si" : "no");
+  if (leer != nullptr) {
+    CertCloseStore(leer, 0);
+  }
+  const HCERTSTORE almacen = CertOpenSystemStoreA(0, "ROOT");
+  if (almacen == nullptr) {
+    std::printf("raices como freshclam no %lu\n", GetLastError());
+    return 0;
+  }
+  CertCloseStore(almacen, 0);
+  std::printf("raices como freshclam si\n");
   return 0;
 }
 
@@ -483,7 +507,8 @@ int main() {
   for (auto& c : exe) {
     c = static_cast<wchar_t>(towlower(c));
   }
-  const int codigo = exe.find(L"escritorio") != std::wstring::npos  ? como_escritorio()
+  const int codigo = exe.find(L"certificados") != std::wstring::npos ? como_certificados()
+                     : exe.find(L"escritorio") != std::wstring::npos  ? como_escritorio()
                      : exe.find(L"escritor") != std::wstring::npos  ? como_escritor(cantidad, argumentos)
                      : exe.find(L"freshclam") != std::wstring::npos ? como_freshclam(cantidad, argumentos)
                      : exe.find(L"7z") != std::wstring::npos        ? como_7z(cantidad, argumentos)

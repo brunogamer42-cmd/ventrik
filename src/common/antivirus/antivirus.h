@@ -169,6 +169,7 @@ struct SalidaDeFreshclam {
   std::uint32_t errores = 0;
   bool enfriamiento = false;
   bool vieja = false;
+  std::string primer_error;
 };
 
 std::optional<SalidaDeFreshclam> leer_salida_de_freshclam(std::string_view salida);
@@ -219,7 +220,14 @@ std::unique_ptr<Antivirus> clamav(Opciones opciones, Entorno entorno);
 
 enum class Actualizacion : std::uint8_t { al_dia, actualizada, fallo, sin_caja, base_mala };
 
-Actualizacion actualizar_base(const Opciones& opciones, bool* vieja = nullptr);
+struct InformeDeActualizacion {
+  bool vieja = false;
+  std::string error;
+  std::string versiones;
+  std::string salida;
+};
+
+Actualizacion actualizar_base(const Opciones& opciones, InformeDeActualizacion* informe = nullptr);
 
 bool instalar_base(const std::wstring& carpeta_base, protocolo::BaseDeVirus cual,
                    gsl::span<const std::uint8_t> contenido, std::uint64_t ahora_ms,

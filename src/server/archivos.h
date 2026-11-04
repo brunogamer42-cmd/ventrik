@@ -104,7 +104,7 @@ struct OpcionesArchivos {
   int bufer_de_socket = 64 * 1024;
   velocidad::OpcionesFreno freno;
   std::function<std::unique_ptr<antivirus::Antivirus>(const ContextoDelAntivirus&)> antivirus;
-  std::function<antivirus::Actualizacion(const ContextoDelAntivirus&, bool& vieja)> actualizar_base;
+  std::function<antivirus::Actualizacion(const ContextoDelAntivirus&, antivirus::InformeDeActualizacion&)> actualizar_base;
   std::function<std::optional<BaseParaCompartir>(protocolo::BaseDeVirus, std::uint32_t)> base_de_virus;
   std::function<bool(std::uint64_t& libre, std::uint64_t& total)> medir_disco;
 };
@@ -162,7 +162,13 @@ struct ArchivosCerrados {
   std::uint32_t control = 0;
 };
 
-using NovedadDeArchivos = std::variant<ParaPublicar, EstadoParaElAutor, AvisoDeBloqueo, ArchivosCerrados>;
+struct BaseDeVirusRevisada {
+  antivirus::Actualizacion resultado = antivirus::Actualizacion::fallo;
+  std::string detalle;
+};
+
+using NovedadDeArchivos =
+    std::variant<ParaPublicar, EstadoParaElAutor, AvisoDeBloqueo, ArchivosCerrados, BaseDeVirusRevisada>;
 
 struct PedidoDeAnalisis {
   protocolo::IdArchivo id{};
@@ -452,6 +458,7 @@ class Archivos {
   void publicado(const protocolo::IdArchivo& id, bool bien);
   void en_mi_hilo(std::function<void(Puesto&)> tarea);
   std::vector<NovedadDeArchivos> novedades();
+  void avisar(NovedadDeArchivos novedad);
   void en_la_voz(bool hay) { voz_->store(hay, std::memory_order_relaxed); }
 
   bool pasan_archivos() const { return pasan_.load(std::memory_order_relaxed); }
@@ -482,12 +489,13 @@ class Archivos {
     std::vector<Analizado> listos;
     std::unique_ptr<antivirus::Antivirus> antivirus;
     std::function<std::unique_ptr<antivirus::Antivirus>(const ContextoDelAntivirus&)> fabrica;
-    std::function<antivirus::Actualizacion(const ContextoDelAntivirus&, bool&)> actualizar_base;
+    std::function<antivirus::Actualizacion(const ContextoDelAntivirus&, antivirus::InformeDeActualizacion&)> actualizar_base;
     ContextoDelAntivirus contexto;
     const red::Despertador* despertar = nullptr;
     std::atomic<std::uint8_t>* estado = nullptr;
     std::atomic<std::uint64_t>* fecha = nullptr;
     std::atomic<bool>* vieja = nullptr;
+    std::optional<BaseDeVirusRevisada> revisada;
     std::size_t tanda_archivos = 16;
     std::uint64_t tanda_bytes = 0;
     std::uint64_t proxima_actualizacion_ms = 0;

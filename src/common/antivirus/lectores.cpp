@@ -621,8 +621,15 @@ std::optional<SalidaDeFreshclam> leer_salida_de_freshclam(std::string_view salid
         return std::nullopt;
       }
     }
-    if (l.rfind("ERROR:", 0) == 0 || l.rfind("LibClamAV Error:", 0) == 0) {
+    const std::size_t prefijo = l.rfind("ERROR:", 0) == 0 ? 6u : l.rfind("LibClamAV Error:", 0) == 0 ? 16u : 0u;
+    if (prefijo != 0) {
       ++out.errores;
+    }
+    if (prefijo != 0 && out.primer_error.empty()) {
+      const std::string_view resto = l.substr(prefijo);
+      out.primer_error.assign(resto.substr(std::min(resto.find_first_not_of(" \t"), resto.size()), 200));
+      std::replace_if(out.primer_error.begin(), out.primer_error.end(), [](char c) { return c < 0x20 || c > 0x7E; },
+                      '?');
     }
     if (l.find("cool-down") != std::string_view::npos || l.find("error code 429") != std::string_view::npos ||
         l.find("error code 403") != std::string_view::npos) {

@@ -9,6 +9,8 @@
 #include <vector>
 
 #include <windows.h>
+#include <aclapi.h>
+#include <sddl.h>
 
 #include <mbedtls/sha256.h>
 
@@ -187,6 +189,32 @@ inline std::wstring base_oficial() { return ruta_absoluta(carpeta_del_exe() + L"
 
 inline bool hay_clamav_real() {
   return existe(carpeta_clamav_real() + L"\\clamscan.exe") && existe(base_oficial() + L"\\main.cvd");
+}
+
+inline bool leible_para_contenedores(const std::wstring& carpeta) {
+  PSID paquetes = nullptr;
+  if (ConvertStringSidToSidW(L"S-1-15-2-1", &paquetes) == 0) {
+    return false;
+  }
+  PACL actual = nullptr;
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  EXPLICIT_ACCESSW entrada{};
+  entrada.grfAccessPermissions = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
+  entrada.grfAccessMode = GRANT_ACCESS;
+  entrada.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+  entrada.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+  entrada.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+  entrada.Trustee.ptstrName = reinterpret_cast<LPWSTR>(paquetes);
+  PACL nueva = nullptr;
+  const bool bien = GetNamedSecurityInfoW(carpeta.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr,
+                                          &actual, nullptr, &descriptor) == ERROR_SUCCESS &&
+                    SetEntriesInAclW(1, &entrada, actual, &nueva) == ERROR_SUCCESS &&
+                    SetNamedSecurityInfoW(const_cast<wchar_t*>(carpeta.c_str()), SE_FILE_OBJECT,
+                                          DACL_SECURITY_INFORMATION, nullptr, nullptr, nueva, nullptr) == ERROR_SUCCESS;
+  LocalFree(nueva);
+  LocalFree(descriptor);
+  LocalFree(paquetes);
+  return bien;
 }
 
 inline bool hay_base_oficial() {

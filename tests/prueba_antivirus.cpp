@@ -196,6 +196,17 @@ TEST_CASE("leer_salida_de_freshclam cuenta errores y detecta el enfriamiento") {
   REQUIRE(malo.has_value());
   CHECK(malo->errores == 1);
   CHECK(malo->enfriamiento);
+  CHECK(ok->primer_error.empty());
+  const auto cert = leer_salida_de_freshclam(
+      "WARNING: Download failed (43)\nERROR:   Failed to open system certificate store.\nERROR: Update failed.\n");
+  REQUIRE(cert.has_value());
+  CHECK(cert->errores == 2);
+  CHECK(cert->primer_error == "Failed to open system certificate store.");
+  const auto raro = leer_salida_de_freshclam(std::string("LibClamAV Error: a") + static_cast<char>(0xC3) +
+                                             static_cast<char>(0xB1) + "o\t" + std::string(300, 'x') + "\n");
+  REQUIRE(raro.has_value());
+  CHECK(raro->primer_error.size() == 200u);
+  CHECK(raro->primer_error.rfind("a??o?x", 0) == 0);
 }
 
 TEST_CASE("argumento_con_comillas sigue las reglas de Windows") {
@@ -622,6 +633,7 @@ TEST_CASE("actualizar_base con el freshclam de mentira baja la base") {
     return;
   }
   CarpetaTemporal origen(L"fresh_origen");
+  REQUIRE(leible_para_contenedores(origen.ruta));
   REQUIRE(copiar(base_oficial() + L"\\bytecode.cvd", origen.ruta + L"\\bytecode.cvd"));
   std::string origen_ascii;
   for (const wchar_t c : origen.ruta) {
@@ -631,6 +643,21 @@ TEST_CASE("actualizar_base con el freshclam de mentira baja la base") {
   CHECK(actualizar_base(o) == Actualizacion::actualizada);
   CHECK(verificar_cvd_de_archivo(base.ruta + L"\\bytecode.cvd", protocolo::BaseDeVirus::bytecode).has_value());
   CHECK_FALSE(existe(base.ruta + L"\\main.cvd"));
+}
+
+TEST_CASE("actualizar_base cuenta como falla que freshclam termine con error aunque queden .cvd de antes") {
+  Falso f;
+  REQUIRE(f.listo);
+  Opciones o = f.opciones();
+  const std::wstring control = o.carpeta_trabajo + L"\\fresh\\datos\\ventrik_falso.txt";
+  crear_carpetas(o.carpeta_trabajo + L"\\fresh\\datos");
+  escribir_texto(control, "fresh_ok");
+  CHECK(actualizar_base(o) == Actualizacion::al_dia);
+  escribir_texto(control, "fresh_falla");
+  InformeDeActualizacion informe;
+  CHECK(actualizar_base(o, &informe) == Actualizacion::fallo);
+  CHECK(informe.error == "no se pudo bajar la base");
+  CHECK(informe.versiones.empty());
 }
 
 TEST_CASE("actualizar_base avisa el enfriamiento") {
@@ -689,9 +716,9 @@ TEST_CASE("freshclam avisa cuando ClamAV quedo viejo") {
   o.carpeta_base = base.ruta;
   crear_carpetas(o.carpeta_trabajo + L"\\fresh\\datos");
   escribir_texto(o.carpeta_trabajo + L"\\fresh\\datos\\ventrik_falso.txt", "fresh_vieja");
-  bool avisa = false;
-  CHECK(actualizar_base(o, &avisa) != Actualizacion::fallo);
-  CHECK(avisa);
+  InformeDeActualizacion informe;
+  CHECK(actualizar_base(o, &informe) != Actualizacion::fallo);
+  CHECK(informe.vieja);
 }
 
 TEST_CASE("la caja solo escribe en su carpeta aunque otra tenga integridad baja (lo que frena en XP es el token)") {
@@ -1034,6 +1061,70 @@ TEST_CASE("freshclam y 7-Zip reales arrancan en la caja sin el SID de la sesion"
   CHECK(rz.fin == FinDeCaja::termino);
   CHECK(rz.codigo == 0u);
   CHECK(rz.salida.find("7-Zip") != std::string::npos);
+}
+
+TEST_CASE("la caja con internet abre las raices de certificados como freshclam y sigue escribiendo solo en su carpeta") {
+  CarpetaTemporal programa(L"cert_prog");
+  CarpetaTemporal permitida(L"cert_si");
+  CarpetaTemporal otra(L"cert_no");
+  REQUIRE(copiar(carpeta_del_exe() + L"\\clamav_falso.exe", programa.ruta + L"\\certificados.exe"));
+  REQUIRE(copiar(carpeta_del_exe() + L"\\clamav_falso.exe", programa.ruta + L"\\escritor.exe"));
+  const HMODULE userenv = LoadLibraryW(L"userenv.dll");
+  const bool hay_contenedor = userenv != nullptr && GetProcAddress(userenv, "CreateAppContainerProfile") != nullptr;
+  for (const bool con_internet : {false, true}) {
+    CAPTURE(con_internet);
+    PedidoDeCaja p;
+    p.programa = programa.ruta + L"\\certificados.exe";
+    p.carpeta_de_trabajo = programa.ruta;
+    p.carpeta_escribible = permitida.ruta;
+    p.con_internet = con_internet;
+    const ResultadoDeCaja r = correr_en_caja(p);
+    CAPTURE(r.salida);
+    CHECK(r.fin == FinDeCaja::termino);
+    CHECK(r.salida.find("raices leer si") != std::string::npos);
+    CHECK(r.salida.find(con_internet && hay_contenedor ? "raices como freshclam si" : "raices como freshclam no 5") !=
+          std::string::npos);
+    const std::wstring sufijo = con_internet ? L"_con.txt" : L"_sin.txt";
+    p.programa = programa.ruta + L"\\escritor.exe";
+    p.argumentos = {permitida.ruta + L"\\dentro" + sufijo, otra.ruta + L"\\afuera" + sufijo,
+                    programa.ruta + L"\\al_lado" + sufijo};
+    const ResultadoDeCaja e = correr_en_caja(p);
+    CAPTURE(e.salida);
+    CHECK(e.fin == FinDeCaja::termino);
+    CHECK(existe(permitida.ruta + L"\\dentro" + sufijo));
+    CHECK_FALSE(existe(otra.ruta + L"\\afuera" + sufijo));
+    CHECK_FALSE(existe(programa.ruta + L"\\al_lado" + sufijo));
+  }
+}
+
+TEST_CASE("freshclam real baja la base dentro de la caja (solo con VENTRIK_FRESHCLAM_REAL)" * doctest::timeout(900)) {
+  std::array<wchar_t, MAX_PATH> semilla{};
+  const DWORD largo = GetEnvironmentVariableW(L"VENTRIK_FRESHCLAM_REAL", semilla.data(), MAX_PATH);
+  if (largo == 0 || largo >= MAX_PATH || !existe(carpeta_clamav_real() + L"\\freshclam.exe")) {
+    MESSAGE("Sin VENTRIK_FRESHCLAM_REAL o sin freshclam real: se saltea");
+    return;
+  }
+  CarpetaTemporal base(L"fresh_real_base");
+  CarpetaTemporal trabajo(L"fresh_real");
+  const std::wstring datos = trabajo.ruta + L"\\fresh\\datos";
+  crear_carpetas(datos);
+  for (const wchar_t* nombre : {L"main.cvd", L"daily.cvd", L"bytecode.cvd"}) {
+    copiar(std::wstring(semilla.data(), largo) + L"\\" + nombre, datos + L"\\" + nombre);
+  }
+  Opciones o;
+  o.clamav = Programas{carpeta_clamav_real(), huellas_de_clamav()};
+  o.carpeta_base = base.ruta;
+  o.carpeta_trabajo = trabajo.ruta;
+  InformeDeActualizacion informe;
+  const Actualizacion a = actualizar_base(o, &informe);
+  MESSAGE(informe.salida);
+  CAPTURE(informe.error);
+  CAPTURE(informe.versiones);
+  CHECK((a == Actualizacion::actualizada || a == Actualizacion::al_dia));
+  CHECK(informe.versiones.find("bytecode.cvd ") != std::string::npos);
+  for (const wchar_t* nombre : {L"main.cvd", L"daily.cvd", L"bytecode.cvd"}) {
+    CHECK(existe(base.ruta + L"\\" + nombre));
+  }
 }
 
 TEST_CASE("el temporal de ClamAV se vacia aunque la caja deje solo lectura, permisos cerrados, enlaces y un arbol sin fondo, y nunca se traba") {

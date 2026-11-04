@@ -130,6 +130,9 @@ enum class Evento {
   segundo_paso_permitido,
   pase_invalido,
   archivo_bloqueado,
+  base_actualizada,
+  base_no_actualizada,
+  base_sin_caja,
 };
 
 using Avisar = std::function<void(Evento, const red::Direccion&, const std::string&)>;

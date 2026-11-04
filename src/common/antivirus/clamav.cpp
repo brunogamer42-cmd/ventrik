@@ -97,14 +97,15 @@ std::string lista_para_clamscan(const std::vector<std::wstring>& rutas_ascii) {
   return lista;
 }
 
-bool leer_archivo_entero(const std::wstring& ruta, std::vector<std::uint8_t>& fuera) {
+bool leer_archivo_entero(const std::wstring& ruta, std::vector<std::uint8_t>& fuera,
+                         std::uint64_t tope = kMaximoBytesBase) {
   GuardiaDeArchivo g(
       CreateFileW(ruta.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
   if (g.h == INVALID_HANDLE_VALUE) {
     return false;
   }
   LARGE_INTEGER t{};
-  if (GetFileSizeEx(g.h, &t) == 0 || t.QuadPart < 0 || static_cast<std::uint64_t>(t.QuadPart) > kMaximoBytesBase) {
+  if (GetFileSizeEx(g.h, &t) == 0 || t.QuadPart < 0 || static_cast<std::uint64_t>(t.QuadPart) > tope) {
     return false;
   }
   fuera.resize(static_cast<std::size_t>(t.QuadPart));
@@ -626,7 +627,7 @@ std::unique_ptr<Antivirus> clamav(Opciones opciones, Entorno entorno) {
   return std::make_unique<ClamavReal>(std::move(opciones), std::move(entorno));
 }
 
-Actualizacion actualizar_base(const Opciones& opciones, bool* vieja) {
+Actualizacion actualizar_base(const Opciones& opciones, InformeDeActualizacion* informe) {
   if (!se_puede_armar_la_caja()) {
     return Actualizacion::sin_caja;
   }
@@ -652,21 +653,28 @@ Actualizacion actualizar_base(const Opciones& opciones, bool* vieja) {
   }
   PedidoDeCaja pedido;
   pedido.programa = opciones.clamav.carpeta + L"\\freshclam.exe";
-  pedido.argumentos = {L"--config-file=" + conf, L"--datadir=" + datos, L"--stdout"};
+  const std::wstring anotado = datos + L"\\freshclam.log";
+  DeleteFileW(anotado.c_str());
+  pedido.argumentos = {L"--config-file=" + conf, L"--datadir=" + datos, L"--stdout", L"--quiet", L"--log=" + anotado};
   pedido.carpeta_de_trabajo = prep;
   pedido.carpeta_escribible = datos;
   pedido.techo_de_memoria = opciones.techo_de_memoria;
   pedido.tiempo_maximo = std::chrono::milliseconds(600000);
   pedido.prioridad_baja = true;
+  pedido.con_internet = true;
   pedido.seguir = [&opciones]() -> bool { return !opciones.cortar || !opciones.cortar(); };
   const ResultadoDeCaja r = correr_en_caja(pedido);
   if (r.fin == FinDeCaja::sin_caja) {
     return Actualizacion::sin_caja;
   }
-  const std::string todo = r.salida + r.errores;
+  std::vector<std::uint8_t> registro;
+  if (!leer_archivo_entero(anotado, registro, 1u << 20)) {
+    registro.clear();
+  }
+  const std::string todo = std::string(registro.begin(), registro.end()) + r.salida + r.errores;
   const auto fc = leer_salida_de_freshclam(todo);
-  if (vieja != nullptr) {
-    *vieja = fc.has_value() && fc->vieja;
+  if (informe != nullptr) {
+    *informe = InformeDeActualizacion{fc.has_value() && fc->vieja, fc ? fc->primer_error : std::string(), {}, todo};
   }
   if (fc && fc->enfriamiento) {
     return Actualizacion::fallo;
@@ -697,8 +705,19 @@ Actualizacion actualizar_base(const Opciones& opciones, bool* vieja) {
     }
   }
   DeleteFileW(conf.c_str());
+  if (r.codigo != 0) {
+    return Actualizacion::fallo;
+  }
   if (!alguno_valido) {
     return Actualizacion::base_mala;
+  }
+  for (const protocolo::BaseDeVirus b : bases) {
+    const auto puesta =
+        informe != nullptr ? leer_cabecera_de_archivo(opciones.carpeta_base + L"\\" + nombre_de_base(b)) : std::nullopt;
+    if (puesta) {
+      informe->versiones += (informe->versiones.empty() ? "" : ", ") + a_utf8_simple(nombre_de_base(b)) + " " +
+                            std::to_string(puesta->version);
+    }
   }
   return alguno_movido ? Actualizacion::actualizada : Actualizacion::al_dia;
 }

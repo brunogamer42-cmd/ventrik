@@ -2926,6 +2926,15 @@ void Servidor::atender_archivos() {
         conexion->con_archivos = false;
         conexion->permiso_enviado.reset();
       }
+    } else if (const auto* base = std::get_if<BaseDeVirusRevisada>(&novedad)) {
+      using antivirus::Actualizacion;
+      const bool bien = base->resultado == Actualizacion::al_dia || base->resultado == Actualizacion::actualizada;
+      if (avisar_) {
+        avisar_(bien                                         ? Evento::base_actualizada
+                : base->resultado == Actualizacion::sin_caja ? Evento::base_sin_caja
+                                                             : Evento::base_no_actualizada,
+                red::Direccion{}, base->detalle);
+      }
     }
   }
 }

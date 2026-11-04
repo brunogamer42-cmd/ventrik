@@ -160,10 +160,11 @@ void usar_clamav(OpcionesArchivos& opciones, antivirus::Opciones clamav, bool co
     return antivirus::clamav(std::move(copia), antivirus::entorno_de_la_pc(contexto.alguien_en_la_voz));
   };
   if (con_freshclam) {
-    opciones.actualizar_base = [clamav](const ContextoDelAntivirus& contexto, bool& vieja) {
+    opciones.actualizar_base = [clamav](const ContextoDelAntivirus& contexto,
+                                        antivirus::InformeDeActualizacion& informe) {
       antivirus::Opciones copia = clamav;
       copia.carpeta_trabajo = contexto.carpeta_de_analisis;
-      return antivirus::actualizar_base(copia, &vieja);
+      return antivirus::actualizar_base(copia, &informe);
     };
   } else {
     opciones.actualizar_base = nullptr;
@@ -215,13 +216,7 @@ bool Archivos::arrancar(std::vector<ArchivoGuardado> guardados, std::optional<ci
   EntornoDeArchivos entorno;
   entorno.pedir_a_la_base = pedir_a_la_base_;
   entorno.en_mi_hilo = [this](std::function<void(Puesto&)> tarea) { en_mi_hilo(std::move(tarea)); };
-  entorno.avisar = [this](NovedadDeArchivos novedad) {
-    {
-      const std::lock_guard<std::mutex> candado(candado_);
-      novedades_.push_back(std::move(novedad));
-    }
-    despertar_servidor_.despertar();
-  };
+  entorno.avisar = [this](NovedadDeArchivos novedad) { avisar(std::move(novedad)); };
   entorno.ahora_ms = milisegundos_de_ahora;
   puesto_ = std::make_unique<Puesto>(opciones_, std::move(entorno));
   con_antivirus_ = reglas.antivirus;
@@ -277,6 +272,14 @@ void Archivos::en_mi_hilo(std::function<void(Puesto&)> tarea) {
     tareas_.push_back(std::move(tarea));
   }
   despertador_.despertar();
+}
+
+void Archivos::avisar(NovedadDeArchivos novedad) {
+  {
+    const std::lock_guard<std::mutex> candado(candado_);
+    novedades_.push_back(std::move(novedad));
+  }
+  despertar_servidor_.despertar();
 }
 
 std::vector<NovedadDeArchivos> Archivos::novedades() {
@@ -489,10 +492,12 @@ void Archivos::analizar(Instante) {
     return;
   }
   std::vector<Analizado> listos;
+  std::optional<BaseDeVirusRevisada> revisada;
   bool arrancar_trabajo = false;
   {
     const std::lock_guard<std::mutex> candado(analista_->candado);
     listos.swap(analista_->listos);
+    revisada.swap(analista_->revisada);
     for (auto& pedido : puesto_->para_analizar()) {
       analista_->cola.push_back(std::move(pedido));
     }
@@ -512,6 +517,9 @@ void Archivos::analizar(Instante) {
   }
   if (!listos.empty()) {
     puesto_->analizados(std::move(listos));
+  }
+  if (revisada) {
+    avisar(std::move(*revisada));
   }
 }
 
@@ -537,10 +545,10 @@ void Archivos::publicar_estado(Analista& analista) {
 }
 
 void Archivos::actualizar(Analista& analista) {
-  bool vieja = false;
+  antivirus::InformeDeActualizacion informe;
   const bool hay = analista.antivirus != nullptr && static_cast<bool>(analista.actualizar_base);
   const antivirus::Actualizacion resultado =
-      hay ? analista.actualizar_base(analista.contexto, vieja) : antivirus::Actualizacion::fallo;
+      hay ? analista.actualizar_base(analista.contexto, informe) : antivirus::Actualizacion::fallo;
   const bool bien =
       resultado == antivirus::Actualizacion::al_dia || resultado == antivirus::Actualizacion::actualizada;
   const std::uint64_t ahora = milisegundos_de_ahora();
@@ -548,8 +556,9 @@ void Archivos::actualizar(Analista& analista) {
     const std::lock_guard<std::mutex> candado(analista.candado);
     analista.actualizar = false;
     analista.proxima_actualizacion_ms = ahora + (bien ? kActualizarBaseCadaMs : kReintentarBaseMs);
+    analista.revisada = BaseDeVirusRevisada{resultado, bien ? informe.versiones : informe.error};
     if (bien && !analista.abandonado) {
-      analista.vieja->store(vieja, std::memory_order_relaxed);
+      analista.vieja->store(informe.vieja, std::memory_order_relaxed);
     }
   }
   publicar_estado(analista);

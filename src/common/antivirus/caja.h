@@ -27,6 +27,7 @@ struct PedidoDeCaja {
   std::uint64_t techo_de_memoria = 0;
   std::chrono::milliseconds tiempo_maximo{60000};
   bool prioridad_baja = true;
+  bool con_internet = false;
   cifrado::Secreto entrada;
   std::size_t maximo_salida = 4 * 1024 * 1024;
   std::size_t maximo_errores = 64 * 1024;

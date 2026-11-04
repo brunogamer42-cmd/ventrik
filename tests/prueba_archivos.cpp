@@ -926,9 +926,14 @@ TEST_CASE("Sin base, el servidor corre freshclam, queda listo y cuenta si ClamAV
     MESSAGE("Sin la base oficial: se saltea");
     return;
   }
+  falso::CarpetaTemporal origen(L"servidor_origen");
+  REQUIRE(falso::leible_para_contenedores(origen.ruta));
   std::string oficial;
-  for (const wchar_t c : falso::base_oficial()) {
+  for (const wchar_t c : origen.ruta) {
     oficial.push_back(static_cast<char>(c));
+  }
+  for (const wchar_t* nombre : {L"main.cvd", L"daily.cvd", L"bytecode.cvd"}) {
+    REQUIRE(falso::copiar(falso::base_oficial() + L"\\" + nombre, origen.ruta + L"\\" + nombre));
   }
   falso::Falso clamav(0);
   REQUIRE(clamav.listo);
@@ -952,6 +957,29 @@ TEST_CASE("Sin base, el servidor corre freshclam, queda listo y cuenta si ClamAV
   });
   REQUIRE(config);
   CHECK(config->fecha_base_ms > 0);
+  REQUIRE(esperar_que([&] { return montaje.servidor->cuantos(Evento::base_actualizada) > 0; }));
+  const std::string detalle = montaje.servidor->detalle(Evento::base_actualizada);
+  CAPTURE(detalle);
+  CHECK(detalle.find("main.cvd ") != std::string::npos);
+  CHECK(detalle.find(", daily.cvd ") != std::string::npos);
+  CHECK(detalle.find(", bytecode.cvd ") != std::string::npos);
+  CHECK(montaje.servidor->cuantos(Evento::base_no_actualizada) == 0);
+}
+
+TEST_CASE("Si freshclam no baja la base, el servidor lo anota con lo primero que dijo freshclam") {
+  falso::Falso clamav(0);
+  REQUIRE(clamav.listo);
+  Montaje montaje([&clamav](ventrik::servidor::Opciones& opciones) {
+    opciones.seguridad = con_antivirus();
+    const std::wstring datos = opciones.archivos.carpeta + ventrik::servidor::kSubcarpetaAnalisis + L"\\fresh\\datos";
+    ventrik::crear_carpetas(datos);
+    falso::escribir_texto(datos + L"\\ventrik_falso.txt", "fresh_falla");
+    ventrik::servidor::usar_clamav(opciones.archivos, clamav.opciones(), true);
+  });
+  REQUIRE(esperar_que([&] { return montaje.servidor->cuantos(Evento::base_no_actualizada) > 0; },
+                      std::chrono::seconds(30)));
+  CHECK(montaje.servidor->detalle(Evento::base_no_actualizada) == "no se pudo bajar la base");
+  CHECK(montaje.servidor->cuantos(Evento::base_actualizada) == 0);
 }
 
 TEST_CASE("Con ClamAV real, un archivo con la firma de prueba subido al servidor queda bloqueado" *

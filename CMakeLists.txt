@@ -250,7 +250,7 @@ add_executable(ventrik_sonidos tools/sonidos.cpp)
 target_link_libraries(ventrik_sonidos PRIVATE ventrik_cliente_base)
 
 add_executable(clamav_falso tests/clamav_falso.cpp)
-target_link_libraries(clamav_falso PRIVATE ventrik_opciones shell32 user32)
+target_link_libraries(clamav_falso PRIVATE ventrik_opciones shell32 user32 crypt32)
 
 enable_testing()
 add_executable(ventrik_pruebas
