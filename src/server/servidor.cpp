@@ -203,12 +203,20 @@ std::uint32_t percentil_de(std::vector<std::uint32_t> valores, std::uint32_t por
     return 0;
   }
   const std::size_t n = valores.size();
-  std::size_t posicion =
-      (n * static_cast<std::size_t>(std::min<std::uint32_t>(std::max<std::uint32_t>(por_ciento, 1), 100)) + 99) / 100;
-  posicion = posicion == 0 ? 0 : posicion - 1;
-  posicion = std::min(posicion, n - 1);
+  const std::size_t posicion = std::min(n * std::min<std::size_t>(por_ciento, 100) / 100, n - 1);
   std::nth_element(valores.begin(), valores.begin() + static_cast<std::ptrdiff_t>(posicion), valores.end());
   return valores[posicion];
+}
+
+std::uint32_t demora_por_ip(std::vector<std::pair<std::uint32_t, std::uint32_t>> demoras, std::uint32_t por_ciento) {
+  std::sort(demoras.begin(), demoras.end());
+  std::vector<std::uint32_t> menores;
+  for (std::size_t i = 0; i < demoras.size(); ++i) {
+    if (i == 0 || demoras[i].first != demoras[i - 1].first) {
+      menores.push_back(demoras[i].second);
+    }
+  }
+  return percentil_de(std::move(menores), por_ciento);
 }
 
 struct Servidor::Conexion {
@@ -3033,7 +3041,7 @@ void Servidor::medir_freno() {
     return;
   }
   freno_activo_ = pasan;
-  std::vector<std::uint32_t> demoras;
+  std::vector<std::pair<std::uint32_t, std::uint32_t>> demoras;
   for (auto& conexion : conexiones_) {
     if (conexion->estado != Estado::conectada || conexion->terminar || conexion->canal == 0) {
       conexion->ping.pendiente = false;
@@ -3041,7 +3049,7 @@ void Servidor::medir_freno() {
     }
     if (const auto demora =
             demora_de_la_vuelta(conexion->ping, ahora, opciones_.techo_demora_ms, opciones_.pings_sin_respuesta)) {
-      demoras.push_back(*demora);
+      demoras.emplace_back(conexion->origen.ipv4, *demora);
     }
     if (!pasan) {
       continue;
@@ -3055,7 +3063,7 @@ void Servidor::medir_freno() {
     conexion->ping.pendiente = true;
     encolar(*conexion, protocolo::Ping{marca});
   }
-  archivos_->demora(pasan ? percentil_de(std::move(demoras), opciones_.percentil_demora) : 0);
+  archivos_->demora(pasan ? demora_por_ip(std::move(demoras), opciones_.percentil_demora) : 0);
 }
 
 }

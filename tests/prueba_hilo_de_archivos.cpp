@@ -572,15 +572,16 @@ TEST_CASE("Mientras se calcula la huella de una subida grande, otra subida sigue
   }
 }
 
-TEST_CASE("Cerrar o cancelar a mitad de una revisión no traba: esperando la base del servidor o con ClamAV analizando") {
-  for (const int caso : {0, 1, 2}) {
+TEST_CASE("Cerrar o cancelar a mitad de una revisión no traba: esperando la base del servidor, a freshclam o el candado de la base, o con ClamAV analizando") {
+  for (const int caso : {0, 1, 2, 3, 4}) {
     CAPTURE(caso);
-    const bool analiza = caso != 0;
+    const bool analiza = caso >= 1 && caso <= 3;
+    const bool cancela = caso == 2 || caso == 3;
     ComprimidosDeMentira cm;
     REQUIRE(cm.listo);
-    if (analiza) {
+    if (caso == 1 || caso == 2) {
       cm.clam.modo("tarda");
-    } else {
+    } else if (!analiza) {
       DeleteFileW((cm.clam.base.ruta + L"\\daily.cvd").c_str());
     }
     Lugar origen;
@@ -594,7 +595,18 @@ TEST_CASE("Cerrar o cancelar a mitad de una revisión no traba: esperando la bas
     opciones.espera_minima = std::chrono::milliseconds(0);
     opciones.espera_maxima = std::chrono::milliseconds(0);
     cm.preparar(opciones);
+    if (caso == 4) {
+      opciones.freshclam = true;
+      const std::wstring datos = cm.clam.trabajo.ruta + L"\\fresh\\datos";
+      ventrik::crear_carpetas(datos);
+      ventrik::antivirus::falso::escribir_texto(datos + L"\\ventrik_falso.txt", "fresh_tarda");
+    }
     auto hilo = std::make_unique<cliente::HiloDeArchivos>(opciones);
+    std::optional<ventrik::antivirus::CandadoDeLaBase> candado;
+    if (caso == 3) {
+      candado.emplace(std::chrono::milliseconds(5000));
+      REQUIRE(candado->tomado());
+    }
     PoliticaDeArchivos politica;
     politica.tamano_maximo = 1ull << 30;
     politica.antivirus = true;
@@ -639,16 +651,17 @@ TEST_CASE("Cerrar o cancelar a mitad de una revisión no traba: esperando la bas
     REQUIRE_FALSE(fin);
     Sleep(500);
     const auto inicio = std::chrono::steady_clock::now();
-    if (caso == 2) {
+    if (cancela) {
       hilo->dejar_de_revisar(*id);
-      REQUIRE(esperar_que(
+      CHECK(esperar_que(
           [&] {
             mirar();
             return fin.has_value();
           },
           std::chrono::seconds(5)));
-      CHECK(*fin == cliente::Motivo::cancelado);
+      CHECK(fin == cliente::Motivo::cancelado);
     }
+    candado.reset();
     hilo->parar();
     CHECK(std::chrono::steady_clock::now() - inicio < std::chrono::seconds(5));
     hilo.reset();

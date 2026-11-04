@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "common/cifrado/codigo_dueno.h"
@@ -151,6 +152,7 @@ void ping_contestado(MedidaDePing& medida, std::uint64_t marca, Instante ahora, 
 std::optional<std::uint32_t> demora_de_la_vuelta(MedidaDePing& medida, Instante ahora, std::uint32_t techo_ms,
                                                  std::uint32_t sin_respuesta_maximo);
 std::uint32_t percentil_de(std::vector<std::uint32_t> valores, std::uint32_t por_ciento);
+std::uint32_t demora_por_ip(std::vector<std::pair<std::uint32_t, std::uint32_t>> demoras, std::uint32_t por_ciento);
 
 class Servidor {
  public:

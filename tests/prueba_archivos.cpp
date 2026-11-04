@@ -1168,6 +1168,47 @@ TEST_CASE("Lo que el antivirus de Windows se lleva despues de ClamAV queda bloqu
   CHECK(sexta.rechazada->motivo == MotivoNegado::subidas_bloqueadas);
 }
 
+TEST_CASE("Verificar o instalar la base de virus con el corte puesto falla enseguida y no deja la base a medias") {
+  if (!falso::hay_base_oficial()) {
+    MESSAGE("Sin la base oficial: se saltea");
+    return;
+  }
+  using namespace ventrik::antivirus;
+  const auto diaria = falso::leer_bytes(falso::base_oficial() + L"\\daily.cvd");
+  REQUIRE(diaria.size() > 4 * kBytesParaBuscarLaBase);
+  const auto cabecera = leer_cabecera_cvd(gsl::span<const std::uint8_t>(diaria).first(kBytesCabeceraCvd));
+  REQUIRE(cabecera);
+  const std::uint64_t ahora_ms = std::max(falso::segundos_de_ahora(), cabecera->fecha_s) * 1000;
+  falso::CarpetaTemporal carpeta(L"corte");
+  const std::wstring ruta = carpeta.ruta + L"\\daily.cvd";
+  const auto sin_restos = [&carpeta, &ruta] {
+    WIN32_FIND_DATAW datos{};
+    const HANDLE h = FindFirstFileW((carpeta.ruta + L"\\*.tmp").c_str(), &datos);
+    if (h != INVALID_HANDLE_VALUE) {
+      FindClose(h);
+    }
+    return h == INVALID_HANDLE_VALUE && !falso::existe(ruta + L".parte");
+  };
+  const std::function<bool()> ya = [] { return true; };
+  int vueltas = 0;
+  const std::function<bool()> a_la_cuarta = [&vueltas] { return ++vueltas > 3; };
+  CHECK_FALSE(instalar_base(carpeta.ruta, BaseDeVirus::diaria, diaria, ahora_ms, ya));
+  CHECK_FALSE(instalar_base(carpeta.ruta, BaseDeVirus::diaria, diaria, ahora_ms, a_la_cuarta));
+  CHECK(vueltas == 4);
+  CHECK_FALSE(falso::existe(ruta));
+  CHECK(sin_restos());
+  REQUIRE(instalar_base(carpeta.ruta, BaseDeVirus::diaria, diaria, ahora_ms));
+  CHECK(verificar_cvd_de_archivo(ruta, BaseDeVirus::diaria));
+  CHECK_FALSE(verificar_cvd_de_archivo(ruta, BaseDeVirus::diaria, ya));
+  vueltas = 0;
+  CHECK_FALSE(verificar_cvd_de_archivo(ruta, BaseDeVirus::diaria, a_la_cuarta));
+  CHECK(vueltas == 4);
+  vueltas = 0;
+  CHECK_FALSE(instalar_base(carpeta.ruta, BaseDeVirus::diaria, diaria, ahora_ms, a_la_cuarta));
+  CHECK(falso::leer_bytes(ruta) == diaria);
+  CHECK(sin_restos());
+}
+
 TEST_CASE("Una conexion en la voz que nunca contesta los Ping no baja la velocidad de los archivos") {
   using namespace ventrik::servidor;
   const Instante inicio = Instante{} + std::chrono::hours(1);
@@ -1241,13 +1282,13 @@ TEST_CASE("El freno de la voz tiene techo por conexion, deja de contar a quien n
   }
   CHECK(percentil_de(std::vector<std::uint32_t>{}, 75) == 0u);
   CHECK(percentil_de(std::vector<std::uint32_t>{7}, 75) == 7u);
-  CHECK(percentil_de(std::vector<std::uint32_t>{0, 0, 0, 900}, 75) == 0u);
+  CHECK(percentil_de(std::vector<std::uint32_t>{0, 0, 0, 0, 900}, 75) == 0u);
   CHECK(percentil_de(std::vector<std::uint32_t>{0, 900, 0, 900}, 75) == 900u);
   CHECK(percentil_de(std::vector<std::uint32_t>{5, 1}, 75) == 5u);
-  CHECK(percentil_de(std::vector<std::uint32_t>{1, 2, 3, 4, 5, 6, 7, 8}, 75) == 6u);
+  CHECK(percentil_de(std::vector<std::uint32_t>{1, 2, 3, 4, 5, 6, 7, 8}, 75) == 7u);
 }
 
-TEST_CASE("El freno de la voz usa la mediana: uno que contesta tarde con dos o tres en la voz no frena; si se atrasan todos, frena") {
+TEST_CASE("El freno de la voz usa la mediana con una demora por IP: con dos en la voz frena si se atrasa uno; con tres, o con muchas conexiones atrasadas de una IP, no") {
   using namespace ventrik::servidor;
   const Instante inicio = Instante{} + std::chrono::hours(1);
   const std::chrono::milliseconds olvidar(60000);
@@ -1260,39 +1301,46 @@ TEST_CASE("El freno de la voz usa la mediana: uno que contesta tarde con dos o t
     m.pendiente = true;
     ping_contestado(m, marca, enviado + std::chrono::milliseconds(respuesta_ms), olvidar, 1000);
   };
-  const auto simular = [&](const std::vector<std::uint32_t>& respuestas_ms) {
+  const auto simular = [&](const std::vector<std::pair<std::uint32_t, std::uint32_t>>& ip_y_respuesta_ms) {
     ventrik::velocidad::OpcionesFreno opciones;
     opciones.maximo_por_segundo = 4u * 1024u * 1024u;
     ventrik::velocidad::Freno freno;
     ventrik::velocidad::medir(freno, opciones, 0, false, micros(inicio));
-    std::vector<MedidaDePing> medidas(respuestas_ms.size());
+    std::vector<MedidaDePing> medidas(ip_y_respuesta_ms.size());
     for (MedidaDePing& m : medidas) {
       ping(m, 1, inicio, 10);
     }
     for (int vuelta = 1; vuelta <= 12; ++vuelta) {
       const Instante ahora = inicio + std::chrono::seconds(vuelta);
-      std::vector<std::uint32_t> demoras;
-      for (MedidaDePing& m : medidas) {
-        if (const auto demora = demora_de_la_vuelta(m, ahora, 1000, 3)) {
-          demoras.push_back(*demora);
+      std::vector<std::pair<std::uint32_t, std::uint32_t>> demoras;
+      for (std::size_t i = 0; i < medidas.size(); ++i) {
+        if (const auto demora = demora_de_la_vuelta(medidas[i], ahora, 1000, 3)) {
+          demoras.emplace_back(ip_y_respuesta_ms[i].first, *demora);
         }
       }
-      ventrik::velocidad::medir(freno, opciones, percentil_de(demoras, Opciones{}.percentil_demora), true, micros(ahora));
+      ventrik::velocidad::medir(freno, opciones, demora_por_ip(demoras, Opciones{}.percentil_demora), true,
+                                micros(ahora));
       for (std::size_t i = 0; i < medidas.size(); ++i) {
-        ping(medidas[i], static_cast<std::uint64_t>(vuelta) + 1, ahora, respuestas_ms[i]);
+        ping(medidas[i], static_cast<std::uint64_t>(vuelta) + 1, ahora, ip_y_respuesta_ms[i].second);
       }
     }
     return freno.frenado;
   };
   CHECK(Opciones{}.percentil_demora == 50u);
-  CHECK_FALSE(simular({990, 10}));
-  CHECK_FALSE(simular({990, 10, 10}));
-  CHECK_FALSE(simular({10, 990, 10}));
-  CHECK(simular({990, 990}));
-  CHECK(simular({990, 990, 10}));
-  CHECK(percentil_de(std::vector<std::uint32_t>{900, 0}, 50) == 0u);
-  CHECK(percentil_de(std::vector<std::uint32_t>{0, 900, 900, 0}, 50) == 0u);
+  CHECK(simular({{1, 990}, {2, 10}}));
+  CHECK(simular({{1, 10}, {2, 990}}));
+  CHECK_FALSE(simular({{1, 10}, {2, 10}}));
+  CHECK_FALSE(simular({{1, 990}, {2, 10}, {3, 10}}));
+  CHECK_FALSE(simular({{1, 10}, {2, 990}, {3, 10}}));
+  CHECK(simular({{1, 990}, {2, 990}, {3, 10}}));
+  CHECK_FALSE(simular({{9, 990}, {9, 990}, {9, 990}, {9, 990}, {9, 990}, {9, 990}, {1, 10}, {2, 10}}));
+  CHECK_FALSE(simular({{1, 990}, {1, 10}, {2, 10}}));
+  CHECK(percentil_de(std::vector<std::uint32_t>{900, 0}, 50) == 900u);
+  CHECK(percentil_de(std::vector<std::uint32_t>{0, 900, 900, 0}, 50) == 900u);
   CHECK(percentil_de(std::vector<std::uint32_t>{0, 900, 900}, 50) == 900u);
+  CHECK(percentil_de(std::vector<std::uint32_t>{0, 0, 900}, 50) == 0u);
+  CHECK(demora_por_ip({{7, 900}, {7, 0}, {8, 900}}, 50) == 900u);
+  CHECK(demora_por_ip({{7, 900}, {7, 900}, {7, 900}, {8, 0}, {9, 0}}, 50) == 0u);
 }
 
 TEST_CASE("La marca de contrasena de una subida a medias sobrevive al reinicio, y en Maximo la retoma se rechaza") {

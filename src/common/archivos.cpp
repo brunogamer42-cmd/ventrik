@@ -37,11 +37,11 @@ class Manejador {
   HANDLE manejador_;
 };
 
-bool escribir_todo(HANDLE archivo, gsl::span<const std::uint8_t> contenido) {
+bool escribir_todo(HANDLE archivo, gsl::span<const std::uint8_t> contenido, const std::function<bool()>& cortar = {}) {
   while (!contenido.empty()) {
     DWORD escritos = 0;
     const auto pedir = static_cast<DWORD>(std::min(contenido.size(), kPedazo));
-    if (!WriteFile(archivo, contenido.data(), pedir, &escritos, nullptr) || escritos == 0) {
+    if ((cortar && cortar()) || !WriteFile(archivo, contenido.data(), pedir, &escritos, nullptr) || escritos == 0) {
       return false;
     }
     contenido = contenido.subspan(escritos);
@@ -89,15 +89,15 @@ LecturaArchivo leer_archivo(const std::wstring& ruta, std::size_t maximo,
 
 namespace {
 
-EscrituraNueva escribir_y_renombrar(const std::wstring& ruta, gsl::span<const std::uint8_t> contenido,
-                                    bool reemplazar) {
+EscrituraNueva escribir_y_renombrar(const std::wstring& ruta, gsl::span<const std::uint8_t> contenido, bool reemplazar,
+                                    const std::function<bool()>& cortar) {
   const std::wstring temporal = ruta + L"." + std::to_wstring(GetCurrentProcessId()) + L"." +
                                 std::to_wstring(++temporales_creados) + L".tmp";
   bool escrito = false;
   {
     const Manejador archivo(CreateFileW(temporal.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                                         FILE_ATTRIBUTE_NORMAL, nullptr));
-    escrito = archivo.valido() && escribir_todo(archivo.get(), contenido);
+    escrito = archivo.valido() && escribir_todo(archivo.get(), contenido, cortar);
   }
   const DWORD opciones = MOVEFILE_WRITE_THROUGH | (reemplazar ? MOVEFILE_REPLACE_EXISTING : 0);
   if (escrito && MoveFileExW(temporal.c_str(), ruta.c_str(), opciones) != 0) {
@@ -112,13 +112,14 @@ EscrituraNueva escribir_y_renombrar(const std::wstring& ruta, gsl::span<const st
 
 }
 
-bool escribir_archivo_completo(const std::wstring& ruta, gsl::span<const std::uint8_t> contenido) {
-  return escribir_y_renombrar(ruta, contenido, true) == EscrituraNueva::escrito;
+bool escribir_archivo_completo(const std::wstring& ruta, gsl::span<const std::uint8_t> contenido,
+                               const std::function<bool()>& cortar) {
+  return escribir_y_renombrar(ruta, contenido, true, cortar) == EscrituraNueva::escrito;
 }
 
 EscrituraNueva escribir_archivo_nuevo(const std::wstring& ruta,
                                       gsl::span<const std::uint8_t> contenido) {
-  return escribir_y_renombrar(ruta, contenido, false);
+  return escribir_y_renombrar(ruta, contenido, false, {});
 }
 
 void borrar_temporales_de(const std::wstring& ruta) {

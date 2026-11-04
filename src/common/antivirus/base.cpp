@@ -126,7 +126,8 @@ std::optional<ArchivoDeBase> base_para_dar(const std::wstring& carpeta_base, pro
   return archivo;
 }
 
-std::optional<CabeceraCvd> verificar_cvd_de_archivo(const std::wstring& ruta, protocolo::BaseDeVirus cual) {
+std::optional<CabeceraCvd> verificar_cvd_de_archivo(const std::wstring& ruta, protocolo::BaseDeVirus cual,
+                                                    const std::function<bool()>& cortar) {
   const HANDLE h =
       CreateFileW(ruta.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (h == INVALID_HANDLE_VALUE) {
@@ -160,7 +161,8 @@ std::optional<CabeceraCvd> verificar_cvd_de_archivo(const std::wstring& ruta, pr
   std::vector<std::uint8_t> inicio;
   std::uint64_t leidos_total = 0;
   for (;;) {
-    if (ReadFile(archivo.get(), bloque.data(), static_cast<DWORD>(bloque.size()), &leidos, nullptr) == 0) {
+    if ((cortar && cortar()) ||
+        ReadFile(archivo.get(), bloque.data(), static_cast<DWORD>(bloque.size()), &leidos, nullptr) == 0) {
       return std::nullopt;
     }
     if (leidos == 0) {
@@ -182,9 +184,11 @@ std::optional<CabeceraCvd> verificar_cvd_de_archivo(const std::wstring& ruta, pr
 }
 
 bool instalar_base(const std::wstring& carpeta_base, protocolo::BaseDeVirus cual,
-                   gsl::span<const std::uint8_t> contenido, std::uint64_t ahora_ms) {
+                   gsl::span<const std::uint8_t> contenido, std::uint64_t ahora_ms,
+                   const std::function<bool()>& cortar) {
+  const auto cortado = [&cortar] { return cortar && cortar(); };
   const wchar_t* nombre = nombre_de_base(cual);
-  if (nombre == nullptr) {
+  if (nombre == nullptr || cortado()) {
     return false;
   }
   const auto nueva = verificar_cvd(contenido, cual);
@@ -192,8 +196,8 @@ bool instalar_base(const std::wstring& carpeta_base, protocolo::BaseDeVirus cual
     return false;
   }
   const std::wstring ruta = carpeta_base + L"\\" + nombre;
-  const auto instalada = verificar_cvd_de_archivo(ruta, cual);
-  if (!se_puede_instalar(*nueva, instalada, cual, ahora_ms / 1000ull)) {
+  const auto instalada = verificar_cvd_de_archivo(ruta, cual, cortar);
+  if (cortado() || !se_puede_instalar(*nueva, instalada, cual, ahora_ms / 1000ull)) {
     return false;
   }
   if (instalada && instalada->md5 == nueva->md5) {
@@ -203,7 +207,7 @@ bool instalar_base(const std::wstring& carpeta_base, protocolo::BaseDeVirus cual
     return false;
   }
   const std::wstring parte = ruta + L".parte";
-  if (!escribir_archivo_completo(parte, contenido)) {
+  if (!escribir_archivo_completo(parte, contenido, cortar)) {
     return false;
   }
   if (!reemplazar_archivo(parte, ruta)) {
