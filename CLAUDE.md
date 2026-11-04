@@ -10,10 +10,10 @@ Documentos (ninguno se carga solo ni se lee entero: buscar con Grep y leer solo 
 
 ## Cómo se trabaja (desde el 2026-10-31)
 - Cada etapa se hace de una. Primero el plan: el dueño lo aprueba, con lo que pide permiso arriba de todo (bibliotecas, descargas, cambios a docs/diseno.md). No se arranca hasta que él diga.
-- Vos sos el arquitecto y orquestador: planeás, hacés el paso 0 (lo compartido: números de mensajes, formatos, base de datos), repartís el código a agentes y verificás lo que entregan.
-- Desde el 2026-11-04 no se usa OmniRoute (decisión del dueño): el código lo escriben los agentes. El servidor `omniroute` y su puente quedan instalados, pero no se llaman ni se cierran.
+- Vos sos el arquitecto y orquestador: planeás, hacés el paso 0 (lo compartido: números de mensajes, formatos, base de datos), repartís los pedidos a agentes y verificás lo que entregan.
+- Desde el 2026-11-04 (decisión del dueño) el código de `src/` lo escriben los combos de OmniRoute, también el del paso 0 y el de los arreglos: se escribe el pedido en `pedidos/` y la prueba en `tests/`, se corre `python tools/combo_cycle.py`, se revisa el candidato entero (su diferencia con el original) y entra solo con `python tools/promover.py`. Cómo usarlo: docs/combos.md. Las herramientas MCP de omniroute (`generar_con_triple_verificacion`, `reparar_codigo_roto`) no se usan.
 - Agentes en paralelo sí, pero livianos: cada agente arranca invocando la skill `token-saver:token-saver` (decisión del dueño, 2026-11-04) y cada encargo trae lo justo (las secciones, firmas y reglas que necesita, copiadas o con archivo y línea), nunca "leé el documento entero". Las salidas largas (check.ps1, compilaciones) van a un archivo y se busca en él lo que falla.
-- Si la compilación o tools\check.ps1 fallan, o la revisión final encuentra algo, lo arregla un agente con el archivo y el error exacto.
+- Si la compilación o tools\check.ps1 fallan, o la revisión final encuentra algo, un agente lo convierte en una prueba que falla y en otra corrida de combos (el mejor borrador más una lista corta de correcciones), con el archivo y el error exacto.
 - Al terminar la etapa: tools\check.ps1 completo, fuzzing de 10 minutos (nunca durante la prueba del dueño), revisión de toda la etapa con un subagente que no escribió el código, docs al día, build\para_xp listo y build\servidor_de_prueba reiniciado si cambió el protocolo.
 - Si algo falla en su prueba: buscar la causa con datos (el registro), sin hacerle repetir pasos, y derivar el arreglo a un agente.
 
