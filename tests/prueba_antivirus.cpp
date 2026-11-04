@@ -2,6 +2,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -75,6 +76,26 @@ DWORD aplicar_sddl(const std::wstring& carpeta, const wchar_t* sddl, SECURITY_IN
   const DWORD resultado = !leida || presente == FALSE ? ERROR_INVALID_DATA
                           : es_dacl ? SetNamedSecurityInfoW(&copia[0], SE_FILE_OBJECT, que, nullptr, nullptr, lista, nullptr)
                                     : SetNamedSecurityInfoW(&copia[0], SE_FILE_OBJECT, que, nullptr, nullptr, nullptr, lista);
+  LocalFree(descriptor);
+  return resultado;
+}
+
+bool hacer_junta(const std::wstring& punto, const std::wstring& destino) {
+  return _wsystem((L"mklink /J \"" + punto + L"\" \"" + destino + L"\" >nul").c_str()) == 0;
+}
+
+std::wstring seguridad_de(const std::wstring& ruta) {
+  const SECURITY_INFORMATION que = DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (GetNamedSecurityInfoW(ruta.c_str(), SE_FILE_OBJECT, que, nullptr, nullptr, nullptr, nullptr, &descriptor) !=
+      ERROR_SUCCESS) {
+    return L"?";
+  }
+  wchar_t* texto = nullptr;
+  const bool bien =
+      ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, SDDL_REVISION_1, que, &texto, nullptr) != 0;
+  const std::wstring resultado = bien ? std::wstring(texto) : std::wstring(L"?");
+  LocalFree(texto);
   LocalFree(descriptor);
   return resultado;
 }
@@ -968,9 +989,12 @@ TEST_CASE("la caja corre en un escritorio propio: no abre el del usuario ni le m
   CAPTURE(r.salida);
   CHECK(r.fin == FinDeCaja::termino);
   CHECK(r.salida.find("en VentrikCaja") != std::string::npos);
-  CHECK(r.salida.find("default negado") != std::string::npos);
+  CHECK(r.salida.find("\ndefault negado") != std::string::npos);
+  CHECK(r.salida.find("leer default negado") != std::string::npos);
+  CHECK(r.salida.find("propio negado") != std::string::npos);
   CHECK(r.salida.find("entrada negado") != std::string::npos);
   CHECK(r.salida.find("teclear 0") != std::string::npos);
+  CHECK((r.salida.find("captura negada") != std::string::npos || r.salida.find("captura 0\n") != std::string::npos));
 }
 
 TEST_CASE("freshclam y 7-Zip reales arrancan en la caja sin el SID de la sesion" * doctest::timeout(120)) {
@@ -1012,10 +1036,9 @@ TEST_CASE("freshclam y 7-Zip reales arrancan en la caja sin el SID de la sesion"
   CHECK(rz.salida.find("7-Zip") != std::string::npos);
 }
 
-TEST_CASE("el temporal de ClamAV se vacia con nombres raros y muy hondo, y si no se puede se aparta") {
+TEST_CASE("el temporal de ClamAV se vacia aunque la caja deje solo lectura, enlaces y un arbol sin fondo") {
   Falso f;
   REQUIRE(f.listo);
-  f.modo("limpio");
   const auto tanda = tres_archivos(f);
   const std::wstring tmp = f.trabajo.ruta + L"\\tmp";
   const std::wstring largo = L"\\\\?\\" + tmp;
@@ -1035,13 +1058,27 @@ TEST_CASE("el temporal de ClamAV se vacia con nombres raros y muy hondo, y si no
     clamav(f.opciones(), f.entorno())->analizar(tanda, r);
     return r.size() == 3 ? r[0].conclusion : Conclusion::no_se_pudo;
   };
-  REQUIRE(crear_carpetas(tmp));
-  std::wstring hondo = largo;
-  for (int i = 0; i < 40; ++i) {
-    hondo += L"\\carpeta_" + std::to_wstring(i);
-    REQUIRE(CreateDirectoryW(hondo.c_str(), nullptr) != 0);
+  const std::wstring lista = f.trabajo.ruta + L"\\lista_vacia.txt";
+  escribir_texto(lista, "");
+  PedidoDeCaja sucio;
+  sucio.programa = f.programas.ruta + L"\\clamscan.exe";
+  sucio.argumentos = {L"--file-list=" + lista};
+  sucio.carpeta_de_trabajo = f.trabajo.ruta;
+  sucio.carpeta_escribible = tmp;
+  for (int vuelta = 0; vuelta < 9; ++vuelta) {
+    CAPTURE(vuelta);
+    f.modo("ensucia");
+    REQUIRE(crear_carpetas(tmp));
+    const ResultadoDeCaja r = correr_en_caja(sucio);
+    CAPTURE(r.salida);
+    REQUIRE(r.salida.find("ensucia 8") != std::string::npos);
+    REQUIRE(solo_lectura(tmp + L"\\enlace.txt"));
+    REQUIRE_FALSE(existe(tmp + L"\\b"));
+    f.modo("limpio");
+    CHECK(analizar_tanda() == Conclusion::limpio);
+    CHECK(carpeta_vacia(tmp));
+    CHECK_FALSE(existe(tmp + L"-1"));
   }
-  REQUIRE(archivo(hondo + L"\\fondo.txt"));
   REQUIRE(archivo(largo + L"\\con"));
   REQUIRE(archivo(largo + L"\\punto."));
   REQUIRE(CreateDirectoryW((largo + L"\\carpeta.").c_str(), nullptr) != 0);
@@ -1070,6 +1107,70 @@ TEST_CASE("el temporal de ClamAV se vacia con nombres raros y muy hondo, y si no
   CHECK(analizar_tanda() == Conclusion::no_se_pudo);
   CHECK_FALSE(existe(tmp + L"-9"));
   CHECK(solo_lectura(original));
+}
+
+TEST_CASE("una carpeta de trabajo con punto, dos puntos o barra comun analiza y vacia su temporal") {
+  Falso f;
+  REQUIRE(f.listo);
+  f.modo("deja_basura");
+  const auto tanda = tres_archivos(f);
+  const std::size_t barra = f.trabajo.ruta.find_last_of(L'\\');
+  const std::wstring nombre = f.trabajo.ruta.substr(barra + 1);
+  int caso = 0;
+  for (const std::wstring& trabajo : {f.trabajo.ruta + L"\\.", f.trabajo.ruta + L"\\..\\" + nombre,
+                                      f.trabajo.ruta.substr(0, barra) + L"/" + nombre}) {
+    CAPTURE(++caso);
+    Opciones o = f.opciones();
+    o.carpeta_trabajo = trabajo;
+    std::vector<Resultado> r;
+    CHECK(clamav(o, f.entorno())->analizar(tanda, r) == Problema::ninguno);
+    REQUIRE(r.size() == 3);
+    CHECK(r[0].conclusion == Conclusion::limpio);
+    CHECK(carpeta_vacia(f.trabajo.ruta + L"\\tmp"));
+    CHECK_FALSE(existe(f.trabajo.ruta + L"\\tmp-1"));
+  }
+}
+
+TEST_CASE("una junta en lugar del temporal o adentro no hace tocar nada de afuera") {
+  Falso f;
+  REQUIRE(f.listo);
+  f.modo("limpio");
+  const auto tanda = tres_archivos(f);
+  const auto analizar_tanda = [&]() {
+    std::vector<Resultado> r;
+    clamav(f.opciones(), f.entorno())->analizar(tanda, r);
+    return r.size() == 3 ? r[0].conclusion : Conclusion::no_se_pudo;
+  };
+  CarpetaTemporal afuera(L"junta_afuera");
+  const std::wstring del_usuario = afuera.ruta + L"\\del_usuario.txt";
+  escribir_texto(del_usuario, "x");
+  const std::wstring antes = seguridad_de(afuera.ruta);
+  REQUIRE(antes != L"?");
+  const std::wstring tmp = f.trabajo.ruta + L"\\tmp";
+  REQUIRE(hacer_junta(tmp, afuera.ruta));
+  PedidoDeCaja p;
+  p.programa = f.programas.ruta + L"\\clamscan.exe";
+  p.carpeta_de_trabajo = f.trabajo.ruta;
+  p.carpeta_escribible = tmp;
+  CHECK(correr_en_caja(p).fin == FinDeCaja::sin_caja);
+  CHECK(seguridad_de(afuera.ruta) == antes);
+  CHECK(analizar_tanda() == Conclusion::limpio);
+  CHECK(analizar_tanda() == Conclusion::limpio);
+  CHECK_FALSE(existe(tmp + L"-1"));
+  CHECK(existe(del_usuario));
+  CHECK(seguridad_de(afuera.ruta) == antes);
+
+  REQUIRE(hacer_junta(tmp + L"\\sub", afuera.ruta));
+  CHECK_FALSE(como_la_caja([&]() { return DeleteFileW((tmp + L"\\sub\\del_usuario.txt").c_str()) != 0; }));
+  CHECK_FALSE(como_la_caja([&]() { return DeleteFileW(del_usuario.c_str()) != 0; }));
+  CHECK(como_la_caja([&]() {
+    const std::wstring propia = tmp + L"\\propia";
+    return CreateDirectoryW(propia.c_str(), nullptr) != 0 && RemoveDirectoryW(propia.c_str()) != 0;
+  }));
+  CHECK(analizar_tanda() == Conclusion::limpio);
+  CHECK(carpeta_vacia(tmp));
+  CHECK(existe(del_usuario));
+  CHECK(seguridad_de(afuera.ruta) == antes);
 }
 
 TEST_CASE("con --allmatch un archivo con muchas detecciones da virus y no llena el techo") {
