@@ -250,7 +250,8 @@ class Programa {
       archivos_.reset();
       sin_guardar_ = true;
     }
-    protegido_id_ = 0;
+    servidor_.protegido.id = 0;
+    servidor_.protegido.en_cola.clear();
     if (auto* guardado = sala_ ? cliente::buscar_guardado(guardados_, pendiente_.direccion) : nullptr) {
       guardado->leidos = sala_->leidos();
       guardado->texto = sala_->ultimo_texto();
@@ -2076,19 +2077,19 @@ class Programa {
       servidor_.archivos = std::move(*novedades.vistas);
       cambio = true;
     }
-    if (novedades.pide_contrasena) {
-      abrir_protegido_de(*novedades.pide_contrasena);
+    for (cliente::PideContrasena& pedido : novedades.pide_contrasena) {
+      const protocolo::CanalInfo* canal = sala_ ? sala_->canal(pedido.canal) : nullptr;
+      pedir_protegido(servidor_.protegido, {pedido.id, std::move(pedido.nombre), pedido.tamano,
+                                            canal != nullptr ? canal->nombre : std::string(), pedido.rechaza,
+                                            pedido.falta_base});
       cambio = true;
     }
-    for (const cliente::Etapa etapa : novedades.etapas) {
-      avance_protegido(servidor_.protegido, etapa);
+    for (const cliente::EtapaDeRevision& etapa : novedades.etapas) {
+      avance_protegido_de(servidor_.protegido, etapa.id, etapa.etapa);
       cambio = true;
     }
-    if (novedades.fin_protegido) {
-      if (*novedades.fin_protegido == cliente::Motivo::listo || *novedades.fin_protegido == cliente::Motivo::cancelado) {
-        protegido_id_ = 0;
-      }
-      fin_protegido(pantalla_.idioma, servidor_.protegido, *novedades.fin_protegido);
+    for (const cliente::FinDeRevision& fin : novedades.fin_protegido) {
+      fin_protegido_de(pantalla_.idioma, servidor_.protegido, fin.id, fin.motivo);
       cambio = true;
     }
     if (novedades.bajadas_listas > 0) {
@@ -2099,23 +2100,6 @@ class Programa {
       guardar();
     }
     return cambio;
-  }
-
-  void abrir_protegido_de(const cliente::PideContrasena& pedido) {
-    const protocolo::CanalInfo* canal = sala_ ? sala_->canal(pedido.canal) : nullptr;
-    servidor_.protegido.al_analizar = [this, id = pedido.id](cifrado::Secreto secreto) {
-      if (archivos_) {
-        archivos_->contrasena(id, std::move(secreto));
-      }
-    };
-    servidor_.protegido.al_cancelar = [this] {
-      if (archivos_) {
-        archivos_->dejar_de_revisar();
-      }
-    };
-    abrir_protegido(servidor_.protegido, pedido.nombre, pedido.tamano, canal != nullptr ? canal->nombre : std::string(),
-                    pedido.rechaza, pedido.falta_base);
-    protegido_id_ = pedido.id;
   }
 
   void archivos_de(const cliente::Novedad& novedad) {
@@ -2157,11 +2141,13 @@ class Programa {
   }
 
   void pedidos_de_archivos(const PedidoServidor& pedido) {
-    if (protegido_id_ != 0 && !servidor_.protegido.abierto) {
-      if (archivos_) {
-        archivos_->cancelar(protegido_id_);
-      }
-      protegido_id_ = 0;
+    const std::uint32_t cerrado = siguiente_protegido(servidor_.protegido, [this](std::uint32_t id) {
+      return std::any_of(servidor_.archivos.begin(), servidor_.archivos.end(), [id](const cliente::VistaDeArchivo& vista) {
+        return vista.id == id && vista.fase == cliente::Fase::contrasena;
+      });
+    });
+    if (cerrado != 0 && archivos_) {
+      archivos_->cancelar(cerrado);
     }
     if (!archivos_) {
       return;
@@ -2510,6 +2496,16 @@ class Programa {
     servidor_.avisos = pendiente_.avisos;
     archivos_ = std::make_unique<cliente::HiloDeArchivos>(opciones_de_archivos());
     archivos_->retomar(cliente::a_medias_de(guardados_, pendiente_));
+    servidor_.protegido.al_analizar = [this](cifrado::Secreto secreto) {
+      if (archivos_) {
+        archivos_->contrasena(servidor_.protegido.id, std::move(secreto));
+      }
+    };
+    servidor_.protegido.al_cancelar = [this] {
+      if (archivos_) {
+        archivos_->dejar_de_revisar(servidor_.protegido.id);
+      }
+    };
     if (intento.cambio) {
       servidor_.seguridad.emplace_back(texto(pantalla_.idioma, Clave::conectar_clave_cambiada));
     }
@@ -2802,7 +2798,6 @@ class Programa {
   std::unique_ptr<cliente::Sesion> sesion_;
   std::unique_ptr<cliente::HiloDeArchivos> archivos_;
   std::atomic<bool> en_la_voz_{false};
-  std::uint32_t protegido_id_ = 0;
   const std::wstring raiz_servidores_ = cliente::carpeta_de_mis_servidores(carpeta_, integrar_);
   std::vector<cliente::MiServidorEnDisco> mios_;
   std::map<std::wstring, std::pair<std::string, bool>> notas_;

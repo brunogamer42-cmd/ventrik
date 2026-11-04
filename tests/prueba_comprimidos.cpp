@@ -1145,4 +1145,94 @@ TEST_CASE("Revisar un comprimido calcula las huellas de ClamAV una sola vez y pi
   CHECK(corridas(b.temporales.ruta) == 0);
 }
 
+TEST_CASE("Sin los programas de ClamAV no se abre el comprimido ni se pide la base") {
+  Banco b;
+  REQUIRE(b.listo);
+  const std::wstring archivo = b.comprimido("lenta\nclave\n");
+  OpcionesDeComprimido o = b.opciones();
+  int pedidas = 0;
+  o.conseguir_base = [&pedidas]() {
+    ++pedidas;
+    return true;
+  };
+  o.clamav = antivirus::Programas{b.clam.ruta + L"\\no_esta",
+                                  gsl::span<const antivirus::HuellaFija>(b.huellas_clam.data(), b.huellas_clam.size())};
+  AntivirusContado av;
+  av.fecha = 0;
+  const auto inicio = std::chrono::steady_clock::now();
+  const Corrida c = revisar_con(av, archivo, "clave", o);
+  CHECK(c.revisado.motivo == Motivo::sin_antivirus);
+  CHECK(c.etapas.empty());
+  CHECK(pedidas == 0);
+  CHECK(av.analisis == 0);
+  CHECK(std::chrono::steady_clock::now() - inicio < std::chrono::seconds(3));
+  o.clamav.carpeta = b.clam.ruta;
+  AntivirusContado av2;
+  Corrida bien = revisar_con(av2, b.comprimido("bien\nclave\n"), "clave", o);
+  CHECK(bien.revisado.motivo == Motivo::listo);
+  CHECK(av2.analisis == 1);
+  bien.revisado.trabado.reset();
+  DeleteFileW((b.clam.ruta + L"\\freshclam.exe").c_str());
+  AntivirusContado av3;
+  CHECK(revisar_con(av3, b.comprimido("bien\nclave\n"), "clave", o).revisado.motivo == Motivo::sin_antivirus);
+  CHECK(av3.analisis == 0);
+  CHECK(corridas(b.temporales.ruta) == 0);
+}
+
+TEST_CASE("Cancelar mientras se consigue la base da cancelado, no sin base") {
+  Banco b;
+  REQUIRE(b.listo);
+  const std::wstring archivo = b.comprimido("bien\nclave\n");
+  {
+    std::atomic<bool> cancelar{true};
+    AntivirusContado av;
+    av.fecha = 0;
+    int pedidas = 0;
+    OpcionesDeComprimido o = b.opciones();
+    o.conseguir_base = [&pedidas]() {
+      ++pedidas;
+      return true;
+    };
+    const Corrida c = revisar_con(av, archivo, "clave", o, &cancelar);
+    CHECK(c.revisado.motivo == Motivo::cancelado);
+    CHECK(pedidas == 0);
+    CHECK(c.etapas.empty());
+  }
+  for (const bool llega : {false, true}) {
+    CAPTURE(llega);
+    std::atomic<bool> cancelar{false};
+    AntivirusContado av;
+    av.fecha = 0;
+    OpcionesDeComprimido o = b.opciones();
+    o.conseguir_base = [&cancelar, llega]() {
+      cancelar = true;
+      return llega;
+    };
+    const Corrida c = revisar_con(av, archivo, "clave", o, &cancelar);
+    CHECK(c.revisado.motivo == Motivo::cancelado);
+    CHECK(av.analisis == 0);
+  }
+  {
+    std::atomic<bool> cancelar{false};
+    AntivirusContado av;
+    av.problemas = {antivirus::Problema::base_vencida, antivirus::Problema::ninguno};
+    OpcionesDeComprimido o = b.opciones();
+    o.conseguir_base = [&cancelar]() {
+      cancelar = true;
+      return false;
+    };
+    const Corrida c = revisar_con(av, archivo, "clave", o, &cancelar);
+    CHECK(c.revisado.motivo == Motivo::cancelado);
+    CHECK(av.analisis == 1);
+  }
+  {
+    AntivirusContado av;
+    av.fecha = 0;
+    OpcionesDeComprimido o = b.opciones();
+    o.conseguir_base = []() { return false; };
+    CHECK(revisar_con(av, archivo, "clave", o).revisado.motivo == Motivo::sin_base);
+  }
+  CHECK(corridas(b.temporales.ruta) == 0);
+}
+
 }

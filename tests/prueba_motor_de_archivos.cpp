@@ -172,6 +172,53 @@ void escribir(const std::wstring& ruta, const std::vector<std::uint8_t>& datos) 
 
 }
 
+TEST_CASE("Preparar calcula la huella de a un tramo por vuelta, se turna entre las subidas y vuelve a empezar si se corta") {
+  Carpeta c;
+  cliente::MotorDeArchivos motor(opciones(c.ruta));
+  const std::size_t mib = cliente::kBytesDeLectura;
+  const auto grande = prueba::contenido_de_prueba(3 * mib + 1000, 21);
+  const auto chico = prueba::contenido_de_prueba(5000, 22);
+  escribir(c.ruta + L"\\grande.bin", grande);
+  escribir(c.ruta + L"\\chico.bin", chico);
+  const auto id_grande = motor.subir({c.ruta + L"\\grande.bin", 1, "grande.bin", false, std::nullopt, std::nullopt});
+  const auto id_chico = motor.subir({c.ruta + L"\\chico.bin", 1, "chico.bin", false, std::nullopt, std::nullopt});
+  REQUIRE(id_grande != 0u);
+  REQUIRE(id_chico != 0u);
+  const auto vista = [&motor](std::uint32_t id) {
+    const auto vistas = motor.vistas();
+    const auto encontrada = std::find_if(vistas.begin(), vistas.end(),
+                                         [id](const cliente::VistaDeArchivo& v) { return v.id == id; });
+    REQUIRE(encontrada != vistas.end());
+    return *encontrada;
+  };
+  REQUIRE(motor.por_preparar() == id_grande);
+  motor.preparar(id_grande, [] { return true; });
+  CHECK(vista(id_grande).fase == cliente::Fase::preparando);
+  CHECK(vista(id_grande).hecho == mib);
+  REQUIRE(motor.por_preparar() == id_chico);
+  motor.preparar(id_chico, [] { return true; });
+  CHECK(vista(id_chico).fase == cliente::Fase::en_cola);
+  REQUIRE(motor.por_preparar() == id_grande);
+  motor.preparar(id_grande, [] { return false; });
+  CHECK(vista(id_grande).hecho == 0u);
+  CHECK(vista(id_grande).fase == cliente::Fase::preparando);
+  int vueltas = 0;
+  while (motor.por_preparar() == id_grande) {
+    motor.preparar(id_grande, [] { return true; });
+    ++vueltas;
+    REQUIRE(vueltas <= 10);
+  }
+  CHECK(vueltas == 4);
+  CHECK_FALSE(motor.por_preparar().has_value());
+  CHECK(vista(id_grande).fase == cliente::Fase::en_cola);
+  motor.conectada(8);
+  const auto pedido = buscar<Subir>(marcos_de(producir(motor)));
+  REQUIRE(pedido);
+  CHECK(pedido->nombre == "grande.bin");
+  CHECK(pedido->tamano == grande.size());
+  CHECK(pedido->huella == huella_de(grande));
+}
+
 TEST_CASE("Una bajada recibe los pedazos en orden, comprueba la huella y recién ahí toma su nombre") {
   Carpeta c;
   cliente::MotorDeArchivos motor(opciones(c.ruta));

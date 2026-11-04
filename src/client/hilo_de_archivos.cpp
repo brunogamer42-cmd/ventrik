@@ -45,6 +45,7 @@ HiloDeArchivos::HiloDeArchivos(OpcionesHilo opciones)
     : opciones_(std::move(opciones)), motor_(opciones_.motor), motor_pedido_(opciones_.motor) {
   poner_cubo(cubo_bajada_, opciones_.bajada_por_segundo);
   poner_cubo(cubo_subida_, opciones_.subida_por_segundo);
+  opciones_.antivirus.cortar = [this] { return !seguir_.load() || cancelar_revision_.load(); };
 }
 
 HiloDeArchivos::~HiloDeArchivos() { parar(); }
@@ -86,11 +87,15 @@ void HiloDeArchivos::cancelar(std::uint32_t id) {
 }
 
 void HiloDeArchivos::contrasena(std::uint32_t id, cifrado::Secreto secreto) {
-  cancelar_revision_ = false;
   ordenar(OrdenContrasena{id, std::move(secreto)});
 }
 
-void HiloDeArchivos::dejar_de_revisar() { cancelar_revision_ = true; }
+void HiloDeArchivos::dejar_de_revisar(std::uint32_t id) {
+  const std::lock_guard<std::mutex> guardia(candado_);
+  if (id != 0 && id == revisando_) {
+    cancelar_revision_ = true;
+  }
+}
 
 void HiloDeArchivos::pase(const protocolo::Pase32& pase) {
   {
@@ -177,6 +182,9 @@ void HiloDeArchivos::correr() {
     publicar(false);
     if (const auto id = motor_.por_preparar()) {
       motor_.preparar(*id, [this, cual = *id] { return seguir_.load() && cortar_.load() != cual; });
+      if (motor_.necesita_conexion()) {
+        paso_de_red(std::chrono::milliseconds(0));
+      }
       continue;
     }
     bool salir = false;
@@ -344,8 +352,8 @@ void HiloDeArchivos::pedir_contrasena(std::uint32_t id) {
   }
   {
     const std::lock_guard<std::mutex> guardia(candado_);
-    novedades_.pide_contrasena =
-        PideContrasena{id, t->nombre, tamano, t->canal, politica_ && politica_->rechaza_comprimidos, falta_base};
+    novedades_.pide_contrasena.push_back(
+        PideContrasena{id, t->nombre, tamano, t->canal, politica_ && politica_->rechaza_comprimidos, falta_base});
   }
   avisar();
 }
@@ -380,7 +388,11 @@ void HiloDeArchivos::lanzar_aparte() {
   if (!por_revisar_.empty()) {
     OrdenContrasena orden = std::move(por_revisar_.front());
     por_revisar_.pop_front();
-    revisando_ = orden.id;
+    {
+      const std::lock_guard<std::mutex> guardia(candado_);
+      revisando_ = orden.id;
+      cancelar_revision_ = terminar_;
+    }
     const std::wstring ruta = motor_.buscar(orden.id)->ruta;
     aparte_ = std::thread(
         [this, id = orden.id, ruta, secreto = std::move(orden.secreto)] { revisar(id, ruta, secreto); });
@@ -396,13 +408,13 @@ void HiloDeArchivos::recoger_aparte() {
   std::vector<std::pair<std::uint32_t, bool>> preguntas;
   std::optional<std::pair<std::uint32_t, Revisado>> revisado;
   bool ocupado = false;
-  bool pedida = false;
+  std::optional<std::array<std::uint32_t, 3>> pedida;
   {
     const std::lock_guard<std::mutex> guardia(candado_);
     preguntas.swap(preguntas_);
     revisado.swap(revisado_);
     ocupado = aparte_ocupado_;
-    pedida = std::exchange(base_pedida_, false);
+    pedida.swap(base_pedida_);
   }
   if (!ocupado && aparte_.joinable()) {
     aparte_.join();
@@ -414,10 +426,10 @@ void HiloDeArchivos::recoger_aparte() {
     }
   }
   if (revisado) {
-    revisando_ = 0;
     {
       const std::lock_guard<std::mutex> guardia(candado_);
-      novedades_.fin_protegido = revisado->second.motivo;
+      revisando_ = 0;
+      novedades_.fin_protegido.push_back(FinDeRevision{revisado->first, revisado->second.motivo});
     }
     avisar();
     if (revisado->second.motivo == Motivo::listo) {
@@ -427,7 +439,7 @@ void HiloDeArchivos::recoger_aparte() {
     }
   }
   if (pedida) {
-    empezar_bajada_de_base();
+    empezar_bajada_de_base(*pedida);
   }
   seguir_bajada_de_base();
 }
@@ -456,13 +468,14 @@ void HiloDeArchivos::revisar(std::uint32_t id, const std::wstring& ruta, const c
       revisado.motivo = Motivo::sin_antivirus;
     } else {
       OpcionesDeComprimido opciones = opciones_.comprimidos;
+      opciones.clamav = opciones_.antivirus.clamav;
       opciones.conseguir_base = [this] { return conseguir_base(); };
       revisado = revisar_comprimido(
           ruta, secreto, *analizador, opciones,
-          [this](Etapa etapa) {
+          [this, id](Etapa etapa) {
             {
               const std::lock_guard<std::mutex> guardia(candado_);
-              novedades_.etapas.push_back(etapa);
+              novedades_.etapas.push_back(EtapaDeRevision{id, etapa});
             }
             avisar();
           },
@@ -490,11 +503,27 @@ bool HiloDeArchivos::conseguir_base() {
 }
 
 bool HiloDeArchivos::bajar_base_del_servidor() {
+  {
+    const std::lock_guard<std::mutex> guardia(candado_);
+    if (!politica_ || !politica_->comparte_base) {
+      return false;
+    }
+  }
+  std::array<std::uint32_t, 3> versiones{};
+  for (std::size_t i = 0; i < versiones.size() && seguir_ && !cancelar_revision_; ++i) {
+    const auto cual = static_cast<protocolo::BaseDeVirus>(i);
+    const auto cabecera = antivirus::verificar_cvd_de_archivo(
+        opciones_.antivirus.carpeta_base + L"\\" + antivirus::nombre_de_base(cual), cual);
+    versiones[i] = cabecera ? cabecera->version : 0;
+  }
+  if (!seguir_ || cancelar_revision_) {
+    return false;
+  }
   std::optional<BaseDelServidor> recibida;
   {
     std::unique_lock<std::mutex> guardia(candado_);
     base_del_servidor_.reset();
-    base_pedida_ = true;
+    base_pedida_ = versiones;
     guardia.unlock();
     despertador_.despertar();
     guardia.lock();
@@ -516,7 +545,7 @@ bool HiloDeArchivos::bajar_base_del_servidor() {
   return bien;
 }
 
-void HiloDeArchivos::empezar_bajada_de_base() {
+void HiloDeArchivos::empezar_bajada_de_base(const std::array<std::uint32_t, 3>& versiones) {
   bool comparte = false;
   {
     const std::lock_guard<std::mutex> guardia(candado_);
@@ -526,9 +555,7 @@ void HiloDeArchivos::empezar_bajada_de_base() {
   bajada.hasta = std::chrono::steady_clock::now() + kTiempoParaLaBase;
   for (std::size_t i = 0; comparte && i < bajada.ids.size(); ++i) {
     const auto cual = static_cast<protocolo::BaseDeVirus>(i);
-    const auto cabecera = antivirus::verificar_cvd_de_archivo(
-        opciones_.antivirus.carpeta_base + L"\\" + antivirus::nombre_de_base(cual), cual);
-    bajada.ids[i] = motor_.bajar_base(cual, cabecera ? cabecera->version : 0);
+    bajada.ids[i] = motor_.bajar_base(cual, versiones[i]);
     if (bajada.ids[i] == 0) {
       for (std::size_t j = 0; j < i; ++j) {
         motor_.cancelar(bajada.ids[j]);
@@ -586,19 +613,19 @@ void HiloDeArchivos::seguir_bajada_de_base() {
   base_lista_.notify_all();
 }
 
-void HiloDeArchivos::paso_de_red() {
+void HiloDeArchivos::paso_de_red(std::chrono::milliseconds tope) {
   const auto ahora = std::chrono::steady_clock::now();
   if (!motor_.necesita_conexion()) {
     cerrar_conexion(false);
-    esperar(std::chrono::seconds(60), false, false);
+    esperar(std::min<std::chrono::milliseconds>(tope, std::chrono::seconds(60)), false, false);
     return;
   }
   if (!conexion_) {
     if (ahora < reintentar_desde_) {
       esperar(std::min<std::chrono::milliseconds>(
-                  std::chrono::seconds(1),
-                  std::chrono::duration_cast<std::chrono::milliseconds>(reintentar_desde_ - ahora) +
-                      std::chrono::milliseconds(1)),
+                  {tope, std::chrono::seconds(1),
+                   std::chrono::duration_cast<std::chrono::milliseconds>(reintentar_desde_ - ahora) +
+                       std::chrono::milliseconds(1)}),
               false, false);
       return;
     }
@@ -617,7 +644,7 @@ void HiloDeArchivos::paso_de_red() {
         }
         avisar();
       }
-      esperar(std::chrono::seconds(1), false, false);
+      esperar(std::min<std::chrono::milliseconds>(tope, std::chrono::seconds(1)), false, false);
       return;
     }
     pase_pendiente_ = false;
@@ -638,10 +665,10 @@ void HiloDeArchivos::paso_de_red() {
     cerrar_conexion(true);
     return;
   }
-  std::chrono::milliseconds tiempo(1000);
-  const auto tope = motor_.espera(cubo_bajada_, cubo_subida_);
-  if (tope > 0) {
-    tiempo = std::min(tiempo, std::chrono::milliseconds(tope / 1000 + 1));
+  std::chrono::milliseconds tiempo = std::min<std::chrono::milliseconds>(tope, std::chrono::seconds(1));
+  const auto hasta_el_cubo = motor_.espera(cubo_bajada_, cubo_subida_);
+  if (hasta_el_cubo > 0) {
+    tiempo = std::min(tiempo, std::chrono::milliseconds(hasta_el_cubo / 1000 + 1));
   }
   if (llego || conexion_->tls().hay_datos_guardados()) {
     tiempo = std::chrono::milliseconds(0);

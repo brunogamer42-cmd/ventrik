@@ -3264,6 +3264,54 @@ TEST_CASE("Enviar con contraseña: se ve a todos los tamaños, Enter manda la co
   }
 }
 
+TEST_CASE("Enviar con contraseña: un pedido nuevo espera su turno y el fin de otra revisión no toca el diálogo abierto") {
+  const auto idioma = ventrik::elegir_idioma("es");
+  ui::DialogoProtegido dialogo;
+  ui::pedir_protegido(dialogo, {7, "a.zip", 10, "General", false, false});
+  CHECK(dialogo.abierto);
+  CHECK(dialogo.id == 7u);
+  CHECK(dialogo.nombre == "a.zip");
+  CHECK(dialogo.en_cola.empty());
+  ui::pedir_protegido(dialogo, {9, "b.zip", 20, "General", false, false});
+  ui::pedir_protegido(dialogo, {9, "b.zip", 20, "General", false, false});
+  CHECK(dialogo.id == 7u);
+  CHECK(dialogo.nombre == "a.zip");
+  CHECK(dialogo.en_cola.size() == 1u);
+  ui::avance_protegido_de(dialogo, 9, ventrik::cliente::Etapa::analizando);
+  CHECK(dialogo.estado == ui::EstadoProtegido::escribiendo);
+  ui::avance_protegido_de(dialogo, 7, ventrik::cliente::Etapa::abriendo);
+  CHECK(dialogo.estado == ui::EstadoProtegido::abriendo);
+  ui::fin_protegido_de(idioma, dialogo, 9, ventrik::cliente::Motivo::listo);
+  CHECK(dialogo.abierto);
+  CHECK(dialogo.id == 7u);
+  ui::fin_protegido_de(idioma, dialogo, 7, ventrik::cliente::Motivo::contrasena_equivocada);
+  CHECK(dialogo.abierto);
+  CHECK(dialogo.id == 7u);
+  CHECK_FALSE(dialogo.error.empty());
+  ui::fin_protegido_de(idioma, dialogo, 7, ventrik::cliente::Motivo::listo);
+  CHECK_FALSE(dialogo.abierto);
+  CHECK(dialogo.id == 0u);
+  CHECK(ui::siguiente_protegido(dialogo, [](std::uint32_t) { return true; }) == 0u);
+  CHECK(dialogo.abierto);
+  CHECK(dialogo.id == 9u);
+  CHECK(dialogo.nombre == "b.zip");
+  CHECK(dialogo.estado == ui::EstadoProtegido::escribiendo);
+  CHECK(dialogo.error.empty());
+  CHECK(dialogo.en_cola.empty());
+  dialogo.abierto = false;
+  ui::pedir_protegido(dialogo, {11, "c.zip", 30, "General", false, false});
+  ui::pedir_protegido(dialogo, {12, "d.zip", 40, "General", false, false});
+  CHECK(ui::siguiente_protegido(dialogo, [](std::uint32_t id) { return id != 11u; }) == 9u);
+  CHECK(dialogo.abierto);
+  CHECK(dialogo.id == 12u);
+  CHECK(dialogo.nombre == "d.zip");
+  CHECK(dialogo.en_cola.empty());
+  dialogo.abierto = false;
+  CHECK(ui::siguiente_protegido(dialogo, {}) == 12u);
+  CHECK(dialogo.id == 0u);
+  CHECK_FALSE(dialogo.abierto);
+}
+
 TEST_CASE("Enviar con contraseña: un servidor que no acepta comprimidos con contraseña no deja analizar") {
   SinPantalla sin_pantalla(1.0f, ImVec2(1376.0f, 768.0f));
   const auto idioma = ventrik::elegir_idioma("es");

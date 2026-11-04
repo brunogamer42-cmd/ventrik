@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <string>
 
@@ -12,7 +13,18 @@
 namespace ventrik::ui {
 enum class EstadoProtegido : std::uint8_t { escribiendo, bajando_base, abriendo, analizando };
 
+struct PedidoProtegido {
+  std::uint32_t id = 0;
+  std::string nombre;
+  std::uint64_t tamano = 0;
+  std::string canal;
+  bool servidor_rechaza = false;
+  bool falta_base = false;
+};
+
 struct DialogoProtegido {
+  std::uint32_t id = 0;
+  std::deque<PedidoProtegido> en_cola;
   bool abierto = false;
   bool abrir = false;
   std::string nombre;
@@ -36,6 +48,14 @@ void abrir_protegido(DialogoProtegido& dialogo, std::string nombre, std::uint64_
 void avance_protegido(DialogoProtegido& dialogo, cliente::Etapa etapa);
 
 void fin_protegido(Idioma idioma, DialogoProtegido& dialogo, cliente::Motivo motivo);
+
+void pedir_protegido(DialogoProtegido& dialogo, PedidoProtegido pedido);
+
+void avance_protegido_de(DialogoProtegido& dialogo, std::uint32_t id, cliente::Etapa etapa);
+
+void fin_protegido_de(Idioma idioma, DialogoProtegido& dialogo, std::uint32_t id, cliente::Motivo motivo);
+
+std::uint32_t siguiente_protegido(DialogoProtegido& dialogo, const std::function<bool(std::uint32_t)>& sigue_esperando);
 
 void dibujar_protegido(Idioma idioma, DialogoProtegido& dialogo);
 

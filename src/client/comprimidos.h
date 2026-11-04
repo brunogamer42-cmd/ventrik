@@ -68,6 +68,7 @@ enum class Motivo : std::uint8_t {
 
 struct OpcionesDeComprimido {
   antivirus::Programas siete_zip;
+  antivirus::Programas clamav;
   std::wstring carpeta_temporal;
   std::chrono::milliseconds tiempo_de_lista{120000};
   std::chrono::milliseconds tiempo_de_abrir{1800000};

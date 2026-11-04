@@ -85,7 +85,7 @@ struct Opciones {
   std::chrono::seconds olvidar_demora{60};
   std::uint32_t techo_demora_ms = 1000;
   std::uint32_t pings_sin_respuesta = 3;
-  std::uint32_t percentil_demora = 75;
+  std::uint32_t percentil_demora = 50;
 };
 
 enum class Evento {

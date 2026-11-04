@@ -71,6 +71,17 @@ void borrar_arbol(const std::wstring& carpeta, int profundidad) {
   RemoveDirectoryW(con_prefijo_largo(carpeta).c_str());
 }
 
+bool estan_los_programas(const antivirus::Programas& programas) {
+  if (programas.carpeta.empty() || programas.huellas.empty()) {
+    return false;
+  }
+  return std::all_of(programas.huellas.begin(), programas.huellas.end(), [&programas](const antivirus::HuellaFija& huella) {
+    const DWORD atributos = GetFileAttributesW(con_prefijo_largo(programas.carpeta + L"\\" + huella.nombre).c_str());
+    return atributos != INVALID_FILE_ATTRIBUTES &&
+           (atributos & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == 0;
+  });
+}
+
 std::wstring nombre_al_azar() {
   std::array<unsigned char, 8> bytes{};
   if (cifrado::aleatorio(nullptr, bytes.data(), bytes.size()) != 0) {
@@ -280,7 +291,8 @@ Motivo motivo_de_problema(antivirus::Problema p) {
 }
 
 Motivo analizar_con_base(antivirus::Antivirus& antivirus, const std::vector<antivirus::ArchivoAAnalizar>& tanda,
-                         const OpcionesDeComprimido& opciones, bool pidio_base, const std::function<void(Etapa)>& avance) {
+                         const OpcionesDeComprimido& opciones, bool pidio_base, const std::function<void(Etapa)>& avance,
+                         const std::function<bool()>& cancelado) {
   std::vector<antivirus::Resultado> resultados;
   antivirus::Problema problema = antivirus.analizar(tanda, resultados);
   if ((problema == antivirus::Problema::sin_base || problema == antivirus::Problema::base_vencida) && !pidio_base &&
@@ -289,13 +301,16 @@ Motivo analizar_con_base(antivirus::Antivirus& antivirus, const std::vector<anti
       avance(Etapa::bajando_base);
     }
     if (!opciones.conseguir_base()) {
-      return Motivo::sin_base;
+      return cancelado() ? Motivo::cancelado : Motivo::sin_base;
+    }
+    if (cancelado()) {
+      return Motivo::cancelado;
     }
     problema = antivirus.analizar(tanda, resultados);
   }
   const Motivo motivo = motivo_de_problema(problema);
   if (motivo != Motivo::listo) {
-    return motivo;
+    return cancelado() ? Motivo::cancelado : motivo;
   }
   if (resultados.size() != tanda.size()) {
     return Motivo::no_se_pudo;
@@ -458,6 +473,9 @@ Revisado revisar_comprimido(const std::wstring& comprimido, const cifrado::Secre
   if (antivirus::trabar_programas(opciones.siete_zip, siete) != antivirus::Problema::ninguno) {
     return con(Motivo::sin_7zip);
   }
+  if (!opciones.clamav.carpeta.empty() && !estan_los_programas(opciones.clamav)) {
+    return con(Motivo::sin_antivirus);
+  }
   antivirus::Manija archivo(
       CreateFileW(comprimido.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
   LARGE_INTEGER largo{};
@@ -471,11 +489,14 @@ Revisado revisar_comprimido(const std::wstring& comprimido, const cifrado::Secre
       avance(etapa);
     }
   };
+  if (cancelado()) {
+    return con(Motivo::cancelado);
+  }
   const bool pidio_base = antivirus.fecha_de_la_base_ms() == 0;
   if (pidio_base) {
     avisar(Etapa::bajando_base);
     if (!opciones.conseguir_base || !opciones.conseguir_base()) {
-      return con(Motivo::sin_base);
+      return con(cancelado() ? Motivo::cancelado : Motivo::sin_base);
     }
   }
   if (cancelado()) {
@@ -588,7 +609,7 @@ Revisado revisar_comprimido(const std::wstring& comprimido, const cifrado::Secre
     return con(Motivo::cancelado);
   }
   avisar(Etapa::analizando);
-  const Motivo m_analisis = analizar_con_base(antivirus, tanda, opciones, pidio_base, avance);
+  const Motivo m_analisis = analizar_con_base(antivirus, tanda, opciones, pidio_base, avance, cancelado);
   if (m_analisis != Motivo::listo) {
     return con(m_analisis);
   }

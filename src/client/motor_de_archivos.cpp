@@ -75,6 +75,9 @@ void MotorDeArchivos::soltar(Transferencia& t, bool borrar_parte) {
   }
   t.en_memoria.clear();
   t.en_memoria.shrink_to_fit();
+  if (t.paso == Paso::preparar) {
+    lectura_de_huella_ = std::vector<std::uint8_t>();
+  }
   if (leida_de_ == t.id) {
     leida_de_ = 0;
   }
@@ -243,12 +246,18 @@ void MotorDeArchivos::decidir_contrasena(std::uint32_t id, bool pide) {
 void MotorDeArchivos::cambiar(const OpcionesMotor& opciones) { opciones_ = opciones; }
 
 std::optional<std::uint32_t> MotorDeArchivos::por_preparar() const {
+  std::optional<std::uint32_t> primero;
   for (const auto& [id, t] : transferencias_) {
     if (t.paso == Paso::preparar) {
-      return id;
+      if (!primero) {
+        primero = id;
+      }
+      if (id > preparado_) {
+        return id;
+      }
     }
   }
-  return std::nullopt;
+  return primero;
 }
 
 std::vector<TransferenciaGuardada> MotorDeArchivos::a_medias(const red::Direccion& servidor) const {
@@ -276,6 +285,7 @@ void MotorDeArchivos::preparar(std::uint32_t id, const std::function<bool()>& se
   if (encontrada == transferencias_.end() || encontrada->second.paso != Paso::preparar) {
     return;
   }
+  preparado_ = id;
   if (encontrada->second.subida) {
     preparar_subida(encontrada->second, seguir);
   } else {
@@ -283,26 +293,33 @@ void MotorDeArchivos::preparar(std::uint32_t id, const std::function<bool()>& se
   }
 }
 
-bool MotorDeArchivos::rehacer_huella(Transferencia& t, std::uint64_t hasta, const std::function<bool()>& seguir) {
-  t.suma.reiniciar();
-  lectura_.resize(kBytesDeLectura);
-  leida_de_ = 0;
-  for (std::uint64_t desde = 0; desde < hasta;) {
-    const auto n = static_cast<std::size_t>(std::min<std::uint64_t>(kBytesDeLectura, hasta - desde));
+PasoDeSuma MotorDeArchivos::rehacer_huella(Transferencia& t, std::uint64_t hasta, const std::function<bool()>& seguir) {
+  if (t.hecho == 0) {
+    t.suma.reiniciar();
+  }
+  if (t.hecho < hasta) {
     if (!seguir()) {
-      return false;
+      t.hecho = 0;
+      lectura_de_huella_ = std::vector<std::uint8_t>();
+      return PasoDeSuma::cortado;
     }
-    if (!leer_tramo(t.manija.get(), desde, gsl::span<std::uint8_t>(lectura_.data(), n))) {
+    const auto n = static_cast<std::size_t>(std::min<std::uint64_t>(kBytesDeLectura, hasta - t.hecho));
+    lectura_de_huella_.resize(n);
+    if (!leer_tramo(t.manija.get(), t.hecho, lectura_de_huella_)) {
+      lectura_de_huella_ = std::vector<std::uint8_t>();
       fallar(t, Falla::disco);
       soltar(t, !t.subida);
-      return false;
+      return PasoDeSuma::cortado;
     }
-    t.suma.sumar(gsl::span<const std::uint8_t>(lectura_.data(), n));
-    desde += n;
-    t.hecho = desde;
+    t.suma.sumar(lectura_de_huella_);
+    t.hecho += n;
     ++progreso_;
   }
-  return true;
+  if (t.hecho < hasta) {
+    return PasoDeSuma::falta;
+  }
+  lectura_de_huella_ = std::vector<std::uint8_t>();
+  return PasoDeSuma::listo;
 }
 
 void MotorDeArchivos::preparar_subida(Transferencia& t, const std::function<bool()>& seguir) {
@@ -331,7 +348,7 @@ void MotorDeArchivos::preparar_subida(Transferencia& t, const std::function<bool
     fallar(t, Falla::rechazada);
     return;
   }
-  if (!rehacer_huella(t, t.tamano, seguir)) {
+  if (rehacer_huella(t, t.tamano, seguir) != PasoDeSuma::listo) {
     return;
   }
   t.huella = t.suma.terminar();
@@ -346,33 +363,46 @@ void MotorDeArchivos::preparar_subida(Transferencia& t, const std::function<bool
 }
 
 void MotorDeArchivos::preparar_bajada(Transferencia& t, const std::function<bool()>& seguir) {
-  if (t.ruta.empty()) {
-    const auto ruta = ruta_para_guardar(opciones_.carpeta, t.nombre, existe_archivo);
-    if (!ruta) {
-      fallar(t, Falla::nombre_invalido);
+  if (!t.manija) {
+    if (t.ruta.empty()) {
+      const auto ruta = ruta_para_guardar(opciones_.carpeta, t.nombre, existe_archivo);
+      if (!ruta) {
+        fallar(t, Falla::nombre_invalido);
+        return;
+      }
+      t.ruta = *ruta;
+    }
+    crear_carpetas(opciones_.carpeta);
+    const HANDLE h = CreateFileW((t.ruta + kExtensionParte).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ,
+                                 nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+      fallar(t, Falla::disco);
       return;
     }
-    t.ruta = *ruta;
+    t.manija.reset(h);
+    const std::uint64_t desde =
+        std::min(largo_de(h).value_or(0), t.tamano) / protocolo::kBytesPedazo * protocolo::kBytesPedazo;
+    if (!cortar_en(h, desde)) {
+      soltar(t, true);
+      fallar(t, Falla::disco);
+      return;
+    }
   }
-  crear_carpetas(opciones_.carpeta);
-  const HANDLE h = CreateFileW((t.ruta + kExtensionParte).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ,
-                               nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (h == INVALID_HANDLE_VALUE) {
+  const auto largo = largo_de(t.manija.get());
+  if (!largo) {
+    soltar(t, false);
     fallar(t, Falla::disco);
     return;
   }
-  t.manija.reset(h);
-  const std::uint64_t desde =
-      std::min(largo_de(h).value_or(0), t.tamano) / protocolo::kBytesPedazo * protocolo::kBytesPedazo;
-  if (!cortar_en(h, desde)) {
-    soltar(t, true);
-    fallar(t, Falla::disco);
-    return;
-  }
-  if (!rehacer_huella(t, desde, seguir)) {
+  const std::uint64_t desde = *largo;
+  const PasoDeSuma suma = rehacer_huella(t, desde, seguir);
+  if (suma == PasoDeSuma::cortado) {
     if (t.paso == Paso::preparar) {
       t.manija.reset();
     }
+    return;
+  }
+  if (suma == PasoDeSuma::falta) {
     return;
   }
   if (espacio_libre() < (t.tamano - desde) + kLibreMinimo) {

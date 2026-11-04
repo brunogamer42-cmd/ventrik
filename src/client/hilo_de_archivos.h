@@ -56,12 +56,22 @@ struct PideContrasena {
   bool falta_base = false;
 };
 
+struct EtapaDeRevision {
+  std::uint32_t id = 0;
+  Etapa etapa = Etapa::abriendo;
+};
+
+struct FinDeRevision {
+  std::uint32_t id = 0;
+  Motivo motivo = Motivo::no_se_pudo;
+};
+
 struct NovedadesDeArchivos {
   bool pedir_pase = false;
   std::optional<std::vector<VistaDeArchivo>> vistas;
-  std::optional<PideContrasena> pide_contrasena;
-  std::vector<Etapa> etapas;
-  std::optional<Motivo> fin_protegido;
+  std::vector<PideContrasena> pide_contrasena;
+  std::vector<EtapaDeRevision> etapas;
+  std::vector<FinDeRevision> fin_protegido;
   std::uint32_t bajadas_listas = 0;
   std::optional<std::vector<TransferenciaGuardada>> a_medias;
 };
@@ -110,7 +120,7 @@ class HiloDeArchivos {
   void retomar(const std::vector<TransferenciaGuardada>& a_medias);
   void cancelar(std::uint32_t id);
   void contrasena(std::uint32_t id, cifrado::Secreto secreto);
-  void dejar_de_revisar();
+  void dejar_de_revisar(std::uint32_t id);
   void pase(const protocolo::Pase32& pase);
   void politica(const protocolo::PoliticaDeArchivos& politica);
   void estado_de_archivo(const protocolo::EstadoDeArchivo& estado);
@@ -134,9 +144,9 @@ class HiloDeArchivos {
   void revisar(std::uint32_t id, const std::wstring& ruta, const cifrado::Secreto& secreto);
   bool conseguir_base();
   bool bajar_base_del_servidor();
-  void empezar_bajada_de_base();
+  void empezar_bajada_de_base(const std::array<std::uint32_t, 3>& versiones);
   void seguir_bajada_de_base();
-  void paso_de_red();
+  void paso_de_red(std::chrono::milliseconds tope = std::chrono::milliseconds(60000));
   bool conectar(const protocolo::Pase32& pase);
   void cerrar_conexion(bool reintentar_mas_tarde);
   bool escribir_salida(bool& quiere_escribir);
@@ -180,7 +190,7 @@ class HiloDeArchivos {
   bool aparte_ocupado_ = false;
   std::vector<std::pair<std::uint32_t, bool>> preguntas_;
   std::optional<std::pair<std::uint32_t, Revisado>> revisado_;
-  bool base_pedida_ = false;
+  std::optional<std::array<std::uint32_t, 3>> base_pedida_;
   std::optional<BaseDelServidor> base_del_servidor_;
   std::optional<BajadaDeBase> bajada_de_base_;
   std::thread hilo_;

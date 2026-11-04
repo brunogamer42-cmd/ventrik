@@ -83,6 +83,8 @@ struct OpcionesMotor {
 
 enum class Paso : std::uint8_t { preparar, contrasena, por_pedir, pidio, pasando, esperando_fin, hecho };
 
+enum class PasoDeSuma : std::uint8_t { listo, falta, cortado };
+
 struct Transferencia {
   std::uint32_t id = 0;
   bool subida = false;
@@ -154,7 +156,7 @@ class MotorDeArchivos {
   std::size_t vivas() const;
   void preparar_subida(Transferencia& subida, const std::function<bool()>& seguir);
   void preparar_bajada(Transferencia& bajada, const std::function<bool()>& seguir);
-  bool rehacer_huella(Transferencia& transferencia, std::uint64_t hasta, const std::function<bool()>& seguir);
+  PasoDeSuma rehacer_huella(Transferencia& transferencia, std::uint64_t hasta, const std::function<bool()>& seguir);
   std::uint64_t espacio_libre() const;
   bool mentira(Transferencia* transferencia);
   bool fue_cancelado(std::uint32_t pedido) const;
@@ -172,8 +174,10 @@ class MotorDeArchivos {
   OpcionesMotor opciones_;
   std::map<std::uint32_t, Transferencia> transferencias_;
   std::vector<std::uint8_t> lectura_;
+  std::vector<std::uint8_t> lectura_de_huella_;
   std::uint64_t desde_lectura_ = 0;
   std::uint32_t leida_de_ = 0;
+  std::uint32_t preparado_ = 0;
   std::uint32_t ultimo_id_ = 0;
   std::uint32_t ultimo_pedido_ = 0;
   std::uint8_t en_vuelo_ = 1;

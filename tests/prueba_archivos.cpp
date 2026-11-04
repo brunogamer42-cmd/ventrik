@@ -1247,6 +1247,54 @@ TEST_CASE("El freno de la voz tiene techo por conexion, deja de contar a quien n
   CHECK(percentil_de(std::vector<std::uint32_t>{1, 2, 3, 4, 5, 6, 7, 8}, 75) == 6u);
 }
 
+TEST_CASE("El freno de la voz usa la mediana: uno que contesta tarde con dos o tres en la voz no frena; si se atrasan todos, frena") {
+  using namespace ventrik::servidor;
+  const Instante inicio = Instante{} + std::chrono::hours(1);
+  const std::chrono::milliseconds olvidar(60000);
+  const auto micros = [](const Instante& t) {
+    return std::chrono::duration_cast<std::chrono::microseconds>(t.time_since_epoch()).count();
+  };
+  const auto ping = [olvidar](MedidaDePing& m, std::uint64_t marca, Instante enviado, std::uint32_t respuesta_ms) {
+    m.marca = marca;
+    m.enviado = enviado;
+    m.pendiente = true;
+    ping_contestado(m, marca, enviado + std::chrono::milliseconds(respuesta_ms), olvidar, 1000);
+  };
+  const auto simular = [&](const std::vector<std::uint32_t>& respuestas_ms) {
+    ventrik::velocidad::OpcionesFreno opciones;
+    opciones.maximo_por_segundo = 4u * 1024u * 1024u;
+    ventrik::velocidad::Freno freno;
+    ventrik::velocidad::medir(freno, opciones, 0, false, micros(inicio));
+    std::vector<MedidaDePing> medidas(respuestas_ms.size());
+    for (MedidaDePing& m : medidas) {
+      ping(m, 1, inicio, 10);
+    }
+    for (int vuelta = 1; vuelta <= 12; ++vuelta) {
+      const Instante ahora = inicio + std::chrono::seconds(vuelta);
+      std::vector<std::uint32_t> demoras;
+      for (MedidaDePing& m : medidas) {
+        if (const auto demora = demora_de_la_vuelta(m, ahora, 1000, 3)) {
+          demoras.push_back(*demora);
+        }
+      }
+      ventrik::velocidad::medir(freno, opciones, percentil_de(demoras, Opciones{}.percentil_demora), true, micros(ahora));
+      for (std::size_t i = 0; i < medidas.size(); ++i) {
+        ping(medidas[i], static_cast<std::uint64_t>(vuelta) + 1, ahora, respuestas_ms[i]);
+      }
+    }
+    return freno.frenado;
+  };
+  CHECK(Opciones{}.percentil_demora == 50u);
+  CHECK_FALSE(simular({990, 10}));
+  CHECK_FALSE(simular({990, 10, 10}));
+  CHECK_FALSE(simular({10, 990, 10}));
+  CHECK(simular({990, 990}));
+  CHECK(simular({990, 990, 10}));
+  CHECK(percentil_de(std::vector<std::uint32_t>{900, 0}, 50) == 0u);
+  CHECK(percentil_de(std::vector<std::uint32_t>{0, 900, 900, 0}, 50) == 0u);
+  CHECK(percentil_de(std::vector<std::uint32_t>{0, 900, 900}, 50) == 900u);
+}
+
 TEST_CASE("La marca de contrasena de una subida a medias sobrevive al reinicio, y en Maximo la retoma se rechaza") {
   const std::wstring carpeta = carpeta_temporal_nueva();
   REQUIRE(ventrik::crear_carpetas(carpeta));

@@ -1,7 +1,6 @@
 #include "common/red/red.h"
 
 #include <array>
-#include <mutex>
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -108,13 +107,13 @@ Socket sin_herencia(Crear crear) {
   static const bool xp = es_windows_xp();
   const auto armar = [&crear]() -> Socket {
     Socket nuevo(crear());
-    if (nuevo.valido()) {
-      SetHandleInformation(reinterpret_cast<HANDLE>(nuevo.get()), HANDLE_FLAG_INHERIT, 0);
+    if (nuevo.valido() && SetHandleInformation(reinterpret_cast<HANDLE>(nuevo.get()), HANDLE_FLAG_INHERIT, 0) == 0) {
+      return Socket();
     }
     return nuevo;
   };
   if (xp) {
-    const std::lock_guard<std::mutex> candado(antivirus::candado_para_crear_procesos());
+    const antivirus::CandadoDeProcesos candado;
     return armar();
   }
   return armar();
