@@ -2141,11 +2141,10 @@ class Programa {
   }
 
   void pedidos_de_archivos(const PedidoServidor& pedido) {
-    const std::uint32_t cerrado = siguiente_protegido(servidor_.protegido, [this](std::uint32_t id) {
-      return std::any_of(servidor_.archivos.begin(), servidor_.archivos.end(), [id](const cliente::VistaDeArchivo& vista) {
-        return vista.id == id && vista.fase == cliente::Fase::contrasena;
-      });
-    });
+    if (pedido.cancelar) {
+      sacar_de_la_cola(servidor_.protegido, *pedido.cancelar);
+    }
+    const std::uint32_t cerrado = siguiente_protegido(servidor_.protegido);
     if (cerrado != 0 && archivos_) {
       archivos_->cancelar(cerrado);
     }

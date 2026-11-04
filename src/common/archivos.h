@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -41,7 +42,8 @@ enum class LecturaArchivo { leido, no_existe, demasiado_grande, error };
 LecturaArchivo leer_archivo(const std::wstring& ruta, std::size_t maximo,
                             cifrado::Secreto& contenido);
 
-bool escribir_archivo_completo(const std::wstring& ruta, gsl::span<const std::uint8_t> contenido);
+bool escribir_archivo_completo(const std::wstring& ruta, gsl::span<const std::uint8_t> contenido,
+                               const std::function<bool()>& cortar = {});
 
 enum class EscrituraNueva { escrito, ya_existe, error };
 

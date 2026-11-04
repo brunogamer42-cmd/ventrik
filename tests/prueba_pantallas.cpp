@@ -3281,9 +3281,11 @@ TEST_CASE("Enviar con contraseña: un pedido nuevo espera su turno y el fin de o
   CHECK(dialogo.estado == ui::EstadoProtegido::escribiendo);
   ui::avance_protegido_de(dialogo, 7, ventrik::cliente::Etapa::abriendo);
   CHECK(dialogo.estado == ui::EstadoProtegido::abriendo);
-  ui::fin_protegido_de(idioma, dialogo, 9, ventrik::cliente::Motivo::listo);
+  ui::fin_protegido_de(idioma, dialogo, 9, ventrik::cliente::Motivo::contrasena_equivocada);
   CHECK(dialogo.abierto);
   CHECK(dialogo.id == 7u);
+  CHECK(dialogo.error.empty());
+  CHECK(dialogo.en_cola.size() == 1u);
   ui::fin_protegido_de(idioma, dialogo, 7, ventrik::cliente::Motivo::contrasena_equivocada);
   CHECK(dialogo.abierto);
   CHECK(dialogo.id == 7u);
@@ -3291,7 +3293,7 @@ TEST_CASE("Enviar con contraseña: un pedido nuevo espera su turno y el fin de o
   ui::fin_protegido_de(idioma, dialogo, 7, ventrik::cliente::Motivo::listo);
   CHECK_FALSE(dialogo.abierto);
   CHECK(dialogo.id == 0u);
-  CHECK(ui::siguiente_protegido(dialogo, [](std::uint32_t) { return true; }) == 0u);
+  CHECK(ui::siguiente_protegido(dialogo) == 0u);
   CHECK(dialogo.abierto);
   CHECK(dialogo.id == 9u);
   CHECK(dialogo.nombre == "b.zip");
@@ -3301,13 +3303,19 @@ TEST_CASE("Enviar con contraseña: un pedido nuevo espera su turno y el fin de o
   dialogo.abierto = false;
   ui::pedir_protegido(dialogo, {11, "c.zip", 30, "General", false, false});
   ui::pedir_protegido(dialogo, {12, "d.zip", 40, "General", false, false});
-  CHECK(ui::siguiente_protegido(dialogo, [](std::uint32_t id) { return id != 11u; }) == 9u);
+  ui::pedir_protegido(dialogo, {13, "e.zip", 50, "General", false, false});
+  ui::sacar_de_la_cola(dialogo, 11);
+  ui::fin_protegido_de(idioma, dialogo, 12, ventrik::cliente::Motivo::sin_antivirus);
+  CHECK(dialogo.en_cola.size() == 2u);
+  ui::fin_protegido_de(idioma, dialogo, 12, ventrik::cliente::Motivo::cancelado);
+  CHECK(dialogo.en_cola.size() == 1u);
+  CHECK(ui::siguiente_protegido(dialogo) == 9u);
   CHECK(dialogo.abierto);
-  CHECK(dialogo.id == 12u);
-  CHECK(dialogo.nombre == "d.zip");
+  CHECK(dialogo.id == 13u);
+  CHECK(dialogo.nombre == "e.zip");
   CHECK(dialogo.en_cola.empty());
   dialogo.abierto = false;
-  CHECK(ui::siguiente_protegido(dialogo, {}) == 12u);
+  CHECK(ui::siguiente_protegido(dialogo) == 13u);
   CHECK(dialogo.id == 0u);
   CHECK_FALSE(dialogo.abierto);
 }

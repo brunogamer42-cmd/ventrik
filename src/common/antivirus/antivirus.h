@@ -111,7 +111,8 @@ bool cvd_es_oficial(const CabeceraCvd& cabecera, const std::array<std::uint8_t, 
 
 std::optional<CabeceraCvd> verificar_cvd(gsl::span<const std::uint8_t> contenido, protocolo::BaseDeVirus cual);
 
-std::optional<CabeceraCvd> verificar_cvd_de_archivo(const std::wstring& ruta, protocolo::BaseDeVirus cual);
+std::optional<CabeceraCvd> verificar_cvd_de_archivo(const std::wstring& ruta, protocolo::BaseDeVirus cual,
+                                                    const std::function<bool()>& cortar = {});
 
 bool se_puede_instalar(const CabeceraCvd& nueva, const std::optional<CabeceraCvd>& instalada, protocolo::BaseDeVirus cual,
                        std::uint64_t ahora_s);
@@ -213,7 +214,8 @@ enum class Actualizacion : std::uint8_t { al_dia, actualizada, fallo, sin_caja, 
 Actualizacion actualizar_base(const Opciones& opciones, bool* vieja = nullptr);
 
 bool instalar_base(const std::wstring& carpeta_base, protocolo::BaseDeVirus cual,
-                   gsl::span<const std::uint8_t> contenido, std::uint64_t ahora_ms);
+                   gsl::span<const std::uint8_t> contenido, std::uint64_t ahora_ms,
+                   const std::function<bool()>& cortar = {});
 
 Clave clave_de_problema(Problema problema);
 
