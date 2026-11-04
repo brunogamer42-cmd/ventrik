@@ -323,9 +323,6 @@ void Sesion::correr() {
   quien_.identidad.reset();
   quien_.llaves.reset();
   quien_.tocar_llave = nullptr;
-  if (resultado.cambio) {
-    huella_ = resultado.cambio->nueva;
-  }
   publicar(IntentoDeConexion{resultado.estado, resultado.version_pedida, resultado.cifrado,
                              resultado.presentado, resultado.espera, resultado.cambio, resultado.original});
   if (resultado.estado != EstadoConexion::conectado || !resultado.abierta || !resultado.abierta->confirmada()) {

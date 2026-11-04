@@ -5,7 +5,7 @@ Versión para Claude Code del plan "Ventrik — Plan de desarrollo con Claude Co
 ## Cómo se trabaja
 
 1. Cada etapa se hace de una (desde el 2026-10-29). Se planea entera, el dueño aprueba el plan (con lo que pide permiso arriba de todo) y no se arranca hasta que él diga.
-2. Desde el 2026-10-31, Claude planea, hace el paso 0 (lo compartido: mensajes, formatos, base de datos) y verifica. El código lo escriben las herramientas MCP de OmniRoute: `generar_con_triple_verificacion` y, si falla la compilación o tools\check.ps1, `reparar_codigo_roto` (ver CLAUDE.md).
+2. Claude planea, hace el paso 0 (lo compartido: mensajes, formatos, base de datos) y verifica. Desde el 2026-11-04 el código de `src/` lo escriben los combos de OmniRoute con `tools/combo_cycle.py` y entra con `tools/promover.py` (docs/combos.md); del 2026-10-31 al 2026-11-03 se usaron las herramientas MCP `generar_con_triple_verificacion` y `reparar_codigo_roto`, que ya no se usan.
 3. Un paso está terminado cuando compilan las dos versiones (moderna y clásica) y pasan todas las pruebas de tools\check.ps1. Queda un commit local por paso.
 4. Al final de la etapa: fuzzing de 10 minutos, revisión de toda la etapa con un subagente y una sola tanda de pruebas a mano, junto con la de XP. Push a GitHub después de que el dueño la apruebe.
 5. Lo marcado como delicado (cifrado, protocolo, archivos, imágenes) se revisa con un subagente que no escribió ese código.

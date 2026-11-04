@@ -41,6 +41,7 @@ enc_temp_folder/
 *.log
 *.iobj
 *.ipdb
+__pycache__/
 
 # CMake
 CMakeCache.txt
