@@ -55,7 +55,9 @@ void avance_protegido_de(DialogoProtegido& dialogo, std::uint32_t id, cliente::E
 
 void fin_protegido_de(Idioma idioma, DialogoProtegido& dialogo, std::uint32_t id, cliente::Motivo motivo);
 
-std::uint32_t siguiente_protegido(DialogoProtegido& dialogo, const std::function<bool(std::uint32_t)>& sigue_esperando);
+void sacar_de_la_cola(DialogoProtegido& dialogo, std::uint32_t id);
+
+std::uint32_t siguiente_protegido(DialogoProtegido& dialogo);
 
 void dibujar_protegido(Idioma idioma, DialogoProtegido& dialogo);
 

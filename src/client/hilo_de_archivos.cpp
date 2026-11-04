@@ -361,7 +361,7 @@ void HiloDeArchivos::pedir_contrasena(std::uint32_t id) {
 void HiloDeArchivos::lanzar_aparte() {
   {
     const std::lock_guard<std::mutex> guardia(candado_);
-    if (aparte_ocupado_) {
+    if (aparte_ocupado_ || revisado_) {
       return;
     }
   }
@@ -428,7 +428,9 @@ void HiloDeArchivos::recoger_aparte() {
   if (revisado) {
     {
       const std::lock_guard<std::mutex> guardia(candado_);
-      revisando_ = 0;
+      if (revisando_ == revisado->first) {
+        revisando_ = 0;
+      }
       novedades_.fin_protegido.push_back(FinDeRevision{revisado->first, revisado->second.motivo});
     }
     avisar();
@@ -513,7 +515,7 @@ bool HiloDeArchivos::bajar_base_del_servidor() {
   for (std::size_t i = 0; i < versiones.size() && seguir_ && !cancelar_revision_; ++i) {
     const auto cual = static_cast<protocolo::BaseDeVirus>(i);
     const auto cabecera = antivirus::verificar_cvd_de_archivo(
-        opciones_.antivirus.carpeta_base + L"\\" + antivirus::nombre_de_base(cual), cual);
+        opciones_.antivirus.carpeta_base + L"\\" + antivirus::nombre_de_base(cual), cual, opciones_.antivirus.cortar);
     versiones[i] = cabecera ? cabecera->version : 0;
   }
   if (!seguir_ || cancelar_revision_) {
@@ -538,7 +540,8 @@ bool HiloDeArchivos::bajar_base_del_servidor() {
   bool bien = true;
   for (std::size_t i = 0; i < recibida->datos.size(); ++i) {
     if (recibida->datos[i]) {
-      bien = antivirus::instalar_base(carpeta, static_cast<protocolo::BaseDeVirus>(i), *recibida->datos[i], ahora_ms()) &&
+      bien = antivirus::instalar_base(carpeta, static_cast<protocolo::BaseDeVirus>(i), *recibida->datos[i], ahora_ms(),
+                                      opciones_.antivirus.cortar) &&
              bien;
     }
   }

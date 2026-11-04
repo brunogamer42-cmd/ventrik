@@ -104,27 +104,35 @@ void avance_protegido_de(DialogoProtegido& dialogo, std::uint32_t id, cliente::E
   avance_protegido(dialogo, etapa);
 }
 
+void sacar_de_la_cola(DialogoProtegido& dialogo, std::uint32_t id) {
+  dialogo.en_cola.erase(std::remove_if(dialogo.en_cola.begin(), dialogo.en_cola.end(),
+                                       [id](const PedidoProtegido& p) { return p.id == id; }),
+                        dialogo.en_cola.end());
+}
+
 void fin_protegido_de(Idioma idioma, DialogoProtegido& dialogo, std::uint32_t id, cliente::Motivo motivo) {
+  const bool termino = motivo == cliente::Motivo::listo || motivo == cliente::Motivo::cancelado;
+  if (termino) {
+    sacar_de_la_cola(dialogo, id);
+  }
   if (id == 0 || id != dialogo.id) {
     return;
   }
   fin_protegido(idioma, dialogo, motivo);
-  if (motivo == cliente::Motivo::listo || motivo == cliente::Motivo::cancelado) {
+  if (termino) {
     dialogo.id = 0;
   }
 }
 
-std::uint32_t siguiente_protegido(DialogoProtegido& dialogo, const std::function<bool(std::uint32_t)>& sigue_esperando) {
+std::uint32_t siguiente_protegido(DialogoProtegido& dialogo) {
   std::uint32_t cancelar = 0;
   if (dialogo.id != 0 && !dialogo.abierto) {
     cancelar = std::exchange(dialogo.id, 0);
   }
-  while (dialogo.id == 0 && !dialogo.abierto && !dialogo.en_cola.empty()) {
+  if (dialogo.id == 0 && !dialogo.abierto && !dialogo.en_cola.empty()) {
     PedidoProtegido pedido = std::move(dialogo.en_cola.front());
     dialogo.en_cola.pop_front();
-    if (!sigue_esperando || sigue_esperando(pedido.id)) {
-      pedir_protegido(dialogo, std::move(pedido));
-    }
+    pedir_protegido(dialogo, std::move(pedido));
   }
   return cancelar;
 }
