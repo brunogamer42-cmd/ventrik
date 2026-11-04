@@ -1,7 +1,7 @@
 # Ventrik
 
 Programa de voz para grupos, liviano, con servidor propio gratuito.
-Diseño: @docs/diseno.md. Plan de etapas: @docs/plan.md. Estado del trabajo (leer primero, actualizar al cerrar cada paso): @docs/estado.md.
+Documentos (ninguno se carga solo ni se lee entero: buscar con Grep y leer solo la sección que haga falta): estado del trabajo en docs/estado.md (leer primero, actualizar al cerrar cada paso), diseño en docs/diseno.md, plan de etapas en docs/plan.md, detalle de lo ya hecho en docs/historial.md y decisiones técnicas en docs/decisiones.md. Nunca importarlos con @ en este archivo: se cargarían enteros en cada pedido de cada sesión y de cada agente.
 
 ## Con quién trabajás
 - El dueño del proyecto no programa. Hablale en español, simple y sin jerga.
@@ -13,6 +13,7 @@ Diseño: @docs/diseno.md. Plan de etapas: @docs/plan.md. Estado del trabajo (lee
 - Vos sos el arquitecto y orquestador: planeás, hacés el paso 0 (lo compartido: números de mensajes, formatos, base de datos) y verificás. No programás implementaciones ni depurás errores de compilación directamente.
 - Todo código nuevo sale de la herramienta MCP `generar_con_triple_verificacion` (servidor `omniroute`, script `.claude/omniroute_bridge.py`: generador, auditor y refinador en OmniRoute). Sus modelos no ven el repositorio: cada pedido lleva el contexto que necesitan (funciones a reusar, estas reglas, los encabezados del paso 0). Lo que devuelve se revisa antes de escribirlo en el proyecto. Si después de dos pedidos y una reparación una pieza sigue sin servir, la escribe Claude y se anota cuál fue en docs/estado.md (decisión del dueño, 2026-10-31).
 - Pedidos chicos (decisión del dueño, 2026-11-01): primero Claude arma el esqueleto de cada archivo (las funciones con su firma y qué hace cada una en dos o tres líneas); después pide a OmniRoute una función por pedido (hasta unas 50 líneas) o un caso de prueba, con las firmas de lo que usa. Compila la moderna cada 3 a 5 funciones y a `reparar_codigo_roto` manda solo la función que falla con el error exacto. Las reglas fijas del proyecto (C++17 en v141_xp, sin boost ni std::filesystem, sin comentarios, estilo) ya van dentro del puente: el pedido no tiene que repetirlas.
+- Agentes en paralelo sí, pero livianos: cada encargo trae lo justo (las secciones, firmas y reglas que necesita, copiadas o con archivo y línea), nunca "leé el documento entero". Las salidas largas (check.ps1, compilaciones) van a un archivo y se busca en él lo que falla.
 - Si la compilación o tools\check.ps1 fallan, el archivo y el log van a la herramienta MCP `reparar_codigo_roto`. Lo mismo con lo que encuentre la revisión final.
 - Al terminar la etapa: tools\check.ps1 completo, fuzzing de 10 minutos (nunca durante la prueba del dueño), revisión de toda la etapa con un subagente que no escribió el código, docs al día, build\para_xp listo y build\servidor_de_prueba reiniciado si cambió el protocolo.
 - Si algo falla en su prueba: buscar la causa con datos (el registro), sin hacerle repetir pasos, y derivar el arreglo a las herramientas MCP.
