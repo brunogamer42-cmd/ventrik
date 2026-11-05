@@ -448,6 +448,10 @@ TEST_CASE("Mientras se revisa un comprimido con contraseña, otra subida sigue y
 }
 
 TEST_CASE("Cancelar la revisión de un comprimido no corta la siguiente") {
+  if (!ventrik::antivirus::falso::hay_memoria_para_analizar()) {
+    MESSAGE("Con menos de 1,5 GB de memoria libre el antivirus no analiza: se saltea");
+    return;
+  }
   Montaje m;
   Cliente ana(*m.servidor, "Ana", m.codigo);
   ana.entrar();
@@ -575,6 +579,10 @@ TEST_CASE("Mientras se calcula la huella de una subida grande, otra subida sigue
 TEST_CASE("Cerrar o cancelar a mitad de una revisión no traba: esperando la base del servidor, a freshclam o el candado de la base, o con ClamAV analizando") {
   for (const int caso : {0, 1, 2, 3, 4}) {
     CAPTURE(caso);
+    if (caso == 2 && !ventrik::antivirus::falso::hay_memoria_para_analizar()) {
+      MESSAGE("Con menos de 1,5 GB de memoria libre el antivirus no analiza: se saltea el caso con ClamAV analizando");
+      continue;
+    }
     const bool analiza = caso >= 1 && caso <= 3;
     const bool cancela = caso == 2 || caso == 3;
     ComprimidosDeMentira cm;

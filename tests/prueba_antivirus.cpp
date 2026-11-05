@@ -1052,10 +1052,14 @@ TEST_CASE("freshclam y 7-Zip reales arrancan en la caja sin el SID de la sesion"
   fresh.carpeta_de_trabajo = trabajo.ruta;
   fresh.carpeta_escribible = datos;
   fresh.techo_de_memoria = 1024ull * 1024 * 1024;
-  const ResultadoDeCaja rf = correr_en_caja(fresh);
-  CAPTURE(rf.salida);
-  CHECK(rf.fin == FinDeCaja::termino);
-  CHECK(rf.salida.find("127.0.0.1") != std::string::npos);
+  if (es_windows_xp()) {
+    MESSAGE("En XP no se usa freshclam (la base la manda el servidor): se saltea esa parte");
+  } else {
+    const ResultadoDeCaja rf = correr_en_caja(fresh);
+    CAPTURE(rf.salida);
+    CHECK(rf.fin == FinDeCaja::termino);
+    CHECK(rf.salida.find("127.0.0.1") != std::string::npos);
+  }
   PedidoDeCaja zip;
   zip.programa = siete;
   zip.argumentos = {L"i"};
@@ -1085,9 +1089,11 @@ TEST_CASE("la caja con internet abre las raices de certificados como freshclam y
     const ResultadoDeCaja r = correr_en_caja(p);
     CAPTURE(r.salida);
     CHECK(r.fin == FinDeCaja::termino);
-    CHECK(r.salida.find("raices leer si") != std::string::npos);
-    CHECK(r.salida.find(con_internet && hay_contenedor ? "raices como freshclam si" : "raices como freshclam no 5") !=
-          std::string::npos);
+    if (!es_windows_xp()) {
+      CHECK(r.salida.find("raices leer si") != std::string::npos);
+      CHECK(r.salida.find(con_internet && hay_contenedor ? "raices como freshclam si" : "raices como freshclam no 5") !=
+            std::string::npos);
+    }
     const std::wstring sufijo = con_internet ? L"_con.txt" : L"_sin.txt";
     p.programa = programa.ruta + L"\\escritor.exe";
     p.argumentos = {permitida.ruta + L"\\dentro" + sufijo, otra.ruta + L"\\afuera" + sufijo,

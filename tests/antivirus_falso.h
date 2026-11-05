@@ -191,6 +191,12 @@ inline bool hay_clamav_real() {
   return existe(carpeta_clamav_real() + L"\\clamscan.exe") && existe(base_oficial() + L"\\main.cvd");
 }
 
+inline bool hay_memoria_para_analizar() {
+  MEMORYSTATUSEX m{};
+  m.dwLength = sizeof(m);
+  return GlobalMemoryStatusEx(&m) != 0 && m.ullAvailPhys >= kMemoriaLibreParaAnalizar;
+}
+
 inline bool leible_para_contenedores(const std::wstring& carpeta) {
   PSID paquetes = nullptr;
   if (ConvertStringSidToSidW(L"S-1-15-2-1", &paquetes) == 0) {

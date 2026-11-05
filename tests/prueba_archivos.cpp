@@ -690,6 +690,10 @@ TEST_CASE("Los archivos de los mensajes vencidos se marcan para borrar, y con No
 
 
 TEST_CASE("Con ClamAV de mentira en el servidor: lo limpio se publica analizado y lo que tiene virus se bloquea y avisa") {
+  if (!falso::hay_memoria_para_analizar()) {
+    MESSAGE("Con menos de 1,5 GB de memoria libre el antivirus no analiza: se saltea");
+    return;
+  }
   falso::Falso clamav(falso::segundos_de_ahora());
   REQUIRE(clamav.listo);
   Montaje montaje([&clamav](ventrik::servidor::Opciones& opciones) {
