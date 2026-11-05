@@ -256,7 +256,10 @@ enable_testing()
 add_executable(ventrik_pruebas
   tests/main.cpp
   tests/programa_de_pruebas.cpp
+  tests/diagnostico_caja_xp.cpp
   tests/prueba_antivirus.cpp
+  tests/prueba_caja_con_internet.cpp
+  tests/prueba_escritorio_de_la_caja.cpp
   tests/prueba_argon2.cpp
   tests/prueba_aviso_windows.cpp
   tests/prueba_avisos.cpp

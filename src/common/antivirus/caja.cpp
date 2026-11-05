@@ -13,6 +13,7 @@
 #include <aclapi.h>
 #include <sddl.h>
 
+#include "common/antivirus/escritorio_de_la_caja.h"
 #include "common/cifrado/inicio.h"
 #include "common/sistema.h"
 
@@ -261,7 +262,9 @@ bool permitir_escritura(const std::wstring& carpeta, std::vector<BYTE>& contened
 
 void permitir_lectura(const std::wstring& carpeta, std::vector<BYTE>& contenedor) {
   const Manija h = abrir_carpeta(carpeta, static_cast<DWORD>(READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES));
+  BYTE paquetes[] = {1, 2, 0, 0, 0, 0, 0, 15, 2, 0, 0, 0, 1, 0, 0, 0};
   if (h) {
+    dar_permiso(h.get(), paquetes, kPermisoDeLectura);
     dar_permiso(h.get(), contenedor.data(), kPermisoDeLectura);
   }
 }
@@ -289,59 +292,6 @@ std::vector<BYTE> sid_del_contenedor() {
     return copia;
   }();
   return sid;
-}
-class EscritorioDeLaCaja {
- public:
-  EscritorioDeLaCaja();
-  ~EscritorioDeLaCaja();
-  EscritorioDeLaCaja(const EscritorioDeLaCaja&) = delete;
-  EscritorioDeLaCaja& operator=(const EscritorioDeLaCaja&) = delete;
-  bool listo() const { return escritorio_ != nullptr; }
-  wchar_t* nombre() { return nombre_.empty() ? nullptr : &nombre_[0]; }
-
- private:
-  HDESK escritorio_ = nullptr;
-  std::wstring nombre_;
-};
-
-EscritorioDeLaCaja::EscritorioDeLaCaja() {
-  std::array<wchar_t, 256> estacion{};
-  DWORD necesarios = 0;
-  if (GetUserObjectInformationW(GetProcessWindowStation(), UOI_NAME, estacion.data(),
-                                static_cast<DWORD>(sizeof(estacion)), &necesarios) == 0) {
-    return;
-  }
-  estacion.back() = L'\0';
-  const std::wstring propio = nombre_al_azar(L"VentrikCaja");
-  const std::wstring sddl = std::wstring(L"D:(A;;0x200c7;;;WD)(A;;GA;;;SY)") +
-                            (es_windows_8_o_mas() ? L"(A;;0x200c7;;;AC)" : L"") +
-                            (es_vista_o_mas() ? L"S:(ML;;NW;;;LW)" : L"");
-  PSECURITY_DESCRIPTOR descriptor = nullptr;
-  if (propio.empty() ||
-      ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr) == 0) {
-    return;
-  }
-  SECURITY_ATTRIBUTES atributos{};
-  atributos.nLength = sizeof(atributos);
-  atributos.lpSecurityDescriptor = descriptor;
-  atributos.bInheritHandle = FALSE;
-  SetLastError(ERROR_SUCCESS);
-  escritorio_ = CreateDesktopW(propio.c_str(), nullptr, nullptr, 0, DESKTOP_CREATEWINDOW, &atributos);
-  const bool ya_estaba = GetLastError() == ERROR_ALREADY_EXISTS;
-  LocalFree(descriptor);
-  if (escritorio_ != nullptr && ya_estaba) {
-    CloseDesktop(escritorio_);
-    escritorio_ = nullptr;
-  }
-  if (escritorio_ != nullptr) {
-    nombre_ = std::wstring(estacion.data()) + L"\\" + propio;
-  }
-}
-
-EscritorioDeLaCaja::~EscritorioDeLaCaja() {
-  if (escritorio_ != nullptr) {
-    CloseDesktop(escritorio_);
-  }
 }
 
 std::wstring entorno_de_la_caja(const std::wstring& escribible, bool contenedor) {
@@ -725,7 +675,7 @@ ResultadoDeCaja correr_en_caja(const PedidoDeCaja& pedido, const std::atomic<boo
   const Manija token = token_de_la_caja();
   const Manija puerto = manija(CreateIoCompletionPort(INVALID_HANDLE_VALUE, nullptr, 0, 1));
   const Manija trabajo = puerto ? trabajo_de_la_caja(pedido.techo_de_memoria, puerto.get()) : Manija();
-  EscritorioDeLaCaja escritorio;
+  EscritorioDeLaCaja escritorio(es_windows_8_o_mas(), es_vista_o_mas());
   if (!token || !trabajo || !escritorio.listo()) {
     resultado.fin = FinDeCaja::sin_caja;
     return resultado;

@@ -996,7 +996,7 @@ TEST_CASE("la caja elige la bandera de solo escritura segun Windows y comprueba 
     CreateRestrictedToken(propio, bandera, 0, nullptr, 0, nullptr, 1, &restrictivo, &nuevo);
     return Manija(nuevo);
   };
-  const Manija solo_escritura = restringido(bandera_de_solo_escritura(10));
+  const Manija solo_escritura = restringido(bandera_de_solo_escritura(es_windows_xp() ? 5 : 10));
   const Manija todo = restringido(0);
   REQUIRE(solo_escritura);
   REQUIRE(todo);
@@ -1012,10 +1012,14 @@ TEST_CASE("la caja corre en un escritorio propio: no abre el del usuario ni le m
   p.programa = programa.ruta + L"\\escritorio.exe";
   p.carpeta_de_trabajo = programa.ruta;
   p.carpeta_escribible = permitida.ruta;
+  const HWINSTA estacion = GetProcessWindowStation();
   const ResultadoDeCaja r = correr_en_caja(p);
   CAPTURE(r.salida);
   CHECK(r.fin == FinDeCaja::termino);
+  CHECK(GetProcessWindowStation() == estacion);
   CHECK(r.salida.find("en VentrikCaja") != std::string::npos);
+  CHECK(r.salida.find("\nestacion ") != std::string::npos);
+  CHECK(r.salida.find("\nestacion WinSta0") == std::string::npos);
   CHECK(r.salida.find("\ndefault negado") != std::string::npos);
   CHECK(r.salida.find("leer default negado") != std::string::npos);
   CHECK(r.salida.find("propio negado") != std::string::npos);

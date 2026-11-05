@@ -322,6 +322,9 @@ int como_escritorio() {
   DWORD necesarios = 0;
   GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), UOI_NAME, nombre.data(),
                             static_cast<DWORD>(sizeof(nombre)), &necesarios);
+  std::array<wchar_t, 256> estacion{};
+  GetUserObjectInformationW(GetProcessWindowStation(), UOI_NAME, estacion.data(), static_cast<DWORD>(sizeof(estacion)),
+                            &necesarios);
   const HDESK otro = OpenDesktopW(L"Default", 0, FALSE, DESKTOP_JOURNALPLAYBACK | DESKTOP_HOOKCONTROL);
   const HDESK leer = OpenDesktopW(L"Default", 0, FALSE, DESKTOP_READOBJECTS);
   const HDESK propio =
@@ -357,8 +360,8 @@ int como_escritorio() {
   DeleteObject(imagen);
   DeleteDC(memoria);
   ReleaseDC(nullptr, pantalla);
-  std::printf("en %ls\ndefault %s\nleer default %s\npropio %s\nentrada %s\nteclear %u\ncaptura %s\n", nombre.data(),
-              otro != nullptr ? "abierto" : "negado", leer != nullptr ? "abierto" : "negado",
+  std::printf("en %ls\nestacion %ls\ndefault %s\nleer default %s\npropio %s\nentrada %s\nteclear %u\ncaptura %s\n",
+              nombre.data(), estacion.data(), otro != nullptr ? "abierto" : "negado", leer != nullptr ? "abierto" : "negado",
               propio != nullptr ? "abierto" : "negado", entrada != nullptr ? "abierto" : "negado", tecleadas,
               leida ? std::to_string(con_algo).c_str() : "negada");
   for (const HDESK d : {otro, leer, propio, entrada}) {
