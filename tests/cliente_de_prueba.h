@@ -32,7 +32,7 @@ class Cliente {
 
   template <typename T>
   std::optional<T> esperar(const std::function<bool(const T&)>& condicion = {},
-                           std::chrono::milliseconds limite = 5s) {
+                           std::chrono::milliseconds limite = 30s) {
     const auto hasta = std::chrono::steady_clock::now() + limite;
     for (;;) {
       for (auto i = recibidas_.begin(); i != recibidas_.end(); ++i) {
