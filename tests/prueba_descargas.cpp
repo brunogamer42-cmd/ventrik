@@ -1,3 +1,4 @@
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <thread>
@@ -144,4 +145,51 @@ TEST_CASE("Solo se baja solo lo chico, analizado, de un tipo inofensivo y hasta 
     copia.nombre = nombre;
     CHECK(se_baja_solo(copia, tope, 0));
   }
+}
+
+TEST_CASE("Abrir un archivo no frena al que lo pide: va en otro hilo con COM de un hilo aunque el que pide tenga COM multihilo" *
+          doctest::timeout(90)) {
+  const HANDLE soltar = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  const HANDLE termino = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  REQUIRE(soltar != nullptr);
+  REQUIRE(termino != nullptr);
+  DWORD hilo_que_pide = 0;
+  std::atomic<DWORD> hilo_de_la_tarea{0};
+  std::atomic<long> com_de_la_tarea{E_FAIL};
+  std::atomic<int> prioridad{THREAD_PRIORITY_ERROR_RETURN};
+  bool empezo = false;
+  DWORD tardo = 0;
+  std::thread pide([&]() {
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    hilo_que_pide = GetCurrentThreadId();
+    const DWORD antes = GetTickCount();
+    empezo = ventrik::cliente::en_otro_hilo_con_com([&, soltar, termino]() {
+      hilo_de_la_tarea = GetCurrentThreadId();
+      prioridad = GetThreadPriority(GetCurrentThread());
+      const HRESULT propio = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+      com_de_la_tarea = propio;
+      if (SUCCEEDED(propio)) {
+        CoUninitialize();
+      }
+      WaitForSingleObject(soltar, 30000);
+      SetEvent(termino);
+    });
+    tardo = GetTickCount() - antes;
+    if (SUCCEEDED(com)) {
+      CoUninitialize();
+    }
+  });
+  pide.join();
+  CHECK(empezo);
+  CHECK(tardo < 2000);
+  CHECK(WaitForSingleObject(termino, 0) == WAIT_TIMEOUT);
+  SetEvent(soltar);
+  REQUIRE(WaitForSingleObject(termino, 30000) == WAIT_OBJECT_0);
+  CHECK(hilo_de_la_tarea.load() != 0);
+  CHECK(hilo_de_la_tarea.load() != hilo_que_pide);
+  CHECK(com_de_la_tarea.load() == S_FALSE);
+  CHECK(prioridad.load() == THREAD_PRIORITY_BELOW_NORMAL);
+  CHECK_FALSE(ventrik::cliente::en_otro_hilo_con_com({}));
+  CloseHandle(soltar);
+  CloseHandle(termino);
 }

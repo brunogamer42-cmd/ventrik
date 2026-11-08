@@ -27,6 +27,8 @@ bool marcar_de_internet(const std::wstring& ruta);
 
 bool abrir_archivo(void* ventana, const std::wstring& ruta);
 
+bool en_otro_hilo_con_com(std::function<void()> tarea);
+
 bool mostrar_en_carpeta(const std::wstring& ruta);
 
 bool se_baja_solo(const protocolo::Adjunto& adjunto, std::uint64_t tope, std::uint64_t bajado_hoy);

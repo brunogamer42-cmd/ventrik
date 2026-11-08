@@ -1,6 +1,8 @@
 #include "client/descargas.h"
 
 #include <string>
+#include <system_error>
+#include <thread>
 
 struct IUnknown;
 
@@ -39,6 +41,23 @@ class ConCom {
  private:
   bool bien_ = false;
 };
+}
+
+bool en_otro_hilo_con_com(std::function<void()> tarea) {
+  if (!tarea) {
+    return false;
+  }
+  try {
+    std::thread hilo([tarea = std::move(tarea)]() {
+      SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+      const ConCom com;
+      tarea();
+    });
+    hilo.detach();
+    return true;
+  } catch (const std::system_error&) {
+    return false;
+  }
 }
 
 std::wstring carpeta_de_descargas_de_fabrica(std::wstring_view nombre_en_xp) {
@@ -155,15 +174,16 @@ bool marcar_de_internet(const std::wstring& ruta) {
 }
 
 bool abrir_archivo(void* ventana, const std::wstring& ruta) {
-  const ConCom com;
-  SHELLEXECUTEINFOW info = {};
-  info.cbSize = sizeof(info);
-  info.fMask = SEE_MASK_NOASYNC;
-  info.hwnd = static_cast<HWND>(ventana);
-  info.lpVerb = nullptr;
-  info.lpFile = ruta.c_str();
-  info.nShow = SW_SHOWNORMAL;
-  return ShellExecuteExW(&info) != FALSE;
+  return en_otro_hilo_con_com([ventana, ruta]() {
+    SHELLEXECUTEINFOW info = {};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_NOASYNC;
+    info.hwnd = static_cast<HWND>(ventana);
+    info.lpVerb = nullptr;
+    info.lpFile = ruta.c_str();
+    info.nShow = SW_SHOWNORMAL;
+    ShellExecuteExW(&info);
+  });
 }
 
 bool mostrar_en_carpeta(const std::wstring& ruta) {
