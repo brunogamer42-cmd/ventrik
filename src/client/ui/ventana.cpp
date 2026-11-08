@@ -128,7 +128,7 @@ bool hay_un_juego_adelante(HWND propia) {
   int estado = 0;
   return (consultar != nullptr && SUCCEEDED(consultar(&estado)) && estado == kJuegoDeDirect3D) ||
          tapa_el_monitor(lugar, datos.rcMonitor, GetWindowLongW(adelante, GWL_STYLE),
-                         GetWindowLongW(adelante, GWL_EXSTYLE));
+                        GetWindowLongW(adelante, GWL_EXSTYLE));
 }
 
 }
@@ -364,7 +364,7 @@ Arreglo como_recuperar(HRESULT estado, bool otro_tamano, DWORD perdido_ms) {
     return Arreglo::esperar;
   }
   return estado == D3DERR_DEVICENOTRESET || estado == D3DERR_DEVICEHUNG || otro_tamano ? Arreglo::reiniciar
-                                                                                        : Arreglo::ninguno;
+                                                                                         : Arreglo::ninguno;
 }
 
 bool Ventana::recrear_dispositivo() {
@@ -622,7 +622,6 @@ int Ventana::correr(const std::function<bool()>& atender, const std::function<vo
       }
       ++uso_.mensajes[mensaje.message];
       const bool propio = mensaje.hwnd == ventana_;
-      presentar_igual_ = presentar_igual_ || (propio && mensaje.message == WM_PAINT);
       if (propio && mensaje.message == WM_TIMER && mensaje.wParam == kTic) {
         mirar_situacion();
       }
@@ -637,6 +636,9 @@ int Ventana::correr(const std::function<bool()>& atender, const std::function<vo
       }
     }
     if (atender()) {
+      pendientes = std::max(pendientes, 1);
+    }
+    if (presentar_igual_ && !perdido_) {
       pendientes = std::max(pendientes, 1);
     }
     situacion_.minimizada = IsIconic(ventana_) != FALSE;
@@ -693,7 +695,7 @@ LRESULT CALLBACK Ventana::procesar(HWND ventana, UINT mensaje, WPARAM wparam, LP
   switch (mensaje) {
     case WM_NCCREATE:
       SetWindowLongPtrW(ventana, GWLP_USERDATA,
-                        reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lparam)->lpCreateParams));
+                       reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lparam)->lpCreateParams));
       break;
     case WM_SIZE:
       if (yo != nullptr && wparam != SIZE_MINIMIZED && LOWORD(lparam) > 0 && HIWORD(lparam) > 0) {
@@ -789,6 +791,11 @@ LRESULT CALLBACK Ventana::procesar(HWND ventana, UINT mensaje, WPARAM wparam, LP
       }
       PostQuitMessage(0);
       return 0;
+    case WM_PAINT:
+      if (yo != nullptr) {
+        yo->presentar_igual_ = true;
+      }
+      break;
     default:
       break;
   }

@@ -289,6 +289,7 @@ add_executable(ventrik_pruebas
   tests/prueba_miniupnpc.cpp
   tests/prueba_opus.cpp
   tests/prueba_pantallas.cpp
+  tests/prueba_ventana_repintar.cpp
   tests/prueba_pedidos.cpp
   tests/prueba_permisos.cpp
   tests/prueba_piezas.cpp
