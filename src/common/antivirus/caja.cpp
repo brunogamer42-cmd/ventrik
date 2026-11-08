@@ -261,10 +261,9 @@ bool permitir_escritura(const std::wstring& carpeta, std::vector<BYTE>& contened
 }
 
 void permitir_lectura(const std::wstring& carpeta, std::vector<BYTE>& contenedor) {
+  permitir_lectura_a_los_paquetes(carpeta);
   const Manija h = abrir_carpeta(carpeta, static_cast<DWORD>(READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES));
-  BYTE paquetes[] = {1, 2, 0, 0, 0, 0, 0, 15, 2, 0, 0, 0, 1, 0, 0, 0};
   if (h) {
-    dar_permiso(h.get(), paquetes, kPermisoDeLectura);
     dar_permiso(h.get(), contenedor.data(), kPermisoDeLectura);
   }
 }
@@ -352,6 +351,15 @@ CandadoDeProcesos::~CandadoDeProcesos() {
 
 DWORD bandera_de_solo_escritura(DWORD version_mayor) {
   return version_mayor < static_cast<DWORD>(6) ? static_cast<DWORD>(0x4) : static_cast<DWORD>(WRITE_RESTRICTED);
+}
+
+bool permitir_lectura_a_los_paquetes(const std::wstring& carpeta) {
+  if (!es_windows_8_o_mas()) {
+    return false;
+  }
+  const Manija h = abrir_carpeta(carpeta, static_cast<DWORD>(READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES));
+  BYTE paquetes[] = {1, 2, 0, 0, 0, 0, 0, 15, 2, 0, 0, 0, 1, 0, 0, 0};
+  return h && dar_permiso(h.get(), paquetes, kPermisoDeLectura);
 }
 
 bool restringe_solo_la_escritura(HANDLE token) {

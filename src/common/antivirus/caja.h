@@ -81,4 +81,6 @@ unsigned long bandera_de_solo_escritura(unsigned long version_mayor);
 
 bool restringe_solo_la_escritura(void* token);
 
+bool permitir_lectura_a_los_paquetes(const std::wstring& carpeta);
+
 }

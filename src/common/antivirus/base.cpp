@@ -16,6 +16,7 @@ struct IUnknown;
 
 #include <mbedtls/md5.h>
 
+#include "common/antivirus/caja.h"
 #include "common/archivos.h"
 
 namespace ventrik::antivirus {
@@ -60,6 +61,7 @@ Problema trabar_base(const std::wstring& carpeta_base, std::uint64_t ahora_ms, T
   if (carpeta_base.empty()) {
     return Problema::sin_base;
   }
+  permitir_lectura_a_los_paquetes(carpeta_base);
   const std::uint64_t ahora_s = ahora_ms / 1000ull;
   std::uint64_t mas_nueva_s = 0;
   bool hubo = false;

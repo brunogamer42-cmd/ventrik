@@ -55,7 +55,7 @@ foreach ($nombre in 'fuzz_archivos', 'fuzz_base', 'fuzz_cadena', 'fuzz_clamav', 
         # Tiene que caber lo más grande que se acepta: un mensaje de 64 KiB o una clave de 16 KiB.
         $largo = switch ($nombre) { 'fuzz_protocolo' { 70000 } 'fuzz_base' { 65536 } 'fuzz_respaldo' { 65536 } 'fuzz_identidad' { 17000 } 'fuzz_hostear' { 5000 } 'fuzz_paquete' { 200000 } 'fuzz_sonido' { 120000 } 'fuzz_comprimidos' { 65536 } default { 4096 } }
         $tope = switch ($nombre) { 'fuzz_respaldo' { 30 } 'fuzz_base' { 30 } default { 10 } }
-        $argumentos = @("-max_total_time=$Segundos", "-max_len=$largo", "-timeout=$tope", '-rss_limit_mb=1536', '-print_final_stats=1',
+        $argumentos = @("-max_total_time=$Segundos", "-max_len=$largo", "-timeout=$tope", "-report_slow_units=$tope", '-rss_limit_mb=1536', '-print_final_stats=1',
                         (Entre-Comillas "-artifact_prefix=$fallas\$nombre$bits-"),
                         (Entre-Comillas $corpus), (Entre-Comillas $semillas))
         if ($Segundos -ge 300) { $argumentos += Entre-Comillas $corpusOtro }
