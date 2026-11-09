@@ -37,7 +37,7 @@ El dueño autorizó el 2026-11-04 mandar el código, los pedidos y las pruebas d
 
 - La corrida tarda minutos (la primera prueba, el 2026-11-04: 336 s, de ellos 116 s de compilar y probar las dos versiones): correrla siempre en segundo plano. Una copia nueva (worktree) compila desde cero en unos 23 minutos la primera vez.
 - Si el proceso muere, mueren con él cmake, MSBuild y cl (Job Object); si se vence el tiempo, se corta todo el árbol de procesos.
-- Un archivo que no forma parte de `ventrik_pruebas` (los `main.cpp`) no se puede verificar: si `ventrik_pruebas.exe` no se vuelve a enlazar con el candidato puesto, no pasa.
+- Un archivo que no forma parte de `ventrik_pruebas` no se puede verificar: si `ventrik_pruebas.exe` no se vuelve a enlazar con el candidato puesto, no pasa. Los tres `main.cpp` son la excepción (desde el 2026-11-09): se exige que se vuelva a enlazar su `.exe` (`ventrik_servidor.exe`, `ventrik.exe` o `ventrik_relay.exe`) y la prueba que se pide tiene que lanzar ese `.exe` de verdad (como `tests/servidor_externo.h`).
 - El guardia es una guarda, no una caja: no ve lo que hace por dentro un script propio de Python.
 - Una corrida o una promoción a la vez por carpeta (candado en `build/combo_runs/en_uso.lock`): las dos compilan en `build/moderna` y `build/clasica`. Tampoco correr `check.ps1` mientras tanto.
 - Mientras se verifica, el candidato está de verdad en `src/`. Si el proceso se corta, el original vuelve solo en la próxima corrida o promoción (`build/combo_runs/restaurar.json`).

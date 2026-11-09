@@ -233,10 +233,19 @@ def compilar(version: str, objetivos: list[str]) -> tuple[bool, str]:
     return ok, texto
 
 
-def probar(version: str, filtro: str, desde: float) -> tuple[bool, str]:
-    exe = ROOT / "build" / version / "Release" / "ventrik_pruebas.exe"
-    if not exe.is_file() or exe.stat().st_mtime < desde:
-        return False, (f"{exe.name} no se volvió a enlazar con el candidato puesto: compilá con el objetivo "
+ENLAZADO_EN = {
+    "src/server/main.cpp": "ventrik_servidor.exe",
+    "src/client/main.cpp": "ventrik.exe",
+    "src/relay/main.cpp": "ventrik_relay.exe",
+}
+
+
+def probar(version: str, filtro: str, desde: float, rel: str = "") -> tuple[bool, str]:
+    carpeta = ROOT / "build" / version / "Release"
+    exe = carpeta / "ventrik_pruebas.exe"
+    enlazado = carpeta / ENLAZADO_EN.get(Path(rel).as_posix(), exe.name)
+    if not exe.is_file() or not enlazado.is_file() or enlazado.stat().st_mtime < desde:
+        return False, (f"{enlazado.name} no se volvió a enlazar con el candidato puesto: compilá con el objetivo "
                        "ventrik_pruebas, o el archivo no forma parte de las pruebas")
     ok, texto = correr([str(exe), f"--test-case={filtro}"], TIMEOUT_PRUEBA_S, cwd=exe.parent.parent)
     resumen = RESUMEN.findall(texto)
@@ -343,7 +352,7 @@ def verificar(texto: str, rel: str, filtro: str, versiones: list[str], objetivos
     with puesto(rel, a_crlf(texto)) as estado:
         for version in versiones:
             for titulo, paso in ((f"{version}: compilar", lambda: compilar(version, objetivos)),
-                                 (f"{version}: pruebas {filtro}", lambda: probar(version, filtro, desde))):
+                                 (f"{version}: pruebas {filtro}", lambda: probar(version, filtro, desde, rel))):
                 inicio = time.monotonic()
                 ok, salida = paso()
                 partes.append(seccion(f"{titulo} ({time.monotonic() - inicio:.0f} s)", ok, sin_raiz(salida)))
