@@ -19,11 +19,13 @@
 #include "common/proceso.h"
 #include "common/protocol/hostear.h"
 #include "common/red/red.h"
+#include "common/sin_administrador.h"
 #include "common/texto.h"
 #include "common/textos.h"
 #include "common/utf.h"
 #include "common/version.h"
 #include "server/crear.h"
+#include "server/firewall.h"
 #include "server/mudanza.h"
 #include "server/registro.h"
 #include "server/servidor.h"
@@ -285,6 +287,23 @@ int wmain(int cantidad, wchar_t** argumentos) {
   ventrik::activar_dep();
   ventrik::proteger_el_monton();
 
+  if (cantidad == 3 && std::wstring_view(argumentos[1]) == L"--firewall") {
+    std::uint16_t puerto_del_firewall = 0;
+    if (!leer_puerto(argumentos[2], puerto_del_firewall) || puerto_del_firewall < 1024) {
+      return salir(SalidaServidor::uso);
+    }
+    return ventrik::servidor::abrir_en_el_firewall(puerto_del_firewall);
+  }
+  unsigned long salida_sin_administrador = 0;
+  switch (ventrik::volver_a_abrir_sin_administrador(GetCommandLineW(), salida_sin_administrador)) {
+    case ventrik::Reapertura::reabierto:
+      return static_cast<int>(salida_sin_administrador);
+    case ventrik::Reapertura::fallo:
+      return salir(SalidaServidor::error);
+    case ventrik::Reapertura::no_hace_falta:
+      break;
+  }
+
   const ventrik::Idioma idioma = ventrik::idioma_de_windows();
   const auto texto = [&idioma](ventrik::Clave clave) {
     return std::string(ventrik::texto(idioma, clave));
@@ -382,6 +401,9 @@ int wmain(int cantidad, wchar_t** argumentos) {
     }
     if (opcion == L"--puerto" && hay_valor && leer_puerto(argumentos[i + 1], puerto)) {
       ++i;
+      continue;
+    }
+    if (opcion == ventrik::kOpcionSinAdministrador) {
       continue;
     }
     if (opcion == L"--huella") {

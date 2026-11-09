@@ -1,9 +1,12 @@
 #include "common/proceso.h"
 
 #include <initializer_list>
+#include <string>
+#include <vector>
 
 #include <malloc.h>
 #include <windows.h>
+#include <delayimp.h>
 
 namespace ventrik {
 
@@ -22,6 +25,67 @@ constexpr DWORD kDepActivo = 0x00000001;
 #endif
 
 constexpr DWORD kSoloCarpetaDeSistema = 0x00000800;
+constexpr DWORD kNoSeCargoLaDll = 0xC06D007E;
+
+bool es_dll_simple(const char* nombre) {
+  if (nombre == nullptr) {
+    return false;
+  }
+  const size_t largo = strnlen(nombre, 65);
+  if (largo == 65) {
+    return false;
+  }
+  if (largo < 5) {
+    return false;
+  }
+  const char* fin = nombre + largo;
+  if (_strnicmp(fin - 4, ".dll", 4) != 0) {
+    return false;
+  }
+  for (size_t i = 0; i < largo - 4; ++i) {
+    const char c = nombre[i];
+    if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+          (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+      return false;
+    }
+  }
+  return true;
+}
+
+HMODULE cargar_desde_carpeta_de_sistema(const char* nombre) {
+  const size_t largo = strlen(nombre);
+  std::wstring ancho(nombre, nombre + largo);
+  const auto solo_sistema = reinterpret_cast<BOOL(WINAPI*)(DWORD)>(
+      buscar_en_kernel32("SetDefaultDllDirectories"));
+  if (solo_sistema != nullptr) {
+    return LoadLibraryExW(ancho.c_str(), nullptr, kSoloCarpetaDeSistema);
+  }
+  std::vector<wchar_t> buffer_carpeta(MAX_PATH + 1);
+  const UINT largo_ruta = GetSystemDirectoryW(buffer_carpeta.data(), MAX_PATH);
+  if (largo_ruta == 0 || largo_ruta >= MAX_PATH) {
+    return nullptr;
+  }
+  const std::wstring ruta_entera = std::wstring(buffer_carpeta.data(), largo_ruta) + L"\\" + ancho;
+  return LoadLibraryExW(ruta_entera.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+}
+
+FARPROC WINAPI al_cargar_diferida_de_dll(unsigned aviso, PDelayLoadInfo info) {
+  if (aviso != dliNotePreLoadLibrary || info == nullptr) {
+    return nullptr;
+  }
+  if (es_dll_simple(info->szDll)) {
+    HMODULE modulo = cargar_desde_carpeta_de_sistema(info->szDll);
+    if (modulo != nullptr) {
+      return reinterpret_cast<FARPROC>(modulo);
+    }
+    info->dwLastError = GetLastError();
+  } else {
+    info->dwLastError = ERROR_MOD_NOT_FOUND;
+  }
+  ULONG_PTR argumento = reinterpret_cast<ULONG_PTR>(info);
+  RaiseException(kNoSeCargoLaDll, 0, 1, &argumento);
+  return nullptr;
+}
 
 }
 
@@ -118,3 +182,5 @@ bool queda_poca_memoria() {
 }
 
 }
+
+extern "C" const PfnDliHook __pfnDliNotifyHook2 = ventrik::al_cargar_diferida_de_dll;

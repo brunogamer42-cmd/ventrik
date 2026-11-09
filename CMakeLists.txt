@@ -160,6 +160,7 @@ add_library(ventrik_comun STATIC
   src/common/antivirus/huellas.cpp
   src/common/antivirus/lectores.cpp
   src/common/red/red.cpp
+  src/common/sin_administrador.cpp
   src/common/texto.cpp
   src/common/textos.cpp
   src/common/tipos_de_archivo.cpp
@@ -214,7 +215,7 @@ add_library(ventrik_servidor_base STATIC
   src/server/mudanza.cpp src/server/proteccion.cpp src/server/registro.cpp src/server/respaldo.cpp
   src/server/servidor.cpp src/server/voz.cpp src/server/archivos.cpp src/server/puesto_base.cpp
   src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp)
-target_link_libraries(ventrik_servidor_base PUBLIC ventrik_comun sqlite)
+target_link_libraries(ventrik_servidor_base PUBLIC ventrik_comun sqlite miniupnpc)
 target_compile_definitions(ventrik_servidor_base PRIVATE FD_SETSIZE=1024)
 
 if(VENTRIK_VERSION STREQUAL "asan")
@@ -225,6 +226,14 @@ if(VENTRIK_VERSION STREQUAL "asan")
     VERBATIM)
   return()
 endif()
+
+add_library(ventrik_carga_diferida INTERFACE)
+target_link_libraries(ventrik_carga_diferida INTERFACE delayimp)
+foreach(dll bcrypt crypt32 d3d9 imm32 iphlpapi psapi winmm ws2_32)
+  target_link_options(ventrik_carga_diferida INTERFACE /DELAYLOAD:${dll}.dll)
+endforeach()
+target_link_options(ventrik_carga_diferida INTERFACE /IGNORE:4199)
+
 add_library(ventrik_cliente_base STATIC
   src/client/arranque.cpp src/client/audio.cpp src/client/avisos.cpp src/client/buffer_voz.cpp src/client/canal_voz.cpp
   src/client/conexion.cpp src/client/cuando_suena.cpp src/client/prueba_de_audio.cpp
@@ -247,10 +256,13 @@ target_link_libraries(ventrik_interfaz PUBLIC ventrik_cliente_base imgui qrcodeg
 target_sources(ventrik_interfaz PRIVATE src/client/ui/protegido.cpp)
 
 add_executable(ventrik WIN32 src/client/main.cpp src/client/ventrik.rc)
-target_link_libraries(ventrik PRIVATE ventrik_interfaz)
+target_link_libraries(ventrik PRIVATE ventrik_interfaz ventrik_carga_diferida)
 
 add_executable(ventrik_servidor src/server/main.cpp)
-target_link_libraries(ventrik_servidor PRIVATE ventrik_servidor_base)
+target_link_libraries(ventrik_servidor PRIVATE ventrik_servidor_base ventrik_carga_diferida)
+
+add_executable(ventrik_relay src/relay/main.cpp)
+target_link_libraries(ventrik_relay PRIVATE ventrik_servidor_base ventrik_carga_diferida)
 
 add_executable(ventrik_sonidos tools/sonidos.cpp)
 target_link_libraries(ventrik_sonidos PRIVATE ventrik_cliente_base)
@@ -297,6 +309,10 @@ add_executable(ventrik_pruebas
   tests/prueba_niveles.cpp
   tests/prueba_miniaudio.cpp
   tests/prueba_miniupnpc.cpp
+  tests/prueba_modem_de_prueba.cpp
+  tests/prueba_carga_diferida.cpp
+  tests/prueba_sin_administrador.cpp
+  tests/prueba_firewall_y_relay.cpp
   tests/prueba_opus.cpp
   tests/prueba_pantallas.cpp
   tests/prueba_ventana_repintar.cpp
@@ -336,7 +352,7 @@ add_executable(ventrik_pruebas
   tests/datos.rc
   src/client/ventrik.rc)
 target_link_libraries(ventrik_pruebas PRIVATE
-  ventrik_servidor_base ventrik_interfaz doctest
+  ventrik_servidor_base ventrik_interfaz ventrik_carga_diferida doctest
   argon2 gsl imgui imgui_null libwebp mbedtls miniaudio miniupnpc opus
   rnnoise speexdsp sqlite stb_image miniz qrcodegen)
 target_sources(ventrik_pruebas PRIVATE tests/prueba_comprimidos.cpp)
@@ -344,4 +360,5 @@ target_sources(ventrik_pruebas PRIVATE tests/prueba_bajados_tipos.cpp tests/prue
 target_sources(ventrik_pruebas PRIVATE tests/prueba_motor_de_archivos.cpp tests/prueba_hilo_de_archivos.cpp
                tests/prueba_descargas.cpp)
 add_dependencies(ventrik_pruebas clamav_falso)
+add_dependencies(ventrik_pruebas ventrik_servidor ventrik_relay)
 add_test(NAME pruebas COMMAND ventrik_pruebas)

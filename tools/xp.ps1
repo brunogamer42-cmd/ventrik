@@ -8,6 +8,12 @@
     'wininet.dll', 'usp10.dll'
 )
 
+$dllDeCargaNormal = @(
+    'kernel32.dll', 'user32.dll', 'gdi32.dll', 'advapi32.dll', 'shell32.dll',
+    'ole32.dll', 'oleaut32.dll', 'rpcrt4.dll', 'comdlg32.dll',
+    'wldap32.dll', 'imagehlp.dll', 'ntdll.dll'
+)
+
 $soloDesdeVista = @(
     'GetTickCount64', 'InitializeSRWLock', 'AcquireSRWLockExclusive',
     'AcquireSRWLockShared', 'ReleaseSRWLockExclusive', 'ReleaseSRWLockShared',

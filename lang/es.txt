@@ -1140,3 +1140,4 @@ descargas_nota_solos = Solo se descargan solos las imágenes, el audio, el video
 descargas_carpeta_xp = Descargas de Ventrik
 seguridad_aviso_archivo_bloqueado = El antivirus bloqueó un archivo que subió {1}: {2} ({3}).
 seguridad_aviso_archivo_windows = El antivirus de Windows del servidor bloqueó un archivo que subió {1} ({2}).
+relay_uso = Uso: ventrik_relay. El relay de Ventrik todavía no atiende conexiones: llega en una versión próxima.
