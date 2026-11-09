@@ -30,6 +30,7 @@ constexpr std::uint32_t kSegundosPorMuestra = 5;
 constexpr std::size_t kTopeCaras = 2048;
 constexpr std::size_t kTopeFechas = 512;
 constexpr std::size_t kTopeAvisosDeSeguridad = 100;
+constexpr std::size_t kTopeComprobados = 4096;
 
 struct Muestra {
   std::uint32_t ping = 0;
@@ -141,9 +142,13 @@ struct PantallaServidor {
   std::uint32_t hoy = 0;
   std::uint32_t ayer = 0;
   std::vector<cliente::VistaDeArchivo> archivos;
+  std::vector<cliente::VistaDeArchivo> recordados;
+  std::set<protocolo::IdArchivo> comprobados;
   std::uint64_t tamano_maximo = 0;
   std::wstring por_abrir;
   bool por_abrir_sin_marca = false;
+  bool por_abrir_sin_huella = false;
+  bool por_abrir_cambio = false;
   DialogoProtegido protegido;
 };
 
@@ -156,6 +161,7 @@ struct Tarjeta {
   Boton boton = Boton::ninguno;
   std::wstring ruta;
   bool sin_marca = false;
+  bool sin_huella = false;
 };
 
 struct PedidoServidor {
@@ -178,6 +184,8 @@ struct PedidoServidor {
   std::optional<std::uint32_t> cancelar;
   std::optional<std::wstring> mostrar;
   std::optional<std::wstring> abrir;
+  bool abrir_sin_huella = false;
+  std::vector<protocolo::Adjunto> comprobar;
 };
 
 std::string nombre_tecla(Idioma idioma, std::uint8_t tecla);

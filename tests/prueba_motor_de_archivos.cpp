@@ -247,6 +247,8 @@ TEST_CASE("Una bajada recibe los pedazos en orden, comprueba la huella y recién
   REQUIRE(completa.size() == 1u);
   CHECK(completa[0].fase == cliente::Fase::lista);
   CHECK(completa[0].ruta == final_);
+  CHECK(completa[0].huella == adjunto.huella);
+  CHECK_FALSE(completa[0].sin_huella);
   CHECK(leer_todo(final_) == datos);
   CHECK(GetFileAttributesW((final_ + cliente::kExtensionParte).c_str()) == INVALID_FILE_ATTRIBUTES);
 }

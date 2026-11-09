@@ -20,9 +20,10 @@
 
 namespace ventrik::cliente {
 constexpr std::size_t kMaximoServidoresGuardados = 32;
-constexpr std::size_t kMaximoArchivoGuardados = 262144;
+constexpr std::size_t kMaximoArchivoGuardados = 655360;
 constexpr std::size_t kMaximoSubidasAMedias = 8;
 constexpr std::size_t kMaximoBajadasAMedias = 32;
+constexpr std::size_t kMaximoBajadasRecordadas = 256;
 constexpr std::size_t kMaximoBytesRuta = 1024;
 constexpr std::uint64_t kTopeBajadaSolaPorDia = 200 * protocolo::kMiB;
 constexpr std::array<std::uint64_t, 5> kTopesBajadaSola = {0, 5 * protocolo::kMiB, 10 * protocolo::kMiB,
@@ -145,6 +146,15 @@ struct TransferenciaGuardada {
   cifrado::Huella::Bytes huella_servidor{};
 };
 
+struct BajadaRecordada {
+  red::Direccion servidor;
+  cifrado::Huella::Bytes huella_servidor{};
+  protocolo::IdArchivo archivo{};
+  std::uint64_t tamano = 0;
+  protocolo::HuellaArchivo huella{};
+  std::string ruta;
+};
+
 struct AjustesDeVoz {
   std::vector<std::pair<std::uint32_t, std::uint8_t>> volumenes;
   std::vector<std::uint32_t> silenciados;
@@ -161,6 +171,7 @@ struct Guardados {
   std::vector<ServidorGuardado> servidores;
   std::map<std::uint16_t, std::vector<std::uint8_t>> ajustes;
   std::vector<TransferenciaGuardada> a_medias;
+  std::vector<BajadaRecordada> bajadas;
 };
 
 enum class LecturaGuardados { leidos, danados, version_nueva, error };
@@ -194,6 +205,11 @@ AjustesDeVoz ajustes_de_voz(const std::vector<PersonaGuardada>& personas,
 bool es_valida(const TransferenciaGuardada& transferencia);
 std::vector<TransferenciaGuardada> a_medias_de(const Guardados& guardados, const ServidorGuardado& servidor);
 void poner_a_medias(Guardados& guardados, const ServidorGuardado& servidor, std::vector<TransferenciaGuardada> nuevas);
+bool es_valida(const BajadaRecordada& bajada);
+const BajadaRecordada* bajada_de(const Guardados& guardados, const ServidorGuardado& servidor,
+                                 const protocolo::IdArchivo& archivo);
+bool recordar_bajada(Guardados& guardados, const ServidorGuardado& servidor, BajadaRecordada bajada);
+bool olvidar_bajada(Guardados& guardados, const ServidorGuardado& servidor, const protocolo::IdArchivo& archivo);
 std::uint64_t tope_de_bajada_sola(const Guardados& guardados);
 std::uint32_t velocidad_de(const Guardados& guardados, Ajuste ajuste);
 

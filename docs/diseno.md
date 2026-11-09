@@ -765,6 +765,7 @@ Como cualquiera puede abrir un servidor, uno malicioso puede mandar datos armado
 | --- | --- |
 | Imágenes, GIFs y stickers armados | Se decodifican en un proceso aparte con permisos recortados (token restringido y objeto de trabajo de Windows, que existen desde XP). En modo Rendimiento no se decodifica nada |
 | Archivos peligrosos (.exe, .bat, .scr, .lnk) | Aviso antes de abrirlos. Se marcan como "descargados de internet" (Mark of the Web) para que Windows también avise |
+| Archivos ya bajados | Ventrik recuerda cada archivo que bajó (en qué servidor, dónde quedó, su huella SHA-256 y su tamaño). Antes de mostrarlo como descargado y antes de abrirlo comprueba la huella. Si no coincide, avisa y no lo abre. Si no puede leer el archivo, se guía por nombre y tamaño y avisa |
 | Nombres disfrazados con Unicode | Se quitan los caracteres invisibles y de dirección de texto, así `foto[RLO]gpj.exe` no se ve como `fotoexe.jpg`. El servidor rechaza nombres que se vean iguales a otro |
 | DLL falsas junto al programa | Todo va dentro del .exe, salvo ClamAV y 7-Zip, cuyos archivos se comprueban con sus huellas fijas antes de usarlos. Las DLL de Windows se cargan con ruta completa |
 | Enlaces en el chat | Se muestra la dirección real antes de abrir y nunca se abren solos |

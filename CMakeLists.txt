@@ -231,6 +231,7 @@ target_sources(ventrik_cliente_base PRIVATE src/client/voz_primero.cpp)
 target_sources(ventrik_cliente_base PRIVATE src/client/comprimidos.cpp src/client/lista_de_7zip.cpp)
 target_sources(ventrik_cliente_base PRIVATE src/client/descargas.cpp src/client/motor_de_archivos.cpp
                src/client/hilo_de_archivos.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/bajados.cpp)
 target_link_libraries(ventrik_cliente_base PUBLIC ventrik_comun psapi opus miniaudio winmm rnnoise speexdsp ole32 miniz jsmn
                       comdlg32)
 add_library(ventrik_interfaz STATIC
@@ -274,6 +275,7 @@ add_executable(ventrik_pruebas
   tests/prueba_entrar.cpp
   tests/prueba_estres.cpp
   tests/prueba_guardados.cpp
+  tests/prueba_bajadas_guardadas.cpp
   tests/prueba_hostear.cpp
   tests/prueba_gsl.cpp
   tests/prueba_huella.cpp
@@ -328,6 +330,7 @@ target_link_libraries(ventrik_pruebas PRIVATE
   argon2 gsl imgui imgui_null libwebp mbedtls miniaudio miniupnpc opus
   rnnoise speexdsp sqlite stb_image miniz qrcodegen)
 target_sources(ventrik_pruebas PRIVATE tests/prueba_comprimidos.cpp)
+target_sources(ventrik_pruebas PRIVATE tests/prueba_bajados_tipos.cpp tests/prueba_bajados.cpp)
 target_sources(ventrik_pruebas PRIVATE tests/prueba_motor_de_archivos.cpp tests/prueba_hilo_de_archivos.cpp
                tests/prueba_descargas.cpp)
 add_dependencies(ventrik_pruebas clamav_falso)

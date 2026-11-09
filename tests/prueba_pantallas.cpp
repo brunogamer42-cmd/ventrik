@@ -3763,3 +3763,233 @@ TEST_CASE("banco de las tarjetas de archivos" * doctest::skip()) {
           << std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - desde).count() / 1000
           << " us por cuadro, " << ImGui::GetDrawData()->TotalVtxCount << " vertices");
 }
+
+TEST_CASE("Un archivo ya bajado se pide comprobar una sola vez, su tarjeta sale de lo recordado y avisa si cambió o no está") {
+  using ventrik::cliente::Falla;
+  using ventrik::cliente::Fase;
+  const auto es = ventrik::elegir_idioma("es");
+  Adjunto adjunto{};
+  adjunto.id.fill(1);
+  adjunto.nombre = "foto.png";
+  adjunto.tamano = 4096;
+  adjunto.marca = static_cast<std::uint8_t>(EstadoArchivo::analizado);
+  ventrik::cliente::VistaDeArchivo vista{};
+  vista.archivo = adjunto.id;
+  vista.tamano = 4096;
+  vista.fase = Fase::comprobando;
+  auto tarjeta = ui::tarjeta_de(es, &adjunto, &vista);
+  CHECK(tarjeta.detalle == "Comprobando el archivo\xE2\x80\xA6");
+  CHECK(tarjeta.boton == ui::Boton::ninguno);
+  CHECK(tarjeta.ruta.empty());
+  vista.fase = Fase::fallo;
+  vista.falla = Falla::cambio_en_la_carpeta;
+  tarjeta = ui::tarjeta_de(es, &adjunto, &vista);
+  CHECK(tarjeta.detalle == "El archivo de tu carpeta cambi\xC3\xB3: no es el que bajaste");
+  CHECK(tarjeta.boton == ui::Boton::descargar);
+  CHECK(tarjeta.color == ui::color::amarillo);
+  CHECK(tarjeta.ruta.empty());
+  vista.falla = Falla::no_esta_en_la_carpeta;
+  tarjeta = ui::tarjeta_de(es, &adjunto, &vista);
+  CHECK(tarjeta.detalle == "Ya no est\xC3\xA1 en tu carpeta de descargas");
+  CHECK(tarjeta.boton == ui::Boton::descargar);
+  CHECK(tarjeta.color == ui::color::apagado);
+  vista.falla = Falla::huella_distinta;
+  CHECK(ui::tarjeta_de(es, &adjunto, &vista).color == ui::color::rojo);
+  vista.fase = Fase::lista;
+  vista.falla = Falla::ninguna;
+  vista.ruta = L"C:\\x\\foto.png";
+  vista.sin_huella = true;
+  tarjeta = ui::tarjeta_de(es, &adjunto, &vista);
+  CHECK(tarjeta.sin_huella);
+  CHECK(tarjeta.color == ui::color::amarillo);
+  CHECK(tarjeta.detalle ==
+        "4 KB, descargado \xC2\xB7 No se pudo comprobar la huella: solo coinciden nombre y tama\xC3\xB1o");
+  CHECK(tarjeta.boton == ui::Boton::mostrar);
+  CHECK(tarjeta.ruta == L"C:\\x\\foto.png");
+  vista.sin_huella = false;
+  CHECK_FALSE(ui::tarjeta_de(es, &adjunto, &vista).sin_huella);
+
+  SinPantalla sin_pantalla(1.0f, ImVec2(1376, 768));
+  const auto preparar = [](EstadoArchivo estado) {
+    auto sala = sala_con_archivos(2);
+    EstadoDeArchivo cambio;
+    cambio.archivo.fill(2);
+    cambio.canal = 1;
+    cambio.estado = static_cast<std::uint8_t>(estado);
+    sala.aplicar(cambio);
+    return sala;
+  };
+  const auto pedidos_en = [&sin_pantalla](ventrik::cliente::Sala& sala, ui::PantallaServidor& pantalla) {
+    std::vector<Adjunto> pedidos;
+    for (int i = 0; i < 4; ++i) {
+      const auto pedido = sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+      pedidos.insert(pedidos.end(), pedido.comprobar.begin(), pedido.comprobar.end());
+    }
+    return pedidos;
+  };
+  auto bloqueada = preparar(EstadoArchivo::bloqueado);
+  auto pantalla_bloqueada = pantalla_servidor();
+  pantalla_bloqueada.tamano_maximo = 500ull * 1024 * 1024;
+  CHECK(pedidos_en(bloqueada, pantalla_bloqueada).empty());
+  auto borrada = preparar(EstadoArchivo::ya_no_esta);
+  auto pantalla_borrada = pantalla_servidor();
+  pantalla_borrada.tamano_maximo = 500ull * 1024 * 1024;
+  CHECK(pedidos_en(borrada, pantalla_borrada).size() == 1u);
+  auto sala = preparar(EstadoArchivo::analizado);
+  auto pantalla = pantalla_servidor();
+  pantalla.tamano_maximo = 500ull * 1024 * 1024;
+  const auto pedidos = pedidos_en(sala, pantalla);
+  REQUIRE(pedidos.size() == 1u);
+  CHECK(pedidos[0].id[0] == 2);
+  CHECK(pantalla.comprobados.count(pedidos[0].id) == 1u);
+
+  const ImVec2 desde(380, 380);
+  const ImVec2 hasta(760, 665);
+  const auto dibujar = [&] {
+    for (int i = 0; i < 3; ++i) {
+      sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+    }
+  };
+  ventrik::cliente::VistaDeArchivo recordada{};
+  recordada.canal = 1;
+  recordada.archivo.emplace();
+  recordada.archivo->fill(2);
+  recordada.nombre = "juego.exe";
+  recordada.tamano = 24690;
+  recordada.hecho = 24690;
+  recordada.fase = Fase::lista;
+  recordada.ruta = L"C:\\x\\juego.exe";
+  recordada.huella.fill(3);
+  pantalla.recordados = {recordada};
+  dibujar();
+  REQUIRE(tocar_hasta(sin_pantalla, pantalla, sala, desde, hasta, 6,
+                      [&pantalla](const ui::PedidoServidor&) { return !pantalla.por_abrir.empty(); }));
+  CHECK(pantalla.por_abrir == L"C:\\x\\juego.exe");
+  sin_pantalla.apretar(ImGuiKey_Escape);
+  dibujar();
+  CHECK(pantalla.por_abrir.empty());
+
+  auto en_curso = recordada;
+  en_curso.id = 77;
+  en_curso.fase = Fase::pasando;
+  en_curso.hecho = 1000;
+  en_curso.ruta.clear();
+  pantalla.archivos = {en_curso};
+  dibujar();
+  const auto cancelar = tocar_hasta(sin_pantalla, pantalla, sala, desde, hasta, 8,
+                                    [](const ui::PedidoServidor& p) { return p.cancelar.has_value(); });
+  REQUIRE(cancelar);
+  CHECK(*cancelar->cancelar == 77u);
+
+  auto terminada = recordada;
+  terminada.id = 77;
+  auto cambiada = recordada;
+  cambiada.fase = Fase::fallo;
+  cambiada.falla = Falla::cambio_en_la_carpeta;
+  cambiada.ruta.clear();
+  pantalla.archivos = {terminada};
+  pantalla.recordados = {cambiada};
+  dibujar();
+  const auto bajar = tocar_hasta(sin_pantalla, pantalla, sala, desde, hasta, 8,
+                                 [](const ui::PedidoServidor& p) { return p.bajar.has_value(); });
+  REQUIRE(bajar);
+  CHECK(bajar->bajar->first.id[0] == 2);
+
+  auto nueva = en_curso;
+  nueva.id = 78;
+  pantalla.recordados.clear();
+  pantalla.archivos = {terminada, nueva};
+  dibujar();
+  const auto la_ultima = tocar_hasta(sin_pantalla, pantalla, sala, desde, hasta, 8,
+                                     [](const ui::PedidoServidor& p) { return p.cancelar.has_value(); });
+  REQUIRE(la_ultima);
+  CHECK(*la_ultima->cancelar == 78u);
+}
+
+TEST_CASE("Si un archivo ya bajado cambió o no se pudo comprobar, el aviso lo dice y solo abre lo que se aceptó") {
+  using ventrik::cliente::Fase;
+  SinPantalla sin_pantalla(1.0f, ImVec2(1376, 768));
+  auto sala = sala_con_archivos(2);
+  EstadoDeArchivo analizado;
+  analizado.archivo.fill(2);
+  analizado.canal = 1;
+  analizado.estado = static_cast<std::uint8_t>(EstadoArchivo::analizado);
+  sala.aplicar(analizado);
+  auto pantalla = pantalla_servidor();
+  pantalla.tamano_maximo = 500ull * 1024 * 1024;
+  const auto dibujar = [&] {
+    for (int i = 0; i < 3; ++i) {
+      sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+    }
+  };
+  dibujar();
+  pantalla.por_abrir = L"C:\\x\\foto.png";
+  pantalla.por_abrir_cambio = true;
+  sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+  bool abrio = false;
+  REQUIRE(tocar_hasta(sin_pantalla, pantalla, sala, ImVec2(480, 300), ImVec2(900, 560), 8,
+                      [&](const ui::PedidoServidor& p) {
+                        abrio = abrio || p.abrir.has_value();
+                        return pantalla.por_abrir.empty();
+                      }));
+  CHECK_FALSE(abrio);
+  CHECK_FALSE(pantalla.por_abrir_cambio);
+  pantalla.por_abrir = L"C:\\x\\foto.png";
+  pantalla.por_abrir_cambio = true;
+  sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+  sin_pantalla.apretar(ImGuiKey_Escape);
+  CHECK_FALSE(sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5)).abrir);
+  CHECK_FALSE(sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5)).abrir);
+  CHECK(pantalla.por_abrir.empty());
+  CHECK_FALSE(pantalla.por_abrir_cambio);
+
+  ventrik::cliente::VistaDeArchivo vista{};
+  vista.canal = 1;
+  vista.id = 77;
+  vista.archivo.emplace();
+  vista.archivo->fill(2);
+  vista.nombre = "foto.png";
+  vista.tamano = 4096;
+  vista.hecho = 4096;
+  vista.fase = Fase::lista;
+  vista.ruta = L"C:\\x\\foto.png";
+  vista.huella.fill(5);
+  vista.sin_huella = true;
+  pantalla.recordados = {vista};
+  dibujar();
+  REQUIRE(tocar_hasta(sin_pantalla, pantalla, sala, ImVec2(380, 380), ImVec2(760, 665), 6,
+                      [&pantalla](const ui::PedidoServidor&) { return !pantalla.por_abrir.empty(); }));
+  CHECK(pantalla.por_abrir_sin_huella);
+  CHECK_FALSE(pantalla.por_abrir_sin_marca);
+  CHECK_FALSE(pantalla.por_abrir_cambio);
+  const auto abrir = tocar_hasta(sin_pantalla, pantalla, sala, ImVec2(480, 300), ImVec2(900, 560), 8,
+                                 [](const ui::PedidoServidor& p) { return p.abrir.has_value(); });
+  REQUIRE(abrir);
+  CHECK(*abrir->abrir == L"C:\\x\\foto.png");
+  CHECK(abrir->abrir_sin_huella);
+  sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+  CHECK(pantalla.por_abrir.empty());
+  CHECK_FALSE(pantalla.por_abrir_sin_huella);
+
+  vista.sin_huella = false;
+  pantalla.recordados = {vista};
+  dibujar();
+  const auto directo = tocar_hasta(sin_pantalla, pantalla, sala, ImVec2(380, 380), ImVec2(760, 665), 6,
+                                   [](const ui::PedidoServidor& p) { return p.abrir.has_value(); });
+  REQUIRE(directo);
+  CHECK(*directo->abrir == L"C:\\x\\foto.png");
+  CHECK_FALSE(directo->abrir_sin_huella);
+  CHECK(pantalla.por_abrir.empty());
+
+  vista.sin_huella = true;
+  vista.sin_marca = true;
+  pantalla.recordados = {vista};
+  dibujar();
+  REQUIRE(tocar_hasta(sin_pantalla, pantalla, sala, ImVec2(380, 380), ImVec2(760, 665), 6,
+                      [&pantalla](const ui::PedidoServidor&) { return !pantalla.por_abrir.empty(); }));
+  CHECK(pantalla.por_abrir_sin_huella);
+  CHECK(pantalla.por_abrir_sin_marca);
+  sin_pantalla.apretar(ImGuiKey_Escape);
+  dibujar();
+  CHECK(pantalla.por_abrir.empty());
+}

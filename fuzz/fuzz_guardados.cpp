@@ -25,11 +25,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
     exigir(guardados.servidores.empty() && guardados.nombre.empty() && guardados.tecla_hablar == 0 &&
            !guardados.por_voz && guardados.sensibilidad == ventrik::cliente::kSensibilidadPorDefecto &&
            guardados.silencio == 0 && guardados.volumen_microfono == ventrik::cliente::kVolumenPorDefecto &&
-           guardados.volumen_salida == ventrik::cliente::kVolumenPorDefecto && guardados.ajustes.empty());
+           guardados.volumen_salida == ventrik::cliente::kVolumenPorDefecto && guardados.ajustes.empty() &&
+           guardados.bajadas.empty());
     return 0;
   }
   const std::vector<std::uint8_t> armado = ventrik::cliente::armar_guardados(guardados);
-  if (entrada[4] != 10) {
+  if (entrada[4] != 11) {
     ventrik::cliente::Guardados de_nuevo;
     exigir(ventrik::cliente::leer_guardados(armado, de_nuevo) == ventrik::cliente::LecturaGuardados::leidos &&
            ventrik::cliente::armar_guardados(de_nuevo) == armado);
@@ -51,6 +52,29 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
     exigir(copia.a_medias.size() <= ventrik::cliente::kMaximoSubidasAMedias + ventrik::cliente::kMaximoBajadasAMedias);
     const bool sin_huella = servidor.huella == ventrik::cifrado::Huella::Bytes{};
     exigir(ventrik::cliente::a_medias_de(copia, servidor).size() == (sin_huella ? 0 : suyas.size()));
+    exigir(!ventrik::cliente::armar_guardados(copia).empty());
+  }
+  {
+    auto copia = guardados;
+    for (const auto& bajada : guardados.bajadas) {
+      exigir(ventrik::cliente::es_valida(bajada));
+      for (const auto& servidor : guardados.servidores) {
+        if (!(servidor.direccion == bajada.servidor)) {
+          continue;
+        }
+        const auto* hallada = ventrik::cliente::bajada_de(copia, servidor, bajada.archivo);
+        exigir(hallada == nullptr || hallada->archivo == bajada.archivo);
+        ventrik::cliente::recordar_bajada(copia, servidor, bajada);
+        exigir(copia.bajadas.size() <= ventrik::cliente::kMaximoBajadasRecordadas);
+      }
+    }
+    exigir(!ventrik::cliente::armar_guardados(copia).empty());
+    for (const auto& bajada : guardados.bajadas) {
+      for (const auto& servidor : guardados.servidores) {
+        ventrik::cliente::olvidar_bajada(copia, servidor, bajada.archivo);
+        exigir(ventrik::cliente::bajada_de(copia, servidor, bajada.archivo) == nullptr);
+      }
+    }
     exigir(!ventrik::cliente::armar_guardados(copia).empty());
   }
   for (auto& servidor : guardados.servidores) {

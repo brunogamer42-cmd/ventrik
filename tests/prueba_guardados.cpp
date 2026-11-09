@@ -45,7 +45,14 @@ Guardados ejemplo() {
   return guardados;
 }
 
+std::vector<std::uint8_t> a_la_10(std::vector<std::uint8_t> bytes) {
+  bytes[4] = 10;
+  bytes.resize(bytes.size() - 2);
+  return bytes;
+}
+
 std::vector<std::uint8_t> a_la_9(std::vector<std::uint8_t> bytes) {
+  bytes = a_la_10(std::move(bytes));
   bytes[4] = 9;
   bytes.pop_back();
   bytes.erase(bytes.end() - 2 - 12, bytes.end() - 2);
@@ -103,7 +110,7 @@ TEST_CASE("el archivo de servidores rechaza lo que no armó Ventrik") {
   marca[0] ^= 1;
   CHECK(leer_sin_tocar(marca) == LecturaGuardados::danados);
   auto version = bien;
-  version[4] = 11;
+  version[4] = 12;
   CHECK(leer_sin_tocar(version) == LecturaGuardados::version_nueva);
   version[4] = 0;
   CHECK(leer_sin_tocar(version) == LecturaGuardados::danados);
@@ -162,8 +169,8 @@ TEST_CASE("una lista de la versión 3 se lee sin silencio y con los volúmenes a
   CHECK(leidos.volumen_microfono == ventrik::cliente::kVolumenPorDefecto);
   CHECK(leidos.volumen_salida == ventrik::cliente::kVolumenPorDefecto);
   const auto nuevo = armar_guardados(leidos);
-  REQUIRE(nuevo.size() == escritor.datos().size() + 6);
-  CHECK(nuevo[4] == 10);
+  REQUIRE(nuevo.size() == escritor.datos().size() + 8);
+  CHECK(nuevo[4] == 11);
   CHECK(nuevo[9] == 0);
   CHECK(nuevo[10] == 100);
   CHECK(nuevo[11] == 100);
@@ -182,8 +189,8 @@ TEST_CASE("una lista de la versión 2 se lee con la tecla para hablar y la sensi
   CHECK_FALSE(leidos.por_voz);
   CHECK(leidos.sensibilidad == ventrik::cliente::kSensibilidadPorDefecto);
   const auto nuevo = armar_guardados(leidos);
-  REQUIRE(nuevo.size() == escritor.datos().size() + 8);
-  CHECK(nuevo[4] == 10);
+  REQUIRE(nuevo.size() == escritor.datos().size() + 10);
+  CHECK(nuevo[4] == 11);
   CHECK(nuevo[7] == 0);
   CHECK(nuevo[8] == ventrik::cliente::kSensibilidadPorDefecto);
 }
@@ -282,9 +289,9 @@ TEST_CASE("una lista de la versión 1 se lee con sus servidores y sin lo leído"
   CHECK(leidos.servidores[0].nombre == "Tano");
   CHECK(leidos.servidores[0].leidos.empty());
   const auto nuevo = armar_guardados(leidos);
-  REQUIRE(nuevo.size() == escritor.datos().size() + 36 + Huella::kBytes);
+  REQUIRE(nuevo.size() == escritor.datos().size() + 38 + Huella::kBytes);
   CHECK(leidos.servidores[0].original == viejo.huella);
-  CHECK(nuevo[4] == 10);
+  CHECK(nuevo[4] == 11);
   auto con_leidos = escritor.datos();
   con_leidos.push_back(0);
   CHECK(leer_sin_tocar(con_leidos) == LecturaGuardados::danados);
@@ -349,7 +356,7 @@ TEST_CASE("el volumen de cada persona se guarda por servidor y por nombre, hasta
   CHECK(leidos.servidores[1].personas[1].volumen == 150);
   CHECK(armar_guardados(leidos) == bytes);
   auto silenciada_mal = bytes;
-  silenciada_mal[silenciada_mal.size() - 17 - Huella::kBytes] = 2;
+  silenciada_mal[silenciada_mal.size() - 2 - 17 - Huella::kBytes] = 2;
   CHECK(leer_sin_tocar(silenciada_mal) == LecturaGuardados::danados);
 
   std::vector<PersonaGuardada> personas;
@@ -414,7 +421,7 @@ TEST_CASE("los avisos de cada servidor se guardan con sus canales, y lo fuera de
   sin_armar([](auto& a) { a.canales = {{0, {}}}; });
   sin_armar([](auto& a) { a.canales.assign(ventrik::protocolo::kMaximoCanales + 1, {}); });
 
-  const std::size_t fin = bytes.size() - Huella::kBytes - 12 - 1;
+  const std::size_t fin = bytes.size() - 2 - Huella::kBytes - 12 - 1;
   auto avisar_mal = bytes;
   avisar_mal[fin - 16 - 2 * 14 + 9] = 4;
   CHECK(leer_sin_tocar(avisar_mal) == LecturaGuardados::danados);
@@ -560,7 +567,7 @@ TEST_CASE("los ajustes van por clave: se guardan en orden, se conservan los que 
   guardados.ajustes[900] = {1, 2, 3};
   const auto bytes = armar_guardados(guardados);
   REQUIRE_FALSE(bytes.empty());
-  CHECK(bytes[4] == 10);
+  CHECK(bytes[4] == 11);
   Guardados leidos;
   REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
   CHECK(leidos.ajustes == guardados.ajustes);
@@ -586,7 +593,7 @@ TEST_CASE("los ajustes van por clave: se guardan en orden, se conservan los que 
   CHECK(armar_guardados(fuera).empty());
 
   auto desordenado = bytes;
-  const std::size_t bloque = bytes.size() - (2 + 3 * 4 + 1 + 1 + 3 + 1);
+  const std::size_t bloque = bytes.size() - (2 + 3 * 4 + 1 + 1 + 3 + 1 + 2);
   REQUIRE(desordenado[bloque] == 3);
   std::swap(desordenado[bloque + 2], desordenado[bloque + 2 + 5]);
   CHECK(leer_sin_tocar(desordenado) == LecturaGuardados::danados);
@@ -716,7 +723,7 @@ TEST_CASE("programa.dat versión 10 guarda las transferencias a medias, hasta 8 
   guardados.a_medias = originales;
   const auto bytes = armar_guardados(guardados);
   REQUIRE_FALSE(bytes.empty());
-  CHECK(bytes[4] == 10);
+  CHECK(bytes[4] == 11);
   Guardados leidos;
   REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
   CHECK(armar_guardados(leidos) == bytes);

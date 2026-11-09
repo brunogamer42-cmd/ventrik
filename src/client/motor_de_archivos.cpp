@@ -119,7 +119,7 @@ std::vector<VistaDeArchivo> MotorDeArchivos::vistas() const {
     if (!t.base) {
       lista.push_back(
           {t.id, t.subida, t.canal, t.archivo, t.nombre, t.tamano, t.hecho, t.fase, t.falla, t.motivo, t.estado, t.ruta,
-           t.sin_marca});
+           t.sin_marca, t.huella});
     }
   }
   return lista;

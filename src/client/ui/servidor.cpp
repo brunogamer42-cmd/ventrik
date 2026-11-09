@@ -1112,6 +1112,18 @@ class Dibujo {
     }
     const ImVec2 donde(texto_x, y + px(20) + alto_texto + (guardado.texto.empty() ? px(4) : px(8)));
     const cliente::VistaDeArchivo* vista = vista_de(guardado.adjunto->id);
+    if (vista == nullptr) {
+      const auto marca = protocolo::marca_para_mostrar(guardado.adjunto->marca);
+      if ((protocolo::esta_publicado(marca) || marca == protocolo::EstadoArchivo::ya_no_esta ||
+           marca == protocolo::EstadoArchivo::por_borrar) &&
+          pantalla_.comprobados.count(guardado.adjunto->id) == 0) {
+        if (pantalla_.comprobados.size() >= kTopeComprobados) {
+          pantalla_.comprobados.clear();
+        }
+        pantalla_.comprobados.insert(guardado.adjunto->id);
+        pedido_.comprobar.push_back(*guardado.adjunto);
+      }
+    }
     const Tarjeta datos = tarjeta_de(pantalla_.idioma, &*guardado.adjunto, vista);
     ImGui::PushID(static_cast<int>(i));
     const Boton tocado = tarjeta(donde, "##archivo", guardado.adjunto->nombre, datos);
@@ -1126,12 +1138,21 @@ class Dibujo {
   }
 
   const cliente::VistaDeArchivo* vista_de(const protocolo::IdArchivo& archivo) const {
+    const cliente::VistaDeArchivo* motor = nullptr;
     for (const cliente::VistaDeArchivo& vista : pantalla_.archivos) {
+      if (vista.archivo && *vista.archivo == archivo) {
+        motor = &vista;
+      }
+    }
+    if (motor != nullptr && (motor->subida || motor->fase != cliente::Fase::lista)) {
+      return motor;
+    }
+    for (const cliente::VistaDeArchivo& vista : pantalla_.recordados) {
       if (vista.archivo && *vista.archivo == archivo) {
         return &vista;
       }
     }
-    return nullptr;
+    return motor;
   }
 
   std::vector<const cliente::VistaDeArchivo*> pendientes(const cliente::Chat& chat) const {
@@ -1205,9 +1226,11 @@ class Dibujo {
       const bool tocado = ImGui::InvisibleButton("##nombre", ImVec2(std::max(px(1), fin - x), px(22)));
       ImGui::PopID();
       const bool peligroso = tocado && cliente::es_peligroso_en_windows(datos.ruta);
-      if (tocado && (peligroso || datos.sin_marca)) {
+      if (tocado && (peligroso || datos.sin_marca || datos.sin_huella)) {
         pantalla_.por_abrir = datos.ruta;
-        pantalla_.por_abrir_sin_marca = !peligroso;
+        pantalla_.por_abrir_sin_huella = datos.sin_huella;
+        pantalla_.por_abrir_sin_marca = !peligroso && datos.sin_marca;
+        pantalla_.por_abrir_cambio = false;
       } else if (tocado) {
         pedido_.abrir = datos.ruta;
       }
@@ -1238,9 +1261,28 @@ class Dibujo {
     if (!ImGui::IsPopupOpen("##peligroso")) {
       ImGui::OpenPopup("##peligroso");
     }
-    const std::string cuerpo =
-        con_datos(t(pantalla_.por_abrir_sin_marca ? Clave::archivo_sin_marca_texto : Clave::archivo_peligroso_texto),
-                  {cliente::nombre_de_ruta(pantalla_.por_abrir)});
+    const Clave clave_titulo = pantalla_.por_abrir_cambio       ? Clave::archivo_cambio_titulo
+                               : pantalla_.por_abrir_sin_huella ? Clave::archivo_sin_huella_titulo
+                               : pantalla_.por_abrir_sin_marca  ? Clave::archivo_sin_marca_titulo
+                                                                : Clave::archivo_peligroso_titulo;
+    const std::string nombre = cliente::nombre_de_ruta(pantalla_.por_abrir);
+    std::string cuerpo;
+    if (pantalla_.por_abrir_cambio) {
+      cuerpo = con_datos(t(Clave::archivo_cambio_texto), {nombre});
+    } else if (pantalla_.por_abrir_sin_huella) {
+      cuerpo = con_datos(t(Clave::archivo_sin_huella_texto), {nombre}) + " ";
+      if (cliente::es_peligroso_en_windows(pantalla_.por_abrir)) {
+        cuerpo += con_datos(t(Clave::archivo_peligroso_texto), {nombre});
+      } else if (pantalla_.por_abrir_sin_marca) {
+        cuerpo += con_datos(t(Clave::archivo_sin_marca_texto), {nombre});
+      } else {
+        cuerpo += std::string(t(Clave::archivo_confiar));
+      }
+    } else if (pantalla_.por_abrir_sin_marca) {
+      cuerpo = con_datos(t(Clave::archivo_sin_marca_texto), {nombre});
+    } else {
+      cuerpo = con_datos(t(Clave::archivo_peligroso_texto), {nombre});
+    }
     const float ancho = px(420);
     const float interior = ancho - px(40);
     const float alto = px(20) + px(36) + alto_envuelto(cuerpo, interior) + px(20) + px(medida::alto_principal) + px(20);
@@ -1254,30 +1296,40 @@ class Dibujo {
     const ImVec2 desde = ImGui::GetWindowPos();
     triangulos(*ImGui::GetWindowDrawList(), desde, ImVec2(desde.x + ancho, desde.y + alto));
     const float x = desde.x + px(20);
-    escribir_cortado(ImVec2(x, desde.y + px(20)), interior,
-                     t(pantalla_.por_abrir_sin_marca ? Clave::archivo_sin_marca_titulo : Clave::archivo_peligroso_titulo),
-                     color::texto, Letra::titulo, medida::letra_tarjeta);
+    escribir_cortado(ImVec2(x, desde.y + px(20)), interior, t(clave_titulo), color::texto, Letra::titulo,
+                     medida::letra_tarjeta);
     escribir_envuelto(ImVec2(x, desde.y + px(56)), cuerpo, color::texto2, interior);
     const float alto_boton = px(medida::alto_principal);
-    const float ancho_abrir = ancho_boton(t(Clave::archivo_abrir), Estilo::principal);
-    const float ancho_cancelar = ancho_boton(t(Clave::inicio_cancelar), Estilo::contorneado);
     const float pie = desde.y + alto - px(20) - alto_boton;
-    const float x_cancelar = desde.x + ancho - px(20) - ancho_cancelar;
-    ImGui::SetCursorScreenPos(ImVec2(x_cancelar - px(10) - ancho_abrir, pie));
-    const bool abrir =
-        boton("##peligroso_abrir", t(Clave::archivo_abrir), Estilo::principal, ImVec2(ancho_abrir, alto_boton));
-    ImGui::SetCursorScreenPos(ImVec2(x_cancelar, pie));
-    const bool cancelar =
-        boton("##peligroso_cancelar", t(Clave::inicio_cancelar), Estilo::contorneado,
-              ImVec2(ancho_cancelar, alto_boton)) ||
-        ImGui::IsKeyPressed(ImGuiKey_Escape);
+    bool abrir = false;
+    bool cancelar = false;
+    if (pantalla_.por_abrir_cambio) {
+      const std::string_view entendido = t(Clave::seguridad_entendido);
+      const float ancho_entendido = ancho_boton(entendido, Estilo::principal);
+      ImGui::SetCursorScreenPos(ImVec2(desde.x + ancho - px(20) - ancho_entendido, pie));
+      cancelar = boton("##cambio_entendido", entendido, Estilo::principal, ImVec2(ancho_entendido, alto_boton)) ||
+                 ImGui::IsKeyPressed(ImGuiKey_Escape);
+    } else {
+      const float ancho_abrir = ancho_boton(t(Clave::archivo_abrir), Estilo::principal);
+      const float ancho_cancelar = ancho_boton(t(Clave::inicio_cancelar), Estilo::contorneado);
+      const float x_cancelar = desde.x + ancho - px(20) - ancho_cancelar;
+      ImGui::SetCursorScreenPos(ImVec2(x_cancelar - px(10) - ancho_abrir, pie));
+      abrir = boton("##peligroso_abrir", t(Clave::archivo_abrir), Estilo::principal, ImVec2(ancho_abrir, alto_boton));
+      ImGui::SetCursorScreenPos(ImVec2(x_cancelar, pie));
+      cancelar = boton("##peligroso_cancelar", t(Clave::inicio_cancelar), Estilo::contorneado,
+                       ImVec2(ancho_cancelar, alto_boton)) ||
+                 ImGui::IsKeyPressed(ImGuiKey_Escape);
+    }
     if (abrir) {
       pedido_.abrir = pantalla_.por_abrir;
+      pedido_.abrir_sin_huella = pantalla_.por_abrir_sin_huella;
     }
     if (abrir || cancelar) {
       cerrar_ventana_emergente();
       pantalla_.por_abrir.clear();
       pantalla_.por_abrir_sin_marca = false;
+      pantalla_.por_abrir_sin_huella = false;
+      pantalla_.por_abrir_cambio = false;
     }
     ImGui::EndPopup();
   }
@@ -1802,6 +1854,10 @@ Tarjeta tarjeta_de(Idioma idioma, const protocolo::Adjunto* adjunto, const clien
         return std::string(texto(idioma, Clave::tarjeta_nombre));
       case cliente::Falla::windows_lo_bloqueo:
         return std::string(texto(idioma, Clave::tarjeta_windows));
+      case cliente::Falla::cambio_en_la_carpeta:
+        return std::string(texto(idioma, Clave::tarjeta_cambio));
+      case cliente::Falla::no_esta_en_la_carpeta:
+        return std::string(texto(idioma, Clave::tarjeta_no_esta_en_la_carpeta));
       default:
         return std::string(texto(idioma, Clave::tarjeta_disco));
     }
@@ -1835,6 +1891,9 @@ Tarjeta tarjeta_de(Idioma idioma, const protocolo::Adjunto* adjunto, const clien
         case cliente::Fase::pasando:
           avance(*vista);
           break;
+        case cliente::Fase::comprobando:
+          poner(Clave::tarjeta_comprobando, Boton::ninguno);
+          break;
         case cliente::Fase::lista:
           t.detalle = con_marca(con_datos(texto(idioma, Clave::tarjeta_bajado), {tam}), adjunto->marca);
           t.boton = vista->ruta.empty() ? Boton::ninguno : Boton::mostrar;
@@ -1844,13 +1903,20 @@ Tarjeta tarjeta_de(Idioma idioma, const protocolo::Adjunto* adjunto, const clien
             t.color = color::amarillo;
             t.sin_marca = true;
           }
+          if (vista->sin_huella) {
+            t.detalle = con_datos(texto(idioma, Clave::tarjeta_sin_huella), {t.detalle});
+            t.color = color::amarillo;
+            t.sin_huella = true;
+          }
           break;
         case cliente::Fase::fallo:
           if (vista->falla == cliente::Falla::rechazada && vista->motivo == protocolo::MotivoNegado::ya_no_esta) {
             poner(Clave::tarjeta_ya_no_esta, Boton::ninguno);
           } else {
             t.detalle = de_falla(*vista);
-            t.color = color::rojo;
+            t.color = vista->falla == cliente::Falla::cambio_en_la_carpeta      ? color::amarillo
+                      : vista->falla == cliente::Falla::no_esta_en_la_carpeta ? color::apagado
+                                                                              : color::rojo;
             t.boton = Boton::descargar;
           }
           break;

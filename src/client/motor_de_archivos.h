@@ -29,7 +29,7 @@ constexpr std::size_t kBytesDeLectura = 1 << 20;
 constexpr std::uint64_t kMirarElDiscoCada = 1ull << 20;
 constexpr std::size_t kSalidaMaxima = 2 * (protocolo::kBytesPedazo + 64);
 
-enum class Fase : std::uint8_t { en_cola, preparando, contrasena, pasando, analizando, lista, fallo };
+enum class Fase : std::uint8_t { en_cola, preparando, contrasena, pasando, analizando, lista, fallo, comprobando };
 
 enum class Falla : std::uint8_t {
   ninguna,
@@ -39,7 +39,9 @@ enum class Falla : std::uint8_t {
   sin_espacio,
   disco,
   nombre_invalido,
-  windows_lo_bloqueo
+  windows_lo_bloqueo,
+  cambio_en_la_carpeta,
+  no_esta_en_la_carpeta
 };
 
 struct VistaDeArchivo {
@@ -56,6 +58,8 @@ struct VistaDeArchivo {
   std::uint8_t estado = 0;
   std::wstring ruta;
   bool sin_marca = false;
+  protocolo::HuellaArchivo huella{};
+  bool sin_huella = false;
 };
 
 struct PedidoDeSubida {

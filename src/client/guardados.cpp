@@ -14,7 +14,7 @@
 namespace ventrik::cliente {
 namespace {
 constexpr std::uint32_t kMarca = 0x52504B56;
-constexpr std::uint16_t kVersion = 10;
+constexpr std::uint16_t kVersion = 11;
 constexpr std::uint16_t kVersionConLeidos = 2;
 constexpr std::uint16_t kVersionConModo = 3;
 constexpr std::uint16_t kVersionConSilencio = 4;
@@ -24,18 +24,21 @@ constexpr std::uint16_t kVersionConAjustes = 7;
 constexpr std::uint16_t kVersionConAtras = 8;
 constexpr std::uint16_t kVersionConOriginal = 9;
 constexpr std::uint16_t kVersionConArchivos = 10;
+constexpr std::uint16_t kVersionConBajadas = 11;
 constexpr std::size_t kTexto = 2 + kMaximoBytesNombre;
 constexpr std::size_t kAjuste = 10;
 constexpr std::size_t kHuella = std::tuple_size<cifrado::Huella::Bytes>::value;
 constexpr std::size_t kAMedias =
     6 + kHuella + 1 + 4 + 16 + 16 + 2 + protocolo::kMaximoBytesNombreArchivo + 8 + 32 + 2 + kMaximoBytesRuta;
+constexpr std::size_t kBajada =
+    6 + kHuella + protocolo::kBytesIdArchivo + 8 + protocolo::kBytesHuellaArchivo + 2 + kMaximoBytesRuta;
 static_assert(kMaximoArchivoGuardados >=
               13 + kTexto + kMaximoServidoresGuardados *
                                 (6 + kHuella + 2 * kTexto + 14 + kMaximoLeidosPorServidor * 8 +
                                  kMaximoPersonasPorServidor * (kTexto + 2) + kAjuste + 3 +
                                  protocolo::kMaximoCanales * (4 + kAjuste) + 1 + (kMaximoHuellasAtras + 1) * kHuella + 12) +
                   2 + kMaximoAjustes * 4 + kMaximoBloqueDeAjustes + 1 +
-                  (kMaximoSubidasAMedias + kMaximoBajadasAMedias) * kAMedias);
+                  (kMaximoSubidasAMedias + kMaximoBajadasAMedias) * kAMedias + 2 + kMaximoBajadasRecordadas * kBajada);
 
 struct MaximoDeAjuste {
   Ajuste ajuste;
@@ -201,6 +204,20 @@ bool son_validas(const std::vector<TransferenciaGuardada>& a_medias) {
          subidas <= kMaximoSubidasAMedias && a_medias.size() - subidas <= kMaximoBajadasAMedias;
 }
 
+bool son_validas(const std::vector<BajadaRecordada>& bajadas) {
+  if (bajadas.size() > kMaximoBajadasRecordadas) {
+    return false;
+  }
+  for (auto bajada = bajadas.begin(); bajada != bajadas.end(); ++bajada) {
+    if (!es_valida(*bajada) || std::any_of(bajadas.begin(), bajada, [&bajada](const BajadaRecordada& otra) {
+          return otra.servidor == bajada->servidor && otra.archivo == bajada->archivo;
+        })) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool leer_a_medias(protocolo::Lector& lector, std::vector<TransferenciaGuardada>& a_medias) {
   const std::size_t cuantas = lector.leer_u8();
   for (std::size_t i = 0; i < cuantas && lector.ok(); ++i) {
@@ -250,6 +267,47 @@ void escribir_a_medias(protocolo::Escritor& escritor, const std::vector<Transfer
   }
 }
 
+bool leer_bajadas(protocolo::Lector& lector, std::vector<BajadaRecordada>& bajadas) {
+  const std::size_t cuantas = lector.leer_u16();
+  if (cuantas > kMaximoBajadasRecordadas) {
+    return false;
+  }
+  for (std::size_t i = 0; i < cuantas && lector.ok(); ++i) {
+    BajadaRecordada una;
+    una.servidor.ipv4 = lector.leer_u32();
+    una.servidor.puerto = lector.leer_u16();
+    const auto huella_servidor = lector.leer_bytes(una.huella_servidor.size());
+    if (lector.ok()) {
+      std::copy(huella_servidor.begin(), huella_servidor.end(), una.huella_servidor.begin());
+    }
+    const auto archivo = lector.leer_bytes(una.archivo.size());
+    if (lector.ok()) {
+      std::copy(archivo.begin(), archivo.end(), una.archivo.begin());
+    }
+    una.tamano = lector.leer_u64();
+    const auto huella = lector.leer_bytes(una.huella.size());
+    if (lector.ok()) {
+      std::copy(huella.begin(), huella.end(), una.huella.begin());
+    }
+    una.ruta = lector.leer_texto(kMaximoBytesRuta);
+    bajadas.push_back(std::move(una));
+  }
+  return lector.ok();
+}
+
+void escribir_bajadas(protocolo::Escritor& escritor, const std::vector<BajadaRecordada>& bajadas) {
+  escritor.escribir_u16(static_cast<std::uint16_t>(bajadas.size()));
+  for (const BajadaRecordada& una : bajadas) {
+    escritor.escribir_u32(una.servidor.ipv4);
+    escritor.escribir_u16(una.servidor.puerto);
+    escritor.escribir_bytes(una.huella_servidor);
+    escritor.escribir_bytes(una.archivo);
+    escritor.escribir_u64(una.tamano);
+    escritor.escribir_bytes(una.huella);
+    escritor.escribir_texto(una.ruta, kMaximoBytesRuta);
+  }
+}
+
 bool son_validos(const Guardados& guardados) {
   const auto& servidores = guardados.servidores;
   for (auto servidor = servidores.begin(); servidor != servidores.end(); ++servidor) {
@@ -261,7 +319,7 @@ bool son_validos(const Guardados& guardados) {
     }
   }
   return servidores.size() <= kMaximoServidoresGuardados && nombre_opcional(guardados.nombre) &&
-         son_validos(guardados.ajustes) && son_validas(guardados.a_medias) &&
+         son_validos(guardados.ajustes) && son_validas(guardados.a_medias) && son_validas(guardados.bajadas) &&
          es_tecla_valida(guardados.tecla_hablar) && guardados.sensibilidad <= kSensibilidadMaxima &&
          protocolo::es_silencio_valido(guardados.silencio) && guardados.volumen_microfono <= kVolumenMaximo &&
          guardados.volumen_salida <= kVolumenMaximo;
@@ -363,6 +421,9 @@ LecturaGuardados leer_guardados(gsl::span<const std::uint8_t> datos, Guardados& 
   if (version >= kVersionConArchivos && !leer_a_medias(lector, leidos.a_medias)) {
     return LecturaGuardados::danados;
   }
+  if (version >= kVersionConBajadas && !leer_bajadas(lector, leidos.bajadas)) {
+    return LecturaGuardados::danados;
+  }
   if (version == 0 || !lector.terminado() || !son_validos(leidos)) {
     return LecturaGuardados::danados;
   }
@@ -427,6 +488,7 @@ std::vector<std::uint8_t> armar_guardados(const Guardados& guardados) {
     escritor.escribir_bytes(valor);
   }
   escribir_a_medias(escritor, guardados.a_medias);
+  escribir_bajadas(escritor, guardados.bajadas);
   return escritor.datos();
 }
 
@@ -617,6 +679,13 @@ bool es_valida(const TransferenciaGuardada& transferencia) {
          (!transferencia.subida || transferencia.canal != 0);
 }
 
+bool es_valida(const BajadaRecordada& bajada) {
+  return bajada.servidor.ipv4 != 0 && bajada.servidor.puerto != 0 &&
+         bajada.huella_servidor != cifrado::Huella::Bytes{} && bajada.archivo != protocolo::IdArchivo{} &&
+         bajada.huella != protocolo::HuellaArchivo{} && protocolo::es_tamano_de_archivo_valido(bajada.tamano) &&
+         !bajada.ruta.empty() && bajada.ruta.size() <= kMaximoBytesRuta && es_utf8_valido(bajada.ruta);
+}
+
 std::vector<TransferenciaGuardada> a_medias_de(const Guardados& guardados, const ServidorGuardado& servidor) {
   std::vector<TransferenciaGuardada> resultado;
   for (const TransferenciaGuardada& una : guardados.a_medias) {
@@ -649,6 +718,50 @@ void poner_a_medias(Guardados& guardados, const ServidorGuardado& servidor, std:
     ++cuantas;
     a_medias.push_back(std::move(una));
   }
+}
+
+const BajadaRecordada* bajada_de(const Guardados& guardados, const ServidorGuardado& servidor,
+                                 const protocolo::IdArchivo& archivo) {
+  const auto encontrada =
+      std::find_if(guardados.bajadas.begin(), guardados.bajadas.end(), [&servidor, &archivo](const BajadaRecordada& una) {
+        return una.servidor == servidor.direccion && conoce_huella(servidor, una.huella_servidor) &&
+               una.archivo == archivo;
+      });
+  return encontrada == guardados.bajadas.end() ? nullptr : &*encontrada;
+}
+
+bool recordar_bajada(Guardados& guardados, const ServidorGuardado& servidor, BajadaRecordada bajada) {
+  bajada.servidor = servidor.direccion;
+  bajada.huella_servidor = servidor.huella;
+  if (!es_valida(bajada)) {
+    return false;
+  }
+  auto& bajadas = guardados.bajadas;
+  const auto anterior = std::find_if(bajadas.begin(), bajadas.end(), [&bajada](const BajadaRecordada& una) {
+    return una.servidor == bajada.servidor && una.archivo == bajada.archivo;
+  });
+  if (anterior != bajadas.end()) {
+    if (anterior->huella_servidor == bajada.huella_servidor && anterior->tamano == bajada.tamano &&
+        anterior->huella == bajada.huella && anterior->ruta == bajada.ruta) {
+      return false;
+    }
+    bajadas.erase(anterior);
+  }
+  bajadas.push_back(std::move(bajada));
+  while (bajadas.size() > kMaximoBajadasRecordadas) {
+    bajadas.erase(bajadas.begin());
+  }
+  return true;
+}
+
+bool olvidar_bajada(Guardados& guardados, const ServidorGuardado& servidor, const protocolo::IdArchivo& archivo) {
+  auto& bajadas = guardados.bajadas;
+  const auto desde = std::remove_if(bajadas.begin(), bajadas.end(), [&servidor, &archivo](const BajadaRecordada& una) {
+    return una.servidor == servidor.direccion && una.archivo == archivo;
+  });
+  const bool borro = desde != bajadas.end();
+  bajadas.erase(desde, bajadas.end());
+  return borro;
 }
 
 std::uint64_t tope_de_bajada_sola(const Guardados& guardados) {

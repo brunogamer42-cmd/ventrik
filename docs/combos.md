@@ -42,4 +42,6 @@ El dueño autorizó el 2026-11-04 mandar el código, los pedidos y las pruebas d
 - Una corrida o una promoción a la vez por carpeta (candado en `build/combo_runs/en_uso.lock`): las dos compilan en `build/moderna` y `build/clasica`. Tampoco correr `check.ps1` mientras tanto.
 - Mientras se verifica, el candidato está de verdad en `src/`. Si el proceso se corta, el original vuelve solo en la próxima corrida o promoción (`build/combo_runs/restaurar.json`).
 - Archivos chicos: un archivo de miles de líneas no vuelve entero. Lo nuevo va en archivos nuevos y chicos.
+- Con archivos de 100 KB o más (servidor.cpp, programa.cpp) el refinador puede devolver solo un pedazo: correr con `--sin-refinador`, o hacer la segunda corrida con el borrador que dejó el generador (el bloque de código de `cicloN/generador_respuesta.txt`). Pasó el 2026-11-08 con servidor.cpp.
+- Un archivo nuevo de `src/` entra como contexto recién cuando está en git: `git add` (sin commit) antes de la corrida que lo usa.
 - Si el enlace incremental se daña (C1001, LNK1000), la verificación borra `.iobj`, `.ipdb` y los `.exe` y compila otra vez.

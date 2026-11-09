@@ -33,6 +33,7 @@ struct IUnknown;
 #include "client/paquete_de_sonidos.h"
 #include "client/sonidos.h"
 #include "client/avisos.h"
+#include "client/bajados.h"
 #include "client/comprimidos.h"
 #include "client/descargas.h"
 #include "client/diagnostico.h"
@@ -250,6 +251,7 @@ class Programa {
       archivos_.reset();
       sin_guardar_ = true;
     }
+    recordados_.reset();
     servidor_.protegido.id = 0;
     servidor_.protegido.en_cola.clear();
     if (auto* guardado = sala_ ? cliente::buscar_guardado(guardados_, pendiente_.direccion) : nullptr) {
@@ -2063,6 +2065,32 @@ class Programa {
     }
   }
 
+  bool aplicar_recordados(cliente::CambiosDeRecordados cambios) {
+    if (cambios.vistas) {
+      servidor_.recordados = recordados_->vistas();
+    }
+    if (cambios.guardar) {
+      guardar();
+    }
+    for (const cliente::ResultadoDeComprobacion& resultado : cambios.para_abrir) {
+      const cliente::AlAbrir que_hacer = cliente::al_abrir(resultado);
+      if (que_hacer == cliente::AlAbrir::abrir) {
+        cliente::abrir_archivo(ventana_.hwnd(), resultado.ruta);
+      } else if (que_hacer == cliente::AlAbrir::preguntar_sin_huella && servidor_.por_abrir.empty()) {
+        servidor_.por_abrir = resultado.ruta;
+        servidor_.por_abrir_sin_huella = true;
+        servidor_.por_abrir_sin_marca = resultado.sin_marca;
+        servidor_.por_abrir_cambio = false;
+      } else if (que_hacer == cliente::AlAbrir::avisar_cambio && servidor_.por_abrir.empty()) {
+        servidor_.por_abrir = resultado.ruta;
+        servidor_.por_abrir_cambio = true;
+        servidor_.por_abrir_sin_huella = false;
+        servidor_.por_abrir_sin_marca = false;
+      }
+    }
+    return cambios.vistas || !cambios.para_abrir.empty();
+  }
+
   bool atender_archivos() {
     if (!archivos_) {
       return false;
@@ -2076,6 +2104,9 @@ class Programa {
     if (novedades.vistas) {
       servidor_.archivos = std::move(*novedades.vistas);
       cambio = true;
+      if (recordados_) {
+        aplicar_recordados(recordados_->anotar(servidor_.archivos, guardados_, pendiente_));
+      }
     }
     for (cliente::PideContrasena& pedido : novedades.pide_contrasena) {
       const protocolo::CanalInfo* canal = sala_ ? sala_->canal(pedido.canal) : nullptr;
@@ -2098,6 +2129,10 @@ class Programa {
     if (novedades.a_medias) {
       cliente::poner_a_medias(guardados_, pendiente_, std::move(*novedades.a_medias));
       guardar();
+    }
+    if (recordados_) {
+      cambio = aplicar_recordados(recordados_->tomar(guardados_, pendiente_)) || cambio;
+      cambio = std::exchange(recordados_nuevos_, false) || cambio;
     }
     return cambio;
   }
@@ -2127,6 +2162,10 @@ class Programa {
     if (guardado == nullptr) {
       return;
     }
+    if (const auto* bajada = cliente::bajada_de(guardados_, pendiente_, mensaje.adjunto->id);
+        bajada != nullptr && bajada->huella == mensaje.adjunto->huella) {
+      return;
+    }
     const std::uint32_t hoy = cliente::dia_local(cliente::ahora_ms());
     if (guardado->dia_de_bajadas != hoy) {
       guardado->dia_de_bajadas = hoy;
@@ -2151,6 +2190,20 @@ class Programa {
     if (!archivos_) {
       return;
     }
+    if (recordados_) {
+      bool alguna = false;
+      if (!pedido.comprobar.empty()) {
+        const std::wstring carpeta = carpeta_de_descargas();
+        for (const protocolo::Adjunto& adjunto : pedido.comprobar) {
+          alguna = recordados_->comprobar(adjunto, guardados_, pendiente_, carpeta) || alguna;
+        }
+      }
+      if (alguna) {
+        servidor_.recordados = recordados_->vistas();
+        recordados_nuevos_ = true;
+        avisar();
+      }
+    }
     if (pedido.elegir_archivo && sala_) {
       const std::uint32_t canal = sala_->chat().canal;
       despues_del_cuadro_ = [this, canal] {
@@ -2169,7 +2222,12 @@ class Programa {
     if (pedido.mostrar) {
       cliente::mostrar_en_carpeta(*pedido.mostrar);
     }
-    if (pedido.abrir) {
+    if (pedido.abrir &&
+        !(recordados_ && recordados_->abrir(*pedido.abrir, pedido.abrir_sin_huella, servidor_.archivos)) &&
+        std::any_of(servidor_.archivos.begin(), servidor_.archivos.end(),
+                    [&pedido](const cliente::VistaDeArchivo& vista) {
+                      return vista.subida && vista.ruta == *pedido.abrir;
+                    })) {
       cliente::abrir_archivo(ventana_.hwnd(), *pedido.abrir);
     }
   }
@@ -2495,6 +2553,7 @@ class Programa {
     servidor_.avisos = pendiente_.avisos;
     archivos_ = std::make_unique<cliente::HiloDeArchivos>(opciones_de_archivos());
     archivos_->retomar(cliente::a_medias_de(guardados_, pendiente_));
+    recordados_ = std::make_unique<cliente::Recordados>([this] { avisar(); });
     servidor_.protegido.al_analizar = [this](cifrado::Secreto secreto) {
       if (archivos_) {
         archivos_->contrasena(servidor_.protegido.id, std::move(secreto));
@@ -2796,6 +2855,8 @@ class Programa {
   std::unique_ptr<cliente::Sala> sala_;
   std::unique_ptr<cliente::Sesion> sesion_;
   std::unique_ptr<cliente::HiloDeArchivos> archivos_;
+  std::unique_ptr<cliente::Recordados> recordados_;
+  bool recordados_nuevos_ = false;
   std::atomic<bool> en_la_voz_{false};
   const std::wstring raiz_servidores_ = cliente::carpeta_de_mis_servidores(carpeta_, integrar_);
   std::vector<cliente::MiServidorEnDisco> mios_;
