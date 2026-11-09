@@ -6,6 +6,28 @@ Para retomar sin perder contexto. Se lee al empezar (no se carga solo con CLAUDE
 ## Dónde estamos
 
 - **Etapas 0 a 5: cerradas y subidas a GitHub** (la 4 hasta b6ace8d, la 5 el 2026-11-09). El detalle de cada paso está en docs/historial.md.
+- **Etapa 6 (red): plan aprobado por el dueño el 2026-11-09.** Un subagente revisó la seguridad del plan antes de aprobarlo (7 fallas graves y 12 medias); sus arreglos están metidos en cada paso. Termina con la prueba del plan: alguien de afuera (la HP por la zona Wi-Fi del celular) entra con una invitación. Programa 0.7.0, protocolo 11, base del servidor 9, programa.dat 12. Medido el 2026-11-09: el módem de la casa tiene IP pública (sin CGNAT) y acepta UPnP; la red de la PC es "Privada"; no hay IPv6.
+  - **Lo que aprobó el dueño con el plan** (cambia lo que decía docs/diseno.md o docs/plan.md):
+    - el puerto 7703 TCP y UDP para el relay;
+    - abrir el 7703 (relay de prueba en esta PC) y el 7700 en su módem durante la etapa, y cerrarlos al terminar la tanda;
+    - Ventrik se anota en HKCU para abrir los enlaces `ventrik://` (como `--enlace "%1"`), y nunca se conecta solo;
+    - Ajustes → Red pasa de la etapa 11 a la 6, con "Buscar en mi red local al abrir" apagado de fábrica;
+    - quién hostea el relay oficial se decide antes de la etapa 11; hasta entonces su lugar queda vacío y se usa "agregar relay";
+    - la HP sale a internet por la zona Wi-Fi del celular para la tanda;
+    - la voz deja de atarse a la IP de la conexión: cada persona recibe por TLS un número secreto de 8 bytes que va al principio de cada paquete de voz, y el servidor acepta una dirección nueva solo con un paquete que se descifra bien, sin contestarle antes a una dirección sin comprobar (directo y por el relay; cierra el pendiente de voz.cpp).
+  - **Pasos:**
+    - 6.0 el contrato (protocolo, formatos, base 9, programa.dat 12, enchufes, carga diferida de DLL, servidor y relay sin administrador);
+    - 6.1 IPv6, placas y topes por bloque;
+    - 6.2 UPnP, firewall y prueba de puerto;
+    - 6.3 el relay;
+    - 6.4 red local y Explorar → Red local;
+    - 6.5 invitaciones, `ventrik://` e Invitar gente;
+    - 6.6 servidor y programa por el relay, y la voz con número secreto;
+    - 6.7 Hostear paso 2, Configuración del servidor y Ajustes → Red;
+    - 6.8 ataques, estrés y combinaciones;
+    - 6.9 cierre y tanda.
+    
+    Del 6.1 al 6.5 en paralelo, cada uno en su copia; el 6.6 y el 6.7 después.
 - **Etapa 5 (archivos y antivirus): cerrada el 2026-11-09**, con la tanda a mano aprobada por el dueño en la PC y en la HP. Plan aprobado el 2026-10-30. Un subagente revisó la seguridad del plan antes de aprobarlo (7 fallas graves y 17 medias); sus arreglos están metidos en cada paso. Termina con la prueba del plan: subir el archivo de prueba EICAR y ver que se bloquea. Programa 0.6.0, protocolo 10, base del servidor versión 8.
   - **Lo que aprobó el dueño con el plan** (cambia lo que decía docs/diseno.md):
     - 7-Zip como programa aparte, igual que ClamAV (LGPL, con la regla de unRAR), para "Enviar archivo con contraseña";

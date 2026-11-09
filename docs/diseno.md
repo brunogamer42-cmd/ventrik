@@ -229,7 +229,11 @@ Diseño del dueño del 2026-10-26. Capturas: docs/pantallas/Ajustes-*.png, una p
   - Acerca de, separado.
 
   Tocar una sección la muestra sola, a todo el ancho. Los cambios se guardan solos, como antes ("Los cambios se guardan solos", junto al título).
-- **Secciones en desarrollo:** llevan "PRONTO" en el menú. Adentro solo tienen el título, "EN DESARROLLO" y "Llega en la etapa N", sin controles de mentira (decisión del dueño, 2026-10-27). Son Apariencia (10), Red (6), Prestar (13), Amigos (14), Copias (14) y Acerca de (11). Seguridad dejó de serlo en la etapa 4: tiene la copia de la identidad, la contraseña maestra, el bloqueo automático y las llaves de seguridad (estas últimas, solo en la versión moderna). Descargas dejó de serlo en la etapa 5: la carpeta (de fábrica `Descargas\Ventrik`, en XP `Mis documentos\Descargas de Ventrik`) con "Cambiar", "Descargar solos los archivos de hasta" (No descargar solos, 5, 10, 25 o 50 MB; de fábrica 10 MB en la moderna y nada en la clásica) y las velocidades máximas de descarga y de subida (sin límite de fábrica: la voz igual va primero). La captura solo trae la de descarga; la de subida la pide el plan aprobado.
+- **Secciones en desarrollo:** llevan "PRONTO" en el menú. Adentro solo tienen el título, "EN DESARROLLO" y "Llega en la etapa N", sin controles de mentira (decisión del dueño, 2026-10-27). Son Apariencia (10), Prestar (13), Amigos (14), Copias (14) y Acerca de (11). Seguridad dejó de serlo en la etapa 4: tiene la copia de la identidad, la contraseña maestra, el bloqueo automático y las llaves de seguridad (estas últimas, solo en la versión moderna). Descargas dejó de serlo en la etapa 5: la carpeta (de fábrica `Descargas\Ventrik`, en XP `Mis documentos\Descargas de Ventrik`) con "Cambiar", "Descargar solos los archivos de hasta" (No descargar solos, 5, 10, 25 o 50 MB; de fábrica 10 MB en la moderna y nada en la clásica) y las velocidades máximas de descarga y de subida (sin límite de fábrica: la voz igual va primero). La captura solo trae la de descarga; la de subida la pide el plan aprobado. Red dejó de serlo en la etapa 6 (aprobado por el dueño; antes iba en la 11, pero hace falta para agregar otros relays), con:
+  - "Usar el relay cuando no se pueda conectar directo";
+  - la lista de relays, donde se agrega uno con su enlace y se quita;
+  - "Buscar servidores en mi red local al abrir el programa", apagada de fábrica (la captura la muestra prendida, pero la búsqueda corre solo cuando la pedís, por docs/optimizacion.md);
+  - "Directorios", con PRONTO hasta la etapa 7.
 - **Lo que hay desde el paso 3.5:**
   - **General:**
     - **la bandeja:** "Al cerrar la ventana" viene en "Seguir en la bandeja", como en la captura. El ícono junto al reloj aparece cuando la ventana se esconde y se va cuando vuelve. "Salir", del menú del ícono, cierra Ventrik de verdad (con un servidor propio andando, antes pregunta si detenerlo: ver "Hostear");
@@ -709,13 +713,12 @@ El mínimo del programa es TLS 1.3 o DTLS 1.2, con AES-GCM o ChaCha20. Sin ese m
 
 - **No viaja:** al entrar, el servidor le manda al programa, por la conexión TLS 1.3 del chat, una identificación al azar (16 bytes). Los dos sacan la misma clave de esa conexión con el exportador de claves de TLS (RFC 8446), así que la clave no pasa por la red ni por los buffers de mensajes.
 - **DTLS 1.2 con esa clave compartida (PSK):** solo AES-GCM o ChaCha20-Poly1305. Conectar la voz no cuesta una firma digital, algo importante si el servidor es una PC débil.
-- **Se ata a la conexión:** el servidor sabe de quién es cada sesión de voz por la clave, y además exige que el UDP llegue desde la misma IP que la conexión TCP. Así decide quién habla según la conexión, y el paquete no dice quién es.
+- **Se ata a la conexión:** el servidor sabe de quién es cada sesión de voz por la clave, y además, al entrar, el servidor le manda por esa misma conexión cifrada un número secreto de 8 bytes, al azar, para cada persona. Ese número va al principio de cada paquete de voz. Así decide quién habla según la conexión, y el paquete no dice quién es. Ya no se exige que el UDP llegue desde la misma IP que la conexión TCP.
 - **Se renueva cada hora:** el servidor manda una identificación nueva; la vieja deja de servir para conectar.
-- **Antes de gastar nada:** el servidor solo atiende UDP de una IP que tiene una conexión presentada, pide una cookie antes del saludo (así nadie lo usa para atacar a otros), tiene tope de saludos a medio hacer por IP y en total, tope de paquetes por persona y descarta los repetidos.
+- **Antes de gastar nada:** el servidor tira, sin gastar nada, todo paquete que no trae un número secreto válido. Acepta una dirección nueva de una persona (por ejemplo si cambia de red) solo con un paquete que se descifra bien con la clave de esa persona, y nunca le contesta a una dirección sin comprobar. Además pide una cookie antes del saludo (así nadie lo usa para atacar a otros), tiene tope de saludos a medio hacer por IP y en total, tope de paquetes por persona y descarta los repetidos. Anda igual directo y por el relay, con un solo código, y cuesta unos 3 kbps más por persona.
 - **Formato de los medios, dentro de DTLS:** `u16 tipo` y el cuerpo. Los paquetes de medios llevan el tipo de flujo (1 = voz; el 2 queda reservado para compartir pantalla) y el número de flujo (la voz va en el 0). El servidor reenvía según el tipo, descarta los tipos y flujos que no conoce sin cortar la sesión, y manda primero la voz. El programa manda `MedioSubida` (tipo, flujo, número de paquete de 16 bits, tiempo en milisegundos del reloj de audio del que habla, de 16 bits y con vuelta, nivel del paquete de 0 a 127 en dB sobre −127 dBov, y hasta 400 bytes de Opus); el servidor reenvía `MedioBajada` (quién habla, que lo pone el servidor, y el mismo medio) a los demás del mismo canal. `Ping` y `Pong` cada 5 segundos (cada 15 en ahorro: ventana minimizada, juego en pantalla completa o PC bloqueada) mantienen abierto el camino (NAT) y miden la conexión.
-- **Límites conocidos de la regla de la IP:** casas con dos salidas a internet, algunos CGNAT y servidores con varias placas de red pueden quedarse sin voz. Se revisan con el relay (etapa 6).
 
-La invitación lleva la huella del servidor. Si al conectar no coincide, el programa avisa y no se conecta: termina el saludo cifrado, pero lo único que manda es el `Hola`, nunca su identidad ni nada suyo, y no reintenta solo. La excepción es un cambio de clave planeado, que el servidor firma con la vieja (ver "Identidad del servidor: respaldo y mudanza"). Conviene pasar la huella por otro medio, como WhatsApp o en persona.
+La invitación lleva la huella del servidor. Si al conectar no coincide, el programa avisa y no se conecta: termina el saludo cifrado, pero lo único que manda es el `Hola`, nunca su identidad ni nada suyo, y no reintenta solo. El secreto de la invitación no va en el `Hola`: sale en un mensaje aparte, solo después de confirmar la huella, así un servidor falso nunca lo recibe. La excepción es un cambio de clave planeado, que el servidor firma con la vieja (ver "Identidad del servidor: respaldo y mudanza"). Conviene pasar la huella por otro medio, como WhatsApp o en persona.
 
 La huella es el SHA-256 de la clave pública del servidor, no de su certificado: el certificado se puede rehacer sin que cambie. Se escribe con 52 letras y números en grupos de 4 (base32, que no usa 0, 1, 8 ni 9 para que no se confundan con O, I, B o g), por ejemplo `CTBC-P44I-2FC4-...`.
 
@@ -731,7 +734,7 @@ La huella es el SHA-256 de la clave pública del servidor, no de su certificado:
   - **Límites conocidos:**
     - quien intenta 5 veces en un minuto con una huella equivocada queda bloqueado 5 minutos, y con él su IP: por eso el programa nunca reintenta solo después de ese aviso;
     - detrás de una IP compartida por muchos (CGNAT de los celulares), un atacante puede bloquear también a los demás;
-    - el relay y las pruebas del directorio (etapas 6 y 7) van a necesitar su propia regla, porque muchas personas llegan desde la misma IP.
+    - por el relay, el servidor aplica estos topes a la IP real de cada persona, que le pasa su relay por la conexión cifrada (el servidor se la cree solo a sus relays); las pruebas del directorio (etapa 7) van a necesitar su propia regla, porque llegan desde una misma IP.
   - **Topes de conexiones:** 4 a medio saludar y 16 en total por IP (detrás de un módem puede haber varias personas), 64 a medio saludar en total y 512 conexiones.
   - Durante un ataque, la consola avisa cada IP una vez cada tanto, y no en cada intento.
   - **Límite honesto:** si el ataque llena la conexión a internet del host, ningún programa en esa PC lo puede frenar, porque el tráfico no llega a pasar por el servidor. Para eso está el relay (ver "Conectarse desde internet").
@@ -1023,7 +1026,20 @@ Muchos proveedores de internet en Argentina comparten una misma IP pública entr
 | Red privada virtual (Tailscale, ZeroTier) | Instalarla en todas las PCs | Sí |
 | Relay | Alguien que hostee el relay | Sí |
 
-El **relay** es un intermediario que reenvía los datos cifrados hasta tu PC sin poder leerlos. Es la opción recomendada para servidores en Windows XP o 7. Falta decidir quién lo hostea.
+El **relay** es un intermediario que reenvía los datos cifrados hasta tu PC sin poder leerlos. Es la opción recomendada para servidores en Windows XP o 7. Falta decidir quién hostea el oficial (se decide antes de la etapa 11); hasta entonces se usa "agregar relay".
+
+**Cómo funciona por dentro:**
+- **Tiene su propia clave y huella,** como un servidor. Su enlace (`ventrik://relay/...`) lleva dirección, puerto y huella. El programa lo reconoce por la huella: si ya lo tenés agregado con otra dirección, usa la tuya.
+- **Dos clases de conexión en el puerto 7703,** separadas por el primer byte:
+  - **Consultas:** TLS 1.3 con la huella del relay comprobada. Sirven para anotar un servidor, saber la IP pública, probar el puerto desde internet y traducir códigos cortos.
+  - **Puente:** un saludo fijo y corto con la huella del servidor buscado; después pasa los bytes tal cual. Adentro va el TLS de punta a punta entre el programa y el servidor, y el relay no tiene la clave.
+- **El servidor se anota** firmando un desafío del relay con su clave. El relay lo conoce por la huella entera, así nadie puede anotarse como otro.
+- **Cada persona que entra por el relay:** el relay le avisa al servidor, por la conexión cifrada, con un pase de un solo uso que vence a los 10 segundos y la IP real de la persona. El servidor pasa esa IP por sus topes y bloqueos antes de abrir la conexión de datos, y le cree la IP real solo a su relay. Si alguien falla, el servidor le pide al relay cortar y bloquear esa IP.
+- **La voz** pasa por el relay con el mismo número secreto de 8 bytes de "La clave de la voz". El relay nunca le contesta a una dirección sin comprobar más bytes de los que recibió de ella.
+- **Contra el abuso:** el relay tiene topes por IP y por bloque de red, de puentes a medio saludar, de servidores anotados, de personas y de velocidad por servidor, un techo total de velocidad (20 Mbps de fábrica) y una cuota diaria de datos. La voz se reenvía antes que lo demás.
+- **Prueba desde internet:** el relay prueba solo la IP de quien la pide, nunca otra, y solo puertos desde el 1024.
+- **No guarda nada en el disco,** salvo su clave y un registro con tope, sin pases, códigos ni números secretos.
+- **Lo que el relay sí ve:** quién se conecta a qué servidor, desde qué IP, cuándo y cuántos datos. No ve el contenido.
 
 ### Red y puertos al hostear
 
@@ -1032,6 +1048,7 @@ El panel de hosting muestra todo lo necesario para abrir el servidor a mano, y d
 - **Placa de red:** se elige qué placa usar (o todas) y se ve su IP local. Si se elige la de una red privada virtual (ZeroTier, Tailscale), el servidor solo se ve dentro de esa red.
 - **Puerto del servidor:** 7700 por defecto, TCP y UDP (TCP para chat, control y archivos; UDP para la voz).
 - **Puerto de descubrimiento:** 7701 UDP. Solo sirve en la red local y no se abre en el módem.
+- **Puerto del relay:** 7703, TCP y UDP. Solo lo usa quien hostea un relay, y se abre en su módem.
 - **IP pública:** el panel la muestra, igual que cualquier página de "cuál es mi IP".
 - **Abrir el puerto:** en el módem se reenvía el 7700 TCP y UDP a la IP local; el panel da la indicación exacta y, si el módem lo permite, lo intenta solo con UPnP. Conviene reservar la IP local en el módem para que no cambie. Con dos routers en cadena, hay que reenviarlo en los dos.
 - **Firewall de Windows:** el servidor crea la regla para su puerto; pide permiso de administrador una sola vez.
@@ -1064,9 +1081,10 @@ Las invitaciones funcionan como en Discord: un enlace con vencimiento y cantidad
 - **Opciones de cada invitación:** vence en 30 minutos, 1 hora, 6 horas, 12 horas, 1 día, 7 días o nunca; usos máximos sin límite, 1, 5, 10, 25, 50 o 100; entrar sin contraseña; miembro temporal, que sale al desconectarse si nadie le dio un rol.
 - **Un solo uso:** tiene su propio botón. Al usarse queda anulada, y la lista muestra quién la creó y quién la usó.
 - **Anular:** cualquier invitación se puede anular en cualquier momento.
-- **Enlace corto** (`ventrik://K7Q2-9XPL`): un código de 8 caracteres no alcanza para llevar la dirección y la huella, así que el relay o el directorio lo traducen. En ese caso, la huella depende de ese servicio, y si está apagado el enlace corto no funciona; el completo sí.
-- **Enlace completo:** lleva la dirección (o el relay), la huella y el código. Funciona sin ningún servicio intermedio y es el más seguro, porque el programa comprueba la huella por su cuenta.
-- **Seguridad:** los códigos se generan al azar, el servidor guarda solo su hash y limita los intentos con códigos inválidos.
+- **Código corto** (por ejemplo `K7Q2-WXPL`): 8 letras del alfabeto de la huella (sin 0, 1, 8 ni 9), para escribir a mano. No alcanza para llevar la dirección y la huella, así que el relay o el directorio lo traducen. Se le pregunta solo al relay que elegís (o al que nombra el enlace). El relay no recibe el código, sino una huella lenta (Argon2id) que no sirve para usarlo. La huella del servidor depende de ese relay, y "Entrar con invitación" lo dice. Si el relay está apagado, el código corto no funciona; el enlace completo sí.
+- **Enlace completo** (`ventrik://invitar/...`): lleva un secreto largo (128 bits), la huella entera y los caminos (IPv4, IPv6 y el relay con su huella). Funciona sin ningún servicio intermedio y es el más seguro, porque el programa comprueba la huella por su cuenta. Con "Ocultar mi IP" lleva solo el relay. Nunca lleva una IPv6 temporal ni una armada con la dirección física de la placa.
+- **Abrir los enlaces `ventrik://`:** Ventrik se anota en Windows, en el usuario (sin permiso de administrador, también en XP), para abrirlos como `--enlace "%1"`. Con Ventrik ya abierto, el enlace le llega a ese. Abre "Entrar con invitación" ya lleno, y nunca se conecta solo: muestra la huella y espera que toques "Entrar". Si llega otro enlace mientras mirás uno, no lo pisa: aparece "Llegó otro enlace" para elegir.
+- **Seguridad:** el enlace y el código corto salen al azar y el servidor guarda solo un HMAC de cada uno. Los códigos cortos inválidos tienen espera creciente y un tope propio. Nunca van al registro.
 
 ## Moderación y baneos
 
@@ -1648,7 +1666,7 @@ Estas decisiones quedan abiertas; ninguna frena la primera etapa.
 
 - [ ] Búsqueda de marcas para el nombre Ventrik (INPI y otros países donde se vaya a usar).
 - [ ] Nombre propio para las funciones de personalización.
-- [ ] Puertos predeterminados (7700, 7701 y 7702 por ahora).
+- [ ] Puertos predeterminados (7700, 7701, 7702 y 7703 por ahora).
 - [ ] Quién opera el relay oficial y con qué cuenta de donaciones (el directorio oficial lo hostea el creador del proyecto).
 - [ ] Límites definitivos del modo servidor limitado y del relay oficial, después de probar.
 - [ ] Mensajes privados dentro de un servidor. Entre amigos ya están diseñados, sin servidor y cifrados de punta a punta (etapa 14, ver "Amigos y llamadas directas").

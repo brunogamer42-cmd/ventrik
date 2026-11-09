@@ -16,7 +16,7 @@
 
 namespace ventrik::protocolo {
 constexpr std::size_t kMaximoContrasenaDeArranque = 1024;
-constexpr std::size_t kMaximoEntradaPorCano = 4096;
+constexpr std::size_t kMaximoEntradaPorCano = 8192;
 constexpr std::size_t kMaximoDatosPublicos = 256;
 constexpr std::size_t kMaximoLetrasCarpetaDeArchivos = 180;
 constexpr wchar_t kArchivoPublico[] = L"\\publico.dat";
@@ -35,6 +35,16 @@ enum class SalidaServidor : int {
   contrasena = 7
 };
 
+struct PrimeraInvitacion {
+  ~PrimeraInvitacion() {
+    cifrado::borrar(secreto);
+    cifrado::borrar(codigo);
+  }
+  SecretoInvitacion secreto{};
+  CodigoCorto codigo{};
+  OpcionesDeInvitacion opciones;
+};
+
 struct ServidorNuevo {
   std::string nombre;
   ventrik::Seguridad seguridad;
@@ -44,6 +54,8 @@ struct ServidorNuevo {
   cifrado::Secreto arranque;
   ConfigDeArchivos archivos;
   std::string carpeta_archivos;
+  ConfigDeRed red;
+  std::optional<PrimeraInvitacion> invitacion;
 };
 
 struct EntradaPorCano {

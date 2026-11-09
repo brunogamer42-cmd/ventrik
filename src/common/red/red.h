@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -12,13 +13,34 @@
 
 namespace ventrik::red {
 constexpr std::uint16_t kPuertoPredeterminado = 7700;
+constexpr std::uint16_t kPuertoRedLocal = 7701;
+constexpr std::uint16_t kPuertoRelay = 7703;
+
+enum class Familia : std::uint8_t { ipv4 = 4, ipv6 = 6 };
 
 struct Direccion {
   std::uint32_t ipv4 = 0;
   std::uint16_t puerto = kPuertoPredeterminado;
+  Familia familia = Familia::ipv4;
+  std::array<std::uint8_t, 16> ipv6{};
+  std::uint32_t zona = 0;
+};
+
+using ClaveDeIp = std::array<std::uint8_t, 16>;
+
+struct Subred {
+  Direccion direccion;
+  std::uint8_t prefijo = 0;
 };
 
 bool operator==(const Direccion& a, const Direccion& b);
+bool operator!=(const Direccion& a, const Direccion& b);
+bool misma_ip(const Direccion& a, const Direccion& b);
+ClaveDeIp clave_de_ip(const Direccion& direccion);
+Direccion normalizada(const Direccion& direccion);
+bool en_la_subred(const Direccion& direccion, const Subred& subred);
+std::optional<std::array<std::uint8_t, 16>> leer_ipv6(std::string_view texto);
+std::string ipv6_a_texto(const std::array<std::uint8_t, 16>& bytes);
 
 std::optional<Direccion> leer_direccion(std::string_view texto);
 std::string a_texto(const Direccion& direccion);

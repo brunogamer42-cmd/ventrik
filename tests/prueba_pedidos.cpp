@@ -154,7 +154,7 @@ TEST_CASE("Los mensajes de admins y de seguridad vuelven iguales, y con un rol o
   CHECK_FALSE(se_escribe(AvisoDeSeguridad{static_cast<Seguridad>(0), 1, "", ""}));
   CHECK_FALSE(se_escribe(AvisoDeSeguridad{Seguridad::canal_borrado, 1, " Tano", ""}));
   Bytes malo = en_bytes(AvisoDeSeguridad{Seguridad::canal_borrado, 1, "Tano", "partidas"});
-  for (const int tipo : {0, 15, 255}) {
+  for (const int tipo : {0, 18, 255}) {
     malo[0] = static_cast<std::uint8_t>(tipo);
     CHECK_FALSE(leer_mensaje<AvisoDeSeguridad>(malo));
   }
@@ -215,7 +215,7 @@ TEST_CASE("Cada mensaje nuevo se lee tal como se escribió, y cortado o con byte
 TEST_CASE("Valores que no existen no se aceptan") {
   CHECK_FALSE(leer_mensaje<Presentarse>(Bytes{3, 0, 'A', 'n', 'a', 5, 1, 2, 3, 4, 5}));
   CHECK_FALSE(leer_mensaje<PresentacionRechazada>(Bytes{0, 0, 0}));
-  CHECK_FALSE(leer_mensaje<PresentacionRechazada>(Bytes{17, 0, 0}));
+  CHECK_FALSE(leer_mensaje<PresentacionRechazada>(Bytes{21, 0, 0}));
   Bytes sin_firma = {3, 0, 'A', 'n', 'a', 0};
   sin_firma.insert(sin_firma.end(), kBytesClavePublica + kBytesEquipo, 1);
   Bytes contrasena_larga = sin_firma;
@@ -413,12 +413,13 @@ TEST_CASE("Los paquetes de medios llevan el tipo y el número de flujo, con byte
   clave.identidad.fill(1);
   Bytes clave_bytes(16, 1);
   clave_bytes.push_back(0);
+  clave_bytes.insert(clave_bytes.end(), 8, 0);
   CHECK(en_bytes(clave) == clave_bytes);
   clave.voz_fija = true;
-  clave_bytes.back() = 1;
+  clave_bytes[16] = 1;
   CHECK(en_bytes(clave) == clave_bytes);
   ida_y_vuelta(clave);
-  clave_bytes.back() = 2;
+  clave_bytes[16] = 2;
   CHECK_FALSE(leer_mensaje<ClaveVoz>(clave_bytes));
   CHECK(en_bytes(MedioSubida{{TipoFlujo::voz, 0, 0x0102, {9, 8, 7}, 0x0304, 90}}) ==
         Bytes{1, 0, 2, 1, 4, 3, 90, 3, 0, 9, 8, 7});
@@ -618,7 +619,7 @@ TEST_CASE("Permitir el segundo paso y el estado del segundo paso vuelven iguales
   for (const auto tipo : {Seguridad::segundo_paso_bloqueado, Seguridad::llave_nueva, Seguridad::posible_llave_clonada}) {
     ida_y_vuelta(AvisoDeSeguridad{tipo, 5, "Tano", ""});
   }
-  CHECK_FALSE(leer_mensaje<AvisoDeSeguridad>(Bytes{15, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}));
+  CHECK_FALSE(leer_mensaje<AvisoDeSeguridad>(Bytes{18, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}));
   CHECK_FALSE(leer_mensaje<Negado>(Bytes{56, 0, 1}));
   CHECK(leer_mensaje<Negado>(Bytes{55, 0, 1}));
 }

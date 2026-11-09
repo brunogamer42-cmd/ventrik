@@ -224,7 +224,7 @@ TEST_CASE("Los mensajes de control de archivos van y vuelven y rechazan lo fuera
   for (const std::uint16_t tipo : std::initializer_list<std::uint16_t>{62, 63, 64}) {
     CHECK(es_pedido(tipo));
   }
-  for (const std::uint16_t tipo : std::initializer_list<std::uint16_t>{65, 69, 70, 73, 80, 91}) {
+  for (const std::uint16_t tipo : std::initializer_list<std::uint16_t>{65, 70, 73, 80, 91}) {
     CHECK_FALSE(es_pedido(tipo));
   }
   CHECK(leer_mensaje<Negado>(Bytes{14, 0, 21}));

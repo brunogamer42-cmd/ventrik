@@ -448,3 +448,39 @@ TEST_CASE("El ensamblador guarda cada cuerpo en un solo lugar, aunque llegue de 
   CHECK(armado->cuerpo.size() == 1000);
   CHECK(armado->cuerpo.capacity() == 1000);
 }
+
+TEST_CASE("Los mensajes de la etapa 6 tienen sus números") {
+  const auto numero = [](TipoMensaje tipo) { return static_cast<int>(tipo); };
+  CHECK(numero(TipoMensaje::pedir_config_de_red) == 57);
+  CHECK(numero(TipoMensaje::esperar_prueba_de_puerto) == 58);
+  CHECK(numero(TipoMensaje::usar_invitacion) == 65);
+  CHECK(numero(TipoMensaje::crear_invitacion) == 66);
+  CHECK(numero(TipoMensaje::pedir_invitaciones) == 67);
+  CHECK(numero(TipoMensaje::anular_invitacion) == 68);
+  CHECK(numero(TipoMensaje::cambiar_config_de_red) == 69);
+  CHECK(numero(TipoMensaje::invitacion_creada) == 74);
+  CHECK(numero(TipoMensaje::lista_de_invitaciones) == 75);
+  CHECK(numero(TipoMensaje::config_de_red) == 76);
+  CHECK(numero(TipoMensaje::relay_desafio) == 92);
+  CHECK(numero(TipoMensaje::relay_anotar) == 93);
+  CHECK(numero(TipoMensaje::relay_anotado) == 94);
+  CHECK(numero(TipoMensaje::relay_persona_nueva) == 95);
+  CHECK(numero(TipoMensaje::relay_admitida) == 96);
+  CHECK(numero(TipoMensaje::relay_cortar) == 97);
+  CHECK(numero(TipoMensaje::relay_testigo) == 98);
+  CHECK(numero(TipoMensaje::relay_alta_de_voz) == 99);
+  CHECK(numero(TipoMensaje::relay_baja_de_voz) == 100);
+  CHECK(numero(TipoMensaje::relay_pedir_ip) == 101);
+  CHECK(numero(TipoMensaje::relay_ip) == 102);
+  CHECK(numero(TipoMensaje::relay_pedir_prueba) == 103);
+  CHECK(numero(TipoMensaje::relay_numero_de_prueba) == 104);
+  CHECK(numero(TipoMensaje::relay_probar) == 105);
+  CHECK(numero(TipoMensaje::relay_resultado_de_prueba) == 106);
+  CHECK(numero(TipoMensaje::relay_anotar_codigo) == 107);
+  CHECK(numero(TipoMensaje::relay_quitar_codigo) == 108);
+  CHECK(numero(TipoMensaje::relay_buscar_codigo) == 109);
+  CHECK(numero(TipoMensaje::relay_codigo) == 110);
+  CHECK(numero(TipoMensaje::relay_negado) == 111);
+  CHECK(numero(TipoMensaje::pedir_base_de_virus) == 91);
+  CHECK(numero(TipoMensaje::pedir_config_de_archivos) == 64);
+}

@@ -14,6 +14,7 @@
 #include "common/cifrado/secreto.h"
 #include "common/niveles.h"
 #include "common/protocol/bytes.h"
+#include "common/protocol/caminos.h"
 #include "common/protocol/marcos.h"
 #include "common/protocol/mensajes.h"
 
@@ -59,6 +60,9 @@ constexpr std::array<std::uint32_t, 6> kVelocidades = {0, 256 * 1024, 512 * 1024
                                                        5120 * 1024};
 constexpr std::uint8_t kRetencionesElegibles = 3;
 constexpr std::uint8_t kRetencionesConNoGuardar = 4;
+constexpr std::size_t kMaximoInvitaciones = 100;
+constexpr std::array<std::uint32_t, 7> kVencimientosDeInvitacion = {1800, 3600, 21600, 43200, 86400, 604800, 0};
+constexpr std::array<std::uint16_t, 7> kUsosDeInvitacion = {0, 1, 5, 10, 25, 50, 100};
 
 using IdArchivo = std::array<std::uint8_t, kBytesIdArchivo>;
 using HuellaArchivo = std::array<std::uint8_t, kBytesHuellaArchivo>;
@@ -225,7 +229,12 @@ enum class MotivoPresentacion : std::uint8_t {
   llave_anulada = 14,
   llave_clonada = 15,
   codigo_usado = 16,
+  invitacion_invalida = 17,
+  invitacion_vencida = 18,
+  invitacion_gastada = 19,
+  solo_con_invitacion = 20,
 };
+constexpr MotivoPresentacion kUltimoMotivoPresentacion = MotivoPresentacion::solo_con_invitacion;
 
 struct PresentacionRechazada {
   static constexpr TipoMensaje kTipo = TipoMensaje::presentacion_rechazada;
@@ -395,6 +404,12 @@ enum class MotivoNegado : std::uint8_t {
   huella_distinta = 19,
   ya_no_esta = 20,
   demasiado_lento = 21,
+  invitacion_invalida = 22,
+  invitacion_vencida = 23,
+  invitacion_gastada = 24,
+  solo_con_invitacion = 25,
+  demasiadas_invitaciones = 26,
+  relay_lleno = 27,
 };
 constexpr MotivoNegado kUltimoMotivoNegado = MotivoNegado::demasiado_lento;
 
@@ -440,9 +455,12 @@ enum class Seguridad : std::uint8_t {
   llave_nueva = 12,
   posible_llave_clonada = 13,
   archivo_bloqueado = 14,
+  invitacion_creada = 15,
+  invitacion_anulada = 16,
+  codigos_invalidos = 17,
 };
 
-constexpr Seguridad kUltimaSeguridad = Seguridad::archivo_bloqueado;
+constexpr Seguridad kUltimaSeguridad = Seguridad::codigos_invalidos;
 
 struct SegundoPaso {
   static constexpr TipoMensaje kTipo = TipoMensaje::segundo_paso;
@@ -554,6 +572,7 @@ struct ClaveVoz {
   static constexpr TipoMensaje kTipo = TipoMensaje::clave_voz;
   std::array<std::uint8_t, 16> identidad{};
   bool voz_fija = false;
+  std::uint64_t numero = 0;
 };
 
 struct PedirPase {
@@ -600,6 +619,112 @@ struct EstadoDeArchivo {
   IdArchivo archivo{};
   std::uint32_t canal = 0;
   std::uint8_t estado = static_cast<std::uint8_t>(EstadoArchivo::analizando);
+};
+
+enum class ClaseDeInvitacion : std::uint8_t { enlace = 1, codigo_corto = 2 };
+
+struct OpcionesDeInvitacion {
+  std::uint8_t vence = 5;
+  std::uint8_t usos = 0;
+  bool sin_contrasena = false;
+  bool temporal = false;
+  bool un_solo_uso = false;
+};
+
+bool es_opciones_de_invitacion_validas(const OpcionesDeInvitacion& opciones);
+void escribir_opciones_de_invitacion(Escritor& escritor, const OpcionesDeInvitacion& opciones);
+void leer_opciones_de_invitacion(Lector& lector, OpcionesDeInvitacion& opciones);
+void escribir_letras_de_codigo(Escritor& escritor, const CodigoCorto& codigo);
+void leer_letras_de_codigo(Lector& lector, CodigoCorto& codigo);
+
+struct UsarInvitacion {
+  static constexpr TipoMensaje kTipo = TipoMensaje::usar_invitacion;
+  ~UsarInvitacion() {
+    cifrado::borrar(secreto);
+    cifrado::borrar(codigo);
+  }
+  ClaseDeInvitacion clase = ClaseDeInvitacion::enlace;
+  SecretoInvitacion secreto{};
+  CodigoCorto codigo{};
+};
+
+struct CrearInvitacion {
+  static constexpr TipoMensaje kTipo = TipoMensaje::crear_invitacion;
+  OpcionesDeInvitacion opciones;
+};
+
+struct PedirInvitaciones {
+  static constexpr TipoMensaje kTipo = TipoMensaje::pedir_invitaciones;
+};
+
+struct AnularInvitacion {
+  static constexpr TipoMensaje kTipo = TipoMensaje::anular_invitacion;
+  std::uint32_t id = 0;
+};
+
+struct InvitacionCreada {
+  static constexpr TipoMensaje kTipo = TipoMensaje::invitacion_creada;
+  ~InvitacionCreada() {
+    cifrado::borrar(secreto);
+    cifrado::borrar(codigo);
+  }
+  std::uint32_t id = 0;
+  SecretoInvitacion secreto{};
+  CodigoCorto codigo{};
+  std::uint64_t vence_ms = 0;
+  Caminos caminos;
+};
+
+struct InvitacionInfo {
+  std::uint32_t id = 0;
+  std::string creador;
+  std::string usada_por;
+  std::uint64_t creada_ms = 0;
+  std::uint64_t vence_ms = 0;
+  std::uint16_t usos_maximos = 0;
+  std::uint16_t usos = 0;
+  bool sin_contrasena = false;
+  bool temporal = false;
+  bool un_solo_uso = false;
+  bool anulada = false;
+};
+
+struct ListaDeInvitaciones {
+  static constexpr TipoMensaje kTipo = TipoMensaje::lista_de_invitaciones;
+  std::vector<InvitacionInfo> lista;
+};
+
+enum class EstadoUpnp : std::uint8_t { apagado = 0, abriendo = 1, abierto = 2, sin_modem = 3, ocupado_por_otro = 4, fallo = 5 };
+constexpr EstadoUpnp kUltimoEstadoUpnp = EstadoUpnp::fallo;
+enum class EstadoRelay : std::uint8_t { apagado = 0, conectando = 1, anotado = 2, lleno = 3, sin_respuesta = 4, rechazado = 5 };
+constexpr EstadoRelay kUltimoEstadoRelay = EstadoRelay::rechazado;
+
+struct EstadoDeRed {
+  EstadoUpnp upnp = EstadoUpnp::apagado;
+  EstadoRelay relay = EstadoRelay::apagado;
+  std::optional<red::Direccion> ip_del_relay;
+  std::optional<red::Direccion> ip_del_modem;
+};
+
+struct PedirConfigDeRed {
+  static constexpr TipoMensaje kTipo = TipoMensaje::pedir_config_de_red;
+};
+
+struct CambiarConfigDeRed {
+  static constexpr TipoMensaje kTipo = TipoMensaje::cambiar_config_de_red;
+  ConfigDeRed config;
+};
+
+struct ConfigDeRedDelServidor {
+  static constexpr TipoMensaje kTipo = TipoMensaje::config_de_red;
+  ConfigDeRed config;
+  EstadoDeRed estado;
+};
+
+struct EsperarPruebaDePuerto {
+  static constexpr TipoMensaje kTipo = TipoMensaje::esperar_prueba_de_puerto;
+  ~EsperarPruebaDePuerto() { cifrado::borrar(numero); }
+  NumeroDePrueba numero{};
 };
 
 enum class TipoFlujo : std::uint8_t { voz = 1 };
@@ -686,6 +811,16 @@ VENTRIK_MENSAJE(PedirConfigDeArchivos)
 VENTRIK_MENSAJE(CambiarConfigDeArchivos)
 VENTRIK_MENSAJE(ConfigDeArchivosDelServidor)
 VENTRIK_MENSAJE(EstadoDeArchivo)
+VENTRIK_MENSAJE(UsarInvitacion)
+VENTRIK_MENSAJE(CrearInvitacion)
+VENTRIK_MENSAJE(PedirInvitaciones)
+VENTRIK_MENSAJE(AnularInvitacion)
+VENTRIK_MENSAJE(InvitacionCreada)
+VENTRIK_MENSAJE(ListaDeInvitaciones)
+VENTRIK_MENSAJE(PedirConfigDeRed)
+VENTRIK_MENSAJE(CambiarConfigDeRed)
+VENTRIK_MENSAJE(ConfigDeRedDelServidor)
+VENTRIK_MENSAJE(EsperarPruebaDePuerto)
 
 #undef VENTRIK_MENSAJE
 

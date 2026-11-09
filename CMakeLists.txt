@@ -141,11 +141,16 @@ add_library(ventrik_comun STATIC
   src/common/cifrado/totp.cpp
   src/common/proceso.cpp
   src/common/protocol/bytes.cpp
+  src/common/protocol/caminos.cpp
+  src/common/protocol/enlaces.cpp
   src/common/protocol/marcos.cpp
   src/common/protocol/mensajes.cpp
   src/common/protocol/hostear.cpp
   src/common/protocol/negociacion.cpp
   src/common/protocol/pedidos.cpp
+  src/common/protocol/pedidos_de_red.cpp
+  src/common/protocol/relay.cpp
+  src/common/protocol/relay_mensajes.cpp
   src/common/protocol/transferencias.cpp
   src/common/antivirus/base.cpp
   src/common/antivirus/caja.cpp
@@ -165,8 +170,8 @@ target_include_directories(ventrik_comun PUBLIC src "${VENTRIK_GENERADO}")
 target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl mbedtls argon2 miniz ws2_32 shell32 crypt32 advapi32)
 
 if(VENTRIK_VERSION STREQUAL "fuzzing")
-  foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_clamav fuzz_comprimidos fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad
-          fuzz_motor fuzz_nombres fuzz_paquete fuzz_protocolo fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_tipos fuzz_utf
+  foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_caminos fuzz_clamav fuzz_comprimidos fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad
+          fuzz_motor fuzz_nombres fuzz_paquete fuzz_protocolo fuzz_relay fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_tipos fuzz_upnp fuzz_utf
           fuzz_voz fuzz_voz_servidor)
     add_executable(${fuzzer} fuzz/${fuzzer}.cpp)
     target_link_libraries(${fuzzer} PRIVATE ventrik_comun)
@@ -267,6 +272,8 @@ add_executable(ventrik_pruebas
   tests/prueba_base.cpp
   tests/prueba_base32.cpp
   tests/prueba_cadena.cpp
+  tests/prueba_caminos.cpp
+  tests/prueba_enlaces.cpp
   tests/prueba_combinaciones.cpp
   tests/prueba_conexion.cpp
   tests/prueba_config_seguridad.cpp
@@ -277,6 +284,7 @@ add_executable(ventrik_pruebas
   tests/prueba_guardados.cpp
   tests/prueba_bajadas_guardadas.cpp
   tests/prueba_hostear.cpp
+  tests/prueba_hostear_formato.cpp
   tests/prueba_gsl.cpp
   tests/prueba_huella.cpp
   tests/prueba_identidad.cpp
@@ -293,11 +301,13 @@ add_executable(ventrik_pruebas
   tests/prueba_pantallas.cpp
   tests/prueba_ventana_repintar.cpp
   tests/prueba_pedidos.cpp
+  tests/prueba_pedidos_de_red.cpp
   tests/prueba_permisos.cpp
   tests/prueba_piezas.cpp
   tests/prueba_proceso.cpp
   tests/prueba_proteccion.cpp
   tests/prueba_protocolo.cpp
+  tests/prueba_relay_formatos.cpp
   tests/prueba_transferencias.cpp
   tests/prueba_tipos.cpp
   tests/prueba_velocidad.cpp

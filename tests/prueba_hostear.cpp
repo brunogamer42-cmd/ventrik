@@ -278,7 +278,7 @@ TEST_CASE("El servidor nuevo, las contraseñas por el caño y los datos público
   de_mas.push_back(0);
   CHECK_FALSE(leer_servidor_nuevo(de_mas));
   Bytes otra_version(armado.bytes().begin(), armado.bytes().end());
-  otra_version[0] = 3;
+  otra_version[0] = 2;
   CHECK_FALSE(leer_servidor_nuevo(otra_version));
 
   auto con_problema = [](auto&& romper) {
@@ -358,10 +358,13 @@ TEST_CASE("El servidor nuevo lleva la configuración de archivos y la carpeta, y
 
   const auto armado = armar_servidor_nuevo(servidor_nuevo("Casa"));
   const Bytes bytes(armado.bytes().begin(), armado.bytes().end());
+  Escritor red_de_fabrica;
+  escribir_config_de_red(red_de_fabrica, ConfigDeRed{});
+  const std::size_t cola = red_de_fabrica.datos().size() + 1;
   for (const auto& [desde_el_final, valor] : {std::make_pair(6, 9), std::make_pair(5, 3), std::make_pair(4, 2),
                                               std::make_pair(3, 6)}) {
     auto copia = bytes;
-    copia[copia.size() - static_cast<std::size_t>(desde_el_final)] = static_cast<std::uint8_t>(valor);
+    copia[copia.size() - cola - static_cast<std::size_t>(desde_el_final)] = static_cast<std::uint8_t>(valor);
     CHECK_FALSE(leer_servidor_nuevo(copia));
   }
 
@@ -371,7 +374,7 @@ TEST_CASE("El servidor nuevo lleva la configuración de archivos y la carpeta, y
   const Bytes bytes_carpeta(armado_carpeta.bytes().begin(), armado_carpeta.bytes().end());
   for (const auto& [desde_el_final, letra] : {std::make_pair(2, '/'), std::make_pair(1, '\\')}) {
     auto copia = bytes_carpeta;
-    copia[copia.size() - static_cast<std::size_t>(desde_el_final)] = static_cast<std::uint8_t>(letra);
+    copia[copia.size() - cola - static_cast<std::size_t>(desde_el_final)] = static_cast<std::uint8_t>(letra);
     CHECK_FALSE(leer_servidor_nuevo(copia));
   }
 }

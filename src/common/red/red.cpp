@@ -38,6 +38,40 @@ std::optional<std::uint32_t> leer_numero(std::string_view& texto, std::size_t di
   return valor;
 }
 
+bool es_hexadecimal(char c) {
+  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+int valor_hexadecimal(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  return c - 'A' + 10;
+}
+
+bool es_mapeada_ipv4(const std::array<std::uint8_t, 16>& bytes) {
+  for (std::size_t i = 0; i < 10; ++i) {
+    if (bytes[i] != 0) return false;
+  }
+  return bytes[10] == 0xFF && bytes[11] == 0xFF;
+}
+
+std::string hex_minusculas(std::uint16_t valor) {
+  if (valor == 0) return "0";
+  const char* digitos = "0123456789abcdef";
+  char temporal[4];
+  int largo = 0;
+  std::uint16_t v = valor;
+  while (v > 0) {
+    temporal[largo++] = digitos[v & 0xF];
+    v >>= 4;
+  }
+  std::string resultado;
+  for (int i = largo - 1; i >= 0; --i) {
+    resultado.push_back(temporal[i]);
+  }
+  return resultado;
+}
+
 sockaddr_in a_sockaddr(const Direccion& direccion) {
   sockaddr_in destino = {};
   destino.sin_family = AF_INET;
@@ -130,7 +164,7 @@ Socket nuevo_socket(bool udp = false) {
 }
 
 bool atar(const Socket& cual, const Direccion& donde) {
-  if (!cual.valido()) {
+  if (!cual.valido() || donde.familia != Familia::ipv4) {
     return false;
   }
   BOOL exclusivo = TRUE;
@@ -143,10 +177,326 @@ bool atar(const Socket& cual, const Direccion& donde) {
 }
 
 bool operator==(const Direccion& a, const Direccion& b) {
-  return a.ipv4 == b.ipv4 && a.puerto == b.puerto;
+  if (a.familia != b.familia || a.puerto != b.puerto) {
+    return false;
+  }
+  if (a.familia == Familia::ipv4) {
+    return a.ipv4 == b.ipv4;
+  }
+  return a.ipv6 == b.ipv6 && a.zona == b.zona;
+}
+
+bool operator!=(const Direccion& a, const Direccion& b) {
+  return !(a == b);
+}
+
+Direccion normalizada(const Direccion& direccion) {
+  if (direccion.familia == Familia::ipv6 && es_mapeada_ipv4(direccion.ipv6)) {
+    Direccion resultado;
+    resultado.familia = Familia::ipv4;
+    resultado.puerto = direccion.puerto;
+    resultado.ipv4 = (static_cast<std::uint32_t>(direccion.ipv6[12]) << 24) |
+                     (static_cast<std::uint32_t>(direccion.ipv6[13]) << 16) |
+                     (static_cast<std::uint32_t>(direccion.ipv6[14]) << 8) |
+                     static_cast<std::uint32_t>(direccion.ipv6[15]);
+    return resultado;
+  }
+  return direccion;
+}
+
+bool misma_ip(const Direccion& a, const Direccion& b) {
+  const Direccion a_norm = normalizada(a);
+  const Direccion b_norm = normalizada(b);
+  if (a_norm.familia != b_norm.familia) {
+    return false;
+  }
+  if (a_norm.familia == Familia::ipv4) {
+    return a_norm.ipv4 == b_norm.ipv4;
+  }
+  return a_norm.ipv6 == b_norm.ipv6 && a_norm.zona == b_norm.zona;
+}
+
+ClaveDeIp clave_de_ip(const Direccion& direccion) {
+  ClaveDeIp clave{};
+  if (direccion.familia == Familia::ipv6) {
+    clave = direccion.ipv6;
+  } else {
+    clave[10] = 0xFF;
+    clave[11] = 0xFF;
+    clave[12] = static_cast<std::uint8_t>((direccion.ipv4 >> 24) & 0xFF);
+    clave[13] = static_cast<std::uint8_t>((direccion.ipv4 >> 16) & 0xFF);
+    clave[14] = static_cast<std::uint8_t>((direccion.ipv4 >> 8) & 0xFF);
+    clave[15] = static_cast<std::uint8_t>(direccion.ipv4 & 0xFF);
+  }
+  return clave;
+}
+
+bool en_la_subred(const Direccion& direccion, const Subred& subred) {
+  const Direccion dir_norm = normalizada(direccion);
+  const Direccion sub_norm = normalizada(subred.direccion);
+  if (dir_norm.familia != sub_norm.familia) {
+    return false;
+  }
+  if (dir_norm.familia == Familia::ipv4) {
+    if (subred.prefijo > 32) return false;
+    if (subred.prefijo == 0) return true;
+    const std::uint32_t mascara = 0xFFFFFFFFu << (32 - static_cast<unsigned>(subred.prefijo));
+    return (dir_norm.ipv4 & mascara) == (sub_norm.ipv4 & mascara);
+  }
+  if (subred.prefijo > 128) return false;
+  if (subred.prefijo == 0) return true;
+  std::uint8_t restantes = subred.prefijo;
+  for (std::size_t i = 0; i < 16; ++i) {
+    std::uint8_t bits = restantes >= 8 ? 8 : restantes;
+    std::uint8_t mascara = bits == 0 ? 0 : static_cast<std::uint8_t>(0xFFu << (8 - bits));
+    if ((dir_norm.ipv6[i] & mascara) != (sub_norm.ipv6[i] & mascara)) {
+      return false;
+    }
+    if (restantes <= 8) {
+      break;
+    }
+    restantes = static_cast<std::uint8_t>(restantes - 8);
+  }
+  return true;
+}
+
+std::optional<std::array<std::uint8_t, 16>> leer_ipv6(std::string_view texto) {
+  if (texto.find('.') != std::string_view::npos) {
+    if (texto.size() < 8 || texto[0] != ':' || texto[1] != ':') {
+      return std::nullopt;
+    }
+    for (std::size_t k = 2; k < 6; ++k) {
+      if (texto[k] != 'f' && texto[k] != 'F') {
+        return std::nullopt;
+      }
+    }
+    if (texto[6] != ':') {
+      return std::nullopt;
+    }
+    std::string_view resto = texto.substr(7);
+    std::uint8_t octetos[4] = {0, 0, 0, 0};
+    std::string_view v = resto;
+    for (int parte = 0; parte < 4; ++parte) {
+      if (parte > 0) {
+        if (v.empty() || v.front() != '.') {
+          return std::nullopt;
+        }
+        v.remove_prefix(1);
+      }
+      const auto valor = leer_numero(v, 3, 255);
+      if (!valor) {
+        return std::nullopt;
+      }
+      octetos[parte] = static_cast<std::uint8_t>(*valor);
+    }
+    if (!v.empty()) {
+      return std::nullopt;
+    }
+    std::array<std::uint8_t, 16> bytes{};
+    bytes[10] = 0xFF;
+    bytes[11] = 0xFF;
+    bytes[12] = octetos[0];
+    bytes[13] = octetos[1];
+    bytes[14] = octetos[2];
+    bytes[15] = octetos[3];
+    return bytes;
+  }
+
+  std::array<std::uint8_t, 16> bytes{};
+  std::array<std::uint16_t, 8> grupos{};
+  int especificados = 0;
+  bool doble = false;
+  int posicion_doble = 0;
+  std::size_t i = 0;
+  const std::size_t n = texto.size();
+  while (i < n) {
+    if (i + 1 < n && texto[i] == ':' && texto[i + 1] == ':') {
+      if (doble) {
+        return std::nullopt;
+      }
+      doble = true;
+      posicion_doble = especificados;
+      i += 2;
+      continue;
+    }
+    if (!es_hexadecimal(texto[i])) {
+      return std::nullopt;
+    }
+    std::uint32_t valor = 0;
+    int digitos = 0;
+    while (i < n && es_hexadecimal(texto[i])) {
+      valor = valor * 16 + static_cast<std::uint32_t>(valor_hexadecimal(texto[i]));
+      ++digitos;
+      ++i;
+      if (digitos > 4) {
+        return std::nullopt;
+      }
+    }
+    if (especificados >= 8) {
+      return std::nullopt;
+    }
+    grupos[especificados++] = static_cast<std::uint16_t>(valor);
+    if (i == n) {
+      break;
+    }
+    if (texto[i] != ':') {
+      return std::nullopt;
+    }
+    if (i + 1 < n && texto[i + 1] == ':') {
+      continue;
+    }
+    ++i;
+    if (i == n) {
+      return std::nullopt;
+    }
+  }
+
+  std::array<std::uint16_t, 8> completos{};
+  if (doble) {
+    if (especificados > 7) {
+      return std::nullopt;
+    }
+    const int hueco = 8 - especificados;
+    if (hueco < 1) {
+      return std::nullopt;
+    }
+    int origen = 0;
+    for (int j = 0; j < posicion_doble; ++j) {
+      completos[j] = grupos[origen++];
+    }
+    for (int j = posicion_doble + hueco; j < 8; ++j) {
+      completos[j] = grupos[origen++];
+    }
+  } else {
+    if (especificados != 8) {
+      return std::nullopt;
+    }
+    completos = grupos;
+  }
+
+  for (std::size_t j = 0; j < 8; ++j) {
+    bytes[j * 2] = static_cast<std::uint8_t>(completos[j] >> 8);
+    bytes[j * 2 + 1] = static_cast<std::uint8_t>(completos[j] & 0xFF);
+  }
+  return bytes;
+}
+
+std::string ipv6_a_texto(const std::array<std::uint8_t, 16>& bytes) {
+  if (es_mapeada_ipv4(bytes)) {
+    std::string texto = "::ffff:";
+    texto += std::to_string(bytes[12]);
+    texto.push_back('.');
+    texto += std::to_string(bytes[13]);
+    texto.push_back('.');
+    texto += std::to_string(bytes[14]);
+    texto.push_back('.');
+    texto += std::to_string(bytes[15]);
+    return texto;
+  }
+
+  std::array<std::uint16_t, 8> grupos{};
+  for (std::size_t i = 0; i < 8; ++i) {
+    grupos[i] = (static_cast<std::uint16_t>(bytes[i * 2]) << 8) | bytes[i * 2 + 1];
+  }
+
+  int mejor_inicio = -1;
+  int mejor_largo = 0;
+  int inicio_actual = -1;
+  int largo_actual = 0;
+  for (int i = 0; i <= 8; ++i) {
+    if (i < 8 && grupos[i] == 0) {
+      if (inicio_actual == -1) {
+        inicio_actual = i;
+      }
+      ++largo_actual;
+    } else {
+      if (largo_actual > mejor_largo) {
+        mejor_largo = largo_actual;
+        mejor_inicio = inicio_actual;
+      }
+      inicio_actual = -1;
+      largo_actual = 0;
+    }
+  }
+  if (mejor_largo < 2) {
+    std::string texto;
+    for (int i = 0; i < 8; ++i) {
+      if (i > 0) texto.push_back(':');
+      texto += hex_minusculas(grupos[i]);
+    }
+    return texto;
+  }
+
+  std::string primera;
+  for (int i = 0; i < mejor_inicio; ++i) {
+    if (i > 0) primera.push_back(':');
+    primera += hex_minusculas(grupos[i]);
+  }
+  std::string ultima;
+  for (int i = mejor_inicio + mejor_largo; i < 8; ++i) {
+    if (!ultima.empty()) ultima.push_back(':');
+    ultima += hex_minusculas(grupos[i]);
+  }
+  std::string texto = primera;
+  texto += "::";
+  texto += ultima;
+  return texto;
 }
 
 std::optional<Direccion> leer_direccion(std::string_view texto) {
+  if (!texto.empty() && texto.front() == '[') {
+    const std::size_t cierre = texto.find(']');
+    if (cierre == std::string_view::npos || cierre < 2) {
+      return std::nullopt;
+    }
+    std::string_view dentro = texto.substr(1, cierre - 1);
+    std::string_view resto = texto.substr(cierre + 1);
+
+    std::uint32_t zona = 0;
+    const std::size_t pos_porcentaje = dentro.find('%');
+    if (pos_porcentaje != std::string_view::npos) {
+      if (pos_porcentaje == dentro.size() - 1) {
+        return std::nullopt;
+      }
+      std::string_view zona_str = dentro.substr(pos_porcentaje + 1);
+      if (zona_str.find('%') != std::string_view::npos) {
+        return std::nullopt;
+      }
+      const auto zona_val = leer_numero(zona_str, 9, 999999999);
+      if (!zona_val || *zona_val == 0 || !zona_str.empty()) {
+        return std::nullopt;
+      }
+      zona = *zona_val;
+      dentro = dentro.substr(0, pos_porcentaje);
+    }
+
+    const auto bytes = leer_ipv6(dentro);
+    if (!bytes) {
+      return std::nullopt;
+    }
+
+    std::uint16_t puerto = kPuertoPredeterminado;
+    if (!resto.empty()) {
+      if (resto.front() != ':') {
+        return std::nullopt;
+      }
+      resto.remove_prefix(1);
+      const auto puerto_val = leer_numero(resto, 5, 65535);
+      if (!puerto_val || *puerto_val == 0 || !resto.empty()) {
+        return std::nullopt;
+      }
+      puerto = static_cast<std::uint16_t>(*puerto_val);
+    }
+
+    Direccion dir;
+    dir.familia = Familia::ipv6;
+    dir.puerto = puerto;
+    dir.ipv6 = *bytes;
+    dir.zona = zona;
+    dir.ipv4 = 0;
+    return dir;
+  }
+
   Direccion direccion;
   direccion.ipv4 = 0;
   for (int parte = 0; parte < 4; ++parte) {
@@ -180,6 +530,19 @@ std::optional<Direccion> leer_direccion(std::string_view texto) {
 }
 
 std::string a_texto(const Direccion& direccion) {
+  if (direccion.familia == Familia::ipv6) {
+    std::string texto;
+    texto.push_back('[');
+    texto += ipv6_a_texto(direccion.ipv6);
+    if (direccion.zona != 0) {
+      texto.push_back('%');
+      texto += std::to_string(direccion.zona);
+    }
+    texto += "]:";
+    texto += std::to_string(direccion.puerto);
+    return texto;
+  }
+
   std::string texto;
   for (int parte = 3; parte >= 0; --parte) {
     texto += std::to_string((direccion.ipv4 >> (8 * parte)) & 0xFF);
@@ -233,6 +596,9 @@ Socket abrir_udp(const Direccion& donde) {
 }
 
 Socket conectar_udp(const Direccion& destino, const Direccion* origen) {
+  if (destino.familia != Familia::ipv4) {
+    return Socket();
+  }
   Socket nuevo = nuevo_socket(true);
   if (!nuevo.valido() || (origen != nullptr && !atar(nuevo, *origen))) {
     return Socket();
@@ -244,6 +610,9 @@ Socket conectar_udp(const Direccion& destino, const Direccion* origen) {
 }
 
 bool enviar_a(const Socket& cual, const Direccion& destino, gsl::span<const std::uint8_t> datos) {
+  if (destino.familia != Familia::ipv4) {
+    return false;
+  }
   const sockaddr_in direccion = a_sockaddr(destino);
   return sendto(cual.get(), reinterpret_cast<const char*>(datos.data()),
                 static_cast<int>(datos.size()), 0, reinterpret_cast<const sockaddr*>(&direccion),
@@ -304,6 +673,9 @@ std::optional<std::pair<Socket, Direccion>> aceptar(const Socket& escucha, bool&
 
 Socket conectar(const Direccion& destino, std::chrono::milliseconds tiempo, const Socket* cancelar,
                 const Direccion* origen) {
+  if (destino.familia != Familia::ipv4) {
+    return Socket();
+  }
   Socket nuevo = nuevo_socket();
   if (!nuevo.valido() || (origen != nullptr && !atar(nuevo, *origen))) {
     return Socket();
@@ -352,6 +724,9 @@ void Despertador::vaciar() const {
 
 bool PrioridadDeVoz::marcar(const Socket& cual, const Direccion& destino) {
   soltar();
+  if (destino.familia != Familia::ipv4) {
+    return false;
+  }
   const HMODULE qwave = cargar_de_sistema(L"qwave.dll");
   if (qwave == nullptr) {
     return false;

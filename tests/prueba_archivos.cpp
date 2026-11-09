@@ -438,7 +438,9 @@ TEST_CASE("Con cifrado el disco no tiene el contenido ni el nombre, y un pedazo 
     unsigned long error = 0;
     auto archivo = ventrik::servidor::disco::Archivo::abrir_para_seguir(ruta, error);
     REQUIRE(archivo.valido());
-    const std::vector<std::uint8_t> cambiado(1, 0x5A);
+    std::vector<std::uint8_t> cambiado(1);
+    REQUIRE(archivo.leer_en(ventrik::servidor::kBytesCabeceraAlmacen + 100, cambiado, error));
+    cambiado[0] ^= 0xFF;
     REQUIRE(archivo.escribir_en(ventrik::servidor::kBytesCabeceraAlmacen + 100, cambiado, error));
   }
   std::optional<Rechazada> rechazo;

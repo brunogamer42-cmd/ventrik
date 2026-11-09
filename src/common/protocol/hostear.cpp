@@ -14,7 +14,7 @@
 
 namespace ventrik::protocolo {
 namespace {
-constexpr std::uint8_t kVersionServidorNuevo = 2;
+constexpr std::uint8_t kVersionServidorNuevo = 3;
 constexpr std::uint8_t kVersionEntrada = 1;
 constexpr std::uint8_t kVersionPublicos = 1;
 
@@ -150,6 +150,13 @@ cifrado::Secreto armar_servidor_nuevo(const ServidorNuevo& nuevo) {
     escribir_secreto(escritor, nuevo.arranque, kMaximoContrasenaDeArranque);
     escribir_config_de_archivos(escritor, nuevo.archivos);
     escritor.escribir_texto(nuevo.carpeta_archivos, kMaximoBytesCarpeta);
+    escribir_config_de_red(escritor, nuevo.red);
+    escritor.escribir_booleano(nuevo.invitacion.has_value());
+    if (nuevo.invitacion.has_value()) {
+      escritor.escribir_bytes(nuevo.invitacion->secreto);
+      escribir_letras_de_codigo(escritor, nuevo.invitacion->codigo);
+      escribir_opciones_de_invitacion(escritor, nuevo.invitacion->opciones);
+    }
   });
 }
 
@@ -166,6 +173,15 @@ std::optional<ServidorNuevo> leer_servidor_nuevo(gsl::span<const std::uint8_t> d
   nuevo.arranque = leer_secreto(lector, kMaximoContrasenaDeArranque);
   leer_config_de_archivos(lector, nuevo.archivos);
   nuevo.carpeta_archivos = lector.leer_texto(kMaximoBytesCarpeta);
+  leer_config_de_red(lector, nuevo.red);
+  const bool hay_invitacion = lector.leer_booleano();
+  if (hay_invitacion && lector.ok()) {
+    nuevo.invitacion.emplace();
+    const auto secreto = lector.leer_bytes(nuevo.invitacion->secreto.size());
+    std::copy(secreto.begin(), secreto.end(), nuevo.invitacion->secreto.begin());
+    leer_letras_de_codigo(lector, nuevo.invitacion->codigo);
+    leer_opciones_de_invitacion(lector, nuevo.invitacion->opciones);
+  }
   if (!lector.terminado() || version != kVersionServidorNuevo) {
     return std::nullopt;
   }

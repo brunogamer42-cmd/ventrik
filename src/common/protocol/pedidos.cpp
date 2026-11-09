@@ -346,7 +346,11 @@ bool es_pedido(std::uint16_t tipo) {
          tipo == static_cast<std::uint16_t>(TipoMensaje::pedir_registro) ||
          tipo == static_cast<std::uint16_t>(TipoMensaje::sacar_admin_guardado) ||
          (tipo >= static_cast<std::uint16_t>(TipoMensaje::pedir_pase) &&
-          tipo <= static_cast<std::uint16_t>(TipoMensaje::pedir_config_de_archivos));
+          tipo <= static_cast<std::uint16_t>(TipoMensaje::pedir_config_de_archivos)) ||
+         tipo == static_cast<std::uint16_t>(TipoMensaje::pedir_config_de_red) ||
+         tipo == static_cast<std::uint16_t>(TipoMensaje::esperar_prueba_de_puerto) ||
+         (tipo >= static_cast<std::uint16_t>(TipoMensaje::crear_invitacion) &&
+          tipo <= static_cast<std::uint16_t>(TipoMensaje::cambiar_config_de_red));
 }
 
 void escribir_sin_firma(Escritor& escritor, const Presentarse& mensaje) {
@@ -486,7 +490,7 @@ void escribir(Escritor& escritor, const PresentacionRechazada& mensaje) {
 void leer(Lector& lector, PresentacionRechazada& mensaje) {
   const std::uint8_t motivo = lector.leer_u8();
   if (motivo < static_cast<std::uint8_t>(MotivoPresentacion::nombre_invalido) ||
-      motivo > static_cast<std::uint8_t>(MotivoPresentacion::codigo_usado)) {
+      motivo > static_cast<std::uint8_t>(kUltimoMotivoPresentacion)) {
     lector.marcar_error();
     return;
   }
@@ -950,12 +954,14 @@ void leer(Lector& lector, Pong& mensaje) {
 void escribir(Escritor& escritor, const ClaveVoz& mensaje) {
   escritor.escribir_bytes(mensaje.identidad);
   escritor.escribir_booleano(mensaje.voz_fija);
+  escritor.escribir_u64(mensaje.numero);
 }
 
 void leer(Lector& lector, ClaveVoz& mensaje) {
   const auto identidad = lector.leer_bytes(mensaje.identidad.size());
   std::copy(identidad.begin(), identidad.end(), mensaje.identidad.begin());
   mensaje.voz_fija = lector.leer_booleano();
+  mensaje.numero = lector.leer_u64();
 }
 
 void escribir(Escritor&, const PedirConfigSeguridad&) {}

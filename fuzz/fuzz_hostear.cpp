@@ -7,6 +7,7 @@
 #include <gsl/gsl>
 
 #include "common/cifrado/boveda.h"
+#include "common/protocol/caminos.h"
 #include "common/protocol/hostear.h"
 #include "common/texto.h"
 #include "common/utf.h"
@@ -38,6 +39,10 @@ void probar_servidor_nuevo(gsl::span<const std::uint8_t> datos) {
   exigir(protocolo::es_valida(nuevo->archivos));
   exigir(protocolo::es_carpeta_de_archivos_valida(nuevo->carpeta_archivos));
   exigir(a_utf16(nuevo->carpeta_archivos).size() <= protocolo::kMaximoLetrasCarpetaDeArchivos);
+  exigir(protocolo::es_config_de_red_valida(nuevo->red));
+  exigir(!nuevo->invitacion || protocolo::es_opciones_de_invitacion_validas(nuevo->invitacion->opciones));
+  exigir(!nuevo->invitacion || !protocolo::codigo_a_texto(nuevo->invitacion->codigo).empty());
+  exigir(datos.size() <= protocolo::kMaximoEntradaPorCano);
   exigir(iguales(protocolo::armar_servidor_nuevo(*nuevo).bytes(), datos));
 }
 
