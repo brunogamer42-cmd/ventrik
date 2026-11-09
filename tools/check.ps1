@@ -72,6 +72,11 @@ function Revisar-Exe([string]$exe, [string]$version) {
     # XP lo ignora; en Windows 10 (también de 32 bits) evita DLL falsas al lado del .exe.
     Informar "${nombre}: DLL solo desde la carpeta de sistema" `
         ((Texto-Dumpbin @('/loadconfig', $exe)) -match '0800 Dependent Load Flag')
+    $normales = [regex]::Matches(($dependencias -split 'delay load dependencies:')[0], '(?im)^\s+(\S+\.(dll|drv))\s*$') |
+        ForEach-Object { $_.Groups[1].Value.ToLowerInvariant() }
+    $sinDiferir = @($normales | Where-Object { $dllDeCargaNormal -notcontains $_ })
+    Informar "${nombre}: las DLL que XP no protege se cargan diferidas y desde la carpeta de sistema" `
+        ($sinDiferir.Count -eq 0) ('Sin diferir: ' + ($sinDiferir -join ', '))
 
     if ($version -eq 'moderna') {
         Informar "${nombre}: es de 64 bits" ($cabeceras -match 'machine \(x64\)')
@@ -94,7 +99,7 @@ function Revisar-Exe([string]$exe, [string]$version) {
     Informar "${nombre}: solo usa DLL que XP tiene" ($dllRaras.Count -eq 0) ('Usa: ' + ($dllRaras -join ', '))
 
     $importadas = (Texto-Dumpbin @('/imports', $exe)) -split "`n" |
-        ForEach-Object { if ($_ -match '^\s+[0-9A-F]+\s+(\w+)\s*$') { $Matches[1] } }
+        ForEach-Object { if ($_ -match '^\s+(?:[0-9A-F]+\s+)?[0-9A-F]+\s+(\w+)\s*$') { $Matches[1] } }
     $faltan = @($importadas | Where-Object { $soloDesdeVista -contains $_ } | Sort-Object -Unique)
     Informar "${nombre}: sin funciones de Windows que XP no tiene" ($faltan.Count -eq 0) `
         ('Usa: ' + ($faltan -join ', '))
@@ -289,6 +294,7 @@ try {
             ForEach-Object { Write-Host ('         ' + ($_ -replace '.*MESSAGE: ', '')) }
         Revisar-Exe (Join-Path $carpeta 'ventrik.exe') $version
         Revisar-Exe (Join-Path $carpeta 'ventrik_servidor.exe') $version
+        Revisar-Exe (Join-Path $carpeta 'ventrik_relay.exe') $version
         Revisar-Exe (Join-Path $carpeta 'ventrik_pruebas.exe') $version
         if (Test-Path (Join-Path $raiz 'src\prueba_voz')) {
             Revisar-Exe (Join-Path $carpeta 'ventrik_eco.exe') $version
@@ -387,7 +393,7 @@ try {
     New-Item -ItemType Directory -Force -Path $paraXP | Out-Null
     $copiado = $true
     $archivos = @((Join-Path $clasica 'ventrik.exe'), (Join-Path $clasica 'ventrik_servidor.exe'),
-                  (Join-Path $clasica 'ventrik_pruebas.exe'), (Join-Path $clasica 'clamav_falso.exe'),
+                  (Join-Path $clasica 'ventrik_relay.exe'), (Join-Path $clasica 'ventrik_pruebas.exe'), (Join-Path $clasica 'clamav_falso.exe'),
                   (Join-Path $raiz 'tools\probar_en_xp.bat'),
                   (Join-Path $raiz 'tools\registro.bat'), (Join-Path $raiz 'tools\estres_xp.bat'),
                   (Join-Path $raiz 'tools\exportar_servidor.bat'), (Join-Path $raiz 'tools\importar_servidor.bat'),
