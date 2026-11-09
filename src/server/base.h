@@ -95,6 +95,49 @@ struct AvisosPendientes {
   std::int64_t hasta = 0;
 };
 
+struct InvitacionNueva {
+  std::array<std::uint8_t, 32> secreto{};
+  std::optional<std::array<std::uint8_t, 32>> codigo;
+  ClaveDeUsuario creador{};
+  std::uint64_t creada_ms = 0;
+  std::uint64_t vence_ms = 0;
+  std::uint16_t usos_maximos = 0;
+  bool sin_contrasena = false;
+  bool temporal = false;
+  bool un_solo_uso = false;
+};
+
+struct InvitacionGuardada {
+  std::uint32_t id = 0;
+  ClaveDeUsuario creador{};
+  std::optional<ClaveDeUsuario> usada_por;
+  std::uint64_t creada_ms = 0;
+  std::uint64_t vence_ms = 0;
+  std::uint16_t usos_maximos = 0;
+  std::uint16_t usos = 0;
+  bool sin_contrasena = false;
+  bool temporal = false;
+  bool un_solo_uso = false;
+  bool anulada = false;
+};
+
+enum class UsoDeInvitacion : std::uint8_t { usada, no_existe, vencida, gastada, error };
+
+struct ResultadoDeUso {
+  UsoDeInvitacion uso = UsoDeInvitacion::error;
+  std::uint32_t id = 0;
+  bool sin_contrasena = false;
+  bool temporal = false;
+};
+
+struct ReenvioUpnp {
+  std::uint16_t puerto_externo = 0;
+  bool udp = false;
+  std::string ip_interna;
+  std::uint16_t puerto_interno = 0;
+  std::uint64_t vence_ms = 0;
+};
+
 bool esta_vencido(const UsuarioGuardado& usuario, std::uint64_t ahora_ms);
 bool se_puede_desalojar(const UsuarioGuardado& usuario, std::uint64_t ahora_ms);
 std::optional<bool> tiene_datos_guardados(const std::wstring& archivo);
@@ -165,6 +208,21 @@ class Base {
   std::optional<std::uint64_t> publicar_archivo(const protocolo::IdArchivo& id, protocolo::EstadoArchivo estado,
                                                 std::uint32_t numero, const std::string& autor,
                                                 std::uint64_t hora_ms);
+
+  std::optional<std::uint32_t> crear_invitacion(const InvitacionNueva& nueva, std::uint64_t ahora_ms);
+  std::vector<InvitacionGuardada> invitaciones(std::uint64_t ahora_ms);
+  std::size_t invitaciones_activas(std::uint64_t ahora_ms);
+  bool anular_invitacion(std::uint32_t id);
+  std::optional<InvitacionGuardada> buscar_invitacion(const std::array<std::uint8_t, 32>& hmac, bool es_codigo,
+                                                      std::uint64_t ahora_ms);
+  ResultadoDeUso usar_invitacion(const std::array<std::uint8_t, 32>& hmac, bool es_codigo,
+                                 const ClaveDeUsuario& quien, std::uint64_t ahora_ms);
+  std::size_t borrar_invitaciones_vencidas(std::uint64_t ahora_ms);
+  protocolo::ConfigDeRed leer_config_de_red();
+  bool guardar_config_de_red(const protocolo::ConfigDeRed& config);
+  std::vector<ReenvioUpnp> reenvios_upnp();
+  bool anotar_reenvio_upnp(const ReenvioUpnp& reenvio);
+  bool quitar_reenvio_upnp(std::uint16_t puerto_externo, bool udp);
 
   bool empezar_tanda();
   bool en_tanda() const;

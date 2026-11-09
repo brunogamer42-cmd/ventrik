@@ -1,0 +1,177 @@
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <type_traits>
+#include <vector>
+
+#include <gsl/gsl>
+#include <mbedtls/md.h>
+
+#include "server/consulta.h"
+#include "server/invitaciones.h"
+#include <doctest/doctest.h>
+
+using namespace ventrik::servidor;
+using ventrik::cifrado::Secreto;
+using ventrik::protocolo::CodigoCorto;
+using ventrik::protocolo::OpcionesDeInvitacion;
+using ventrik::protocolo::SecretoInvitacion;
+
+static_assert(std::is_same_v<decltype(&hmac_del_secreto),
+                             std::optional<HmacDeInvitacion> (*)(const Secreto&, const SecretoInvitacion&)>);
+static_assert(std::is_same_v<decltype(&hmac_del_codigo),
+                             std::optional<HmacDeInvitacion> (*)(const Secreto&, const CodigoCorto&)>);
+static_assert(std::is_same_v<decltype(&vence_ms_de), std::uint64_t (*)(const OpcionesDeInvitacion&, std::uint64_t)>);
+static_assert(std::is_same_v<decltype(&usos_maximos_de), std::uint16_t (*)(const OpcionesDeInvitacion&)>);
+static_assert(std::is_same_v<decltype(&invitacion_nueva),
+                             std::optional<InvitacionNueva> (*)(const Secreto&, const SecretoInvitacion&,
+                                                                const CodigoCorto&, const OpcionesDeInvitacion&,
+                                                                const ClaveDeUsuario&, std::uint64_t)>);
+
+TEST_CASE("Las invitaciones del servidor guardan un HMAC de 32 bytes, del tamaño de la columna de la base") {
+  CHECK(std::tuple_size<HmacDeInvitacion>::value == 32);
+  CHECK(std::is_same_v<HmacDeInvitacion, decltype(InvitacionNueva::secreto)>);
+}
+
+namespace {
+Secreto clave_de_prueba(std::size_t largo = 32, std::uint8_t semilla = 7) {
+  Secreto clave(largo);
+  for (std::size_t i = 0; i < largo; ++i) {
+    clave.bytes()[i] = static_cast<std::uint8_t>(semilla + i);
+  }
+  return clave;
+}
+
+HmacDeInvitacion hmac_esperado(const Secreto& clave, std::uint8_t clase, gsl::span<const std::uint8_t> datos) {
+  std::vector<std::uint8_t> mensaje{clase};
+  mensaje.insert(mensaje.end(), datos.begin(), datos.end());
+  HmacDeInvitacion hmac{};
+  REQUIRE(mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), clave.bytes().data(), clave.size(),
+                          mensaje.data(), mensaje.size(), hmac.data()) == 0);
+  return hmac;
+}
+
+SecretoInvitacion secreto_de_prueba() {
+  SecretoInvitacion secreto{};
+  for (std::size_t i = 0; i < secreto.size(); ++i) {
+    secreto[i] = static_cast<std::uint8_t>(0xA0 + i);
+  }
+  return secreto;
+}
+
+CodigoCorto codigo_de_prueba() { return {'K', 'X', '7', 'M', 'P', '2', 'Q', 'R'}; }
+
+ClaveDeUsuario creador_de_prueba() {
+  ClaveDeUsuario clave{};
+  clave.fill(3);
+  clave[0] = 4;
+  return clave;
+}
+}
+
+TEST_CASE("El HMAC del secreto y del código sale de Mbed TLS con su byte de clase, y sin una clave de 32 bytes no hay") {
+  const Secreto clave = clave_de_prueba();
+  const auto secreto = secreto_de_prueba();
+  const auto codigo = codigo_de_prueba();
+  const auto del_secreto = hmac_del_secreto(clave, secreto);
+  const auto del_codigo = hmac_del_codigo(clave, codigo);
+  REQUIRE(del_secreto);
+  REQUIRE(del_codigo);
+  CHECK(*del_secreto == hmac_esperado(clave, 1, secreto));
+  CHECK(*del_codigo == hmac_esperado(clave, 2, codigo));
+  CHECK(*del_secreto != hmac_esperado(clave, 2, secreto));
+  SecretoInvitacion parecido{};
+  std::copy(codigo.begin(), codigo.end(), parecido.begin());
+  CHECK(hmac_del_secreto(clave, parecido) != hmac_del_codigo(clave, codigo));
+  CHECK(hmac_del_secreto(clave_de_prueba(32, 8), secreto) != del_secreto);
+  CHECK(hmac_del_secreto(clave, secreto) == del_secreto);
+  CHECK_FALSE(hmac_del_secreto(clave_de_prueba(31), secreto));
+  CHECK_FALSE(hmac_del_codigo(clave_de_prueba(33), codigo));
+  CHECK_FALSE(hmac_del_secreto(Secreto{}, secreto));
+  CHECK_FALSE(hmac_del_codigo(Secreto{}, codigo));
+}
+
+TEST_CASE("Cada vencimiento y cada cantidad de usos de una invitación da lo que dice la tabla") {
+  const std::uint64_t ahora = 1800000000000ull;
+  OpcionesDeInvitacion opciones;
+  for (std::uint8_t i = 0; i < ventrik::protocolo::kVencimientosDeInvitacion.size(); ++i) {
+    opciones.vence = i;
+    const std::uint64_t segundos = ventrik::protocolo::kVencimientosDeInvitacion[i];
+    CHECK(vence_ms_de(opciones, ahora) == (segundos == 0 ? 0 : ahora + segundos * 1000));
+  }
+  opciones.vence = 0;
+  CHECK(vence_ms_de(opciones, ahora) == ahora + 1800000);
+  opciones.vence = 6;
+  CHECK(vence_ms_de(opciones, ahora) == 0);
+  for (const std::uint8_t fuera : {std::uint8_t{7}, std::uint8_t{255}}) {
+    opciones.vence = fuera;
+    CHECK(vence_ms_de(opciones, ahora) == ahora);
+  }
+  OpcionesDeInvitacion usos;
+  for (std::uint8_t i = 0; i < ventrik::protocolo::kUsosDeInvitacion.size(); ++i) {
+    usos.usos = i;
+    CHECK(usos_maximos_de(usos) == ventrik::protocolo::kUsosDeInvitacion[i]);
+    usos.un_solo_uso = true;
+    CHECK(usos_maximos_de(usos) == 1);
+    usos.un_solo_uso = false;
+  }
+  usos.usos = 0;
+  CHECK(usos_maximos_de(usos) == 0);
+  usos.usos = 7;
+  CHECK(usos_maximos_de(usos) == 1);
+  usos.usos = 200;
+  CHECK(usos_maximos_de(usos) == 1);
+}
+
+TEST_CASE("La invitación nueva lleva los dos HMAC, las fechas, los usos y las opciones, y se usa por el código") {
+  const Secreto clave = clave_de_prueba();
+  const std::uint64_t ahora = ventrik::servidor::ahora_ms();
+  OpcionesDeInvitacion opciones;
+  opciones.vence = 1;
+  opciones.usos = 2;
+  opciones.sin_contrasena = true;
+  opciones.temporal = true;
+  const auto nueva = invitacion_nueva(clave, secreto_de_prueba(), codigo_de_prueba(), opciones, creador_de_prueba(), ahora);
+  REQUIRE(nueva);
+  CHECK(nueva->secreto == *hmac_del_secreto(clave, secreto_de_prueba()));
+  REQUIRE(nueva->codigo);
+  CHECK(*nueva->codigo == *hmac_del_codigo(clave, codigo_de_prueba()));
+  CHECK(nueva->creador == creador_de_prueba());
+  CHECK(nueva->creada_ms == ahora);
+  CHECK(nueva->vence_ms == ahora + 3600000);
+  CHECK(nueva->usos_maximos == 5);
+  CHECK(nueva->sin_contrasena);
+  CHECK(nueva->temporal);
+  CHECK_FALSE(nueva->un_solo_uso);
+  OpcionesDeInvitacion una_vez;
+  una_vez.un_solo_uso = true;
+  una_vez.vence = 6;
+  const auto unica = invitacion_nueva(clave, secreto_de_prueba(), codigo_de_prueba(), una_vez, creador_de_prueba(), ahora);
+  REQUIRE(unica);
+  CHECK(unica->un_solo_uso);
+  CHECK(unica->usos_maximos == 1);
+  CHECK(unica->vence_ms == 0);
+  CHECK_FALSE(invitacion_nueva(clave_de_prueba(16), secreto_de_prueba(), codigo_de_prueba(), opciones, creador_de_prueba(),
+                               ahora));
+  OpcionesDeInvitacion rotas;
+  rotas.vence = 7;
+  CHECK_FALSE(invitacion_nueva(clave, secreto_de_prueba(), codigo_de_prueba(), rotas, creador_de_prueba(), ahora));
+  rotas = OpcionesDeInvitacion{};
+  rotas.usos = 7;
+  CHECK_FALSE(invitacion_nueva(clave, secreto_de_prueba(), codigo_de_prueba(), rotas, creador_de_prueba(), ahora));
+
+  auto base = Base::abrir(L"", "General");
+  REQUIRE(base);
+  const auto id = base->crear_invitacion(*nueva, ahora);
+  REQUIRE(id);
+  const auto codigo = hmac_del_codigo(clave, codigo_de_prueba());
+  REQUIRE(codigo);
+  const auto uso = base->usar_invitacion(*codigo, true, creador_de_prueba(), ahora + 1);
+  CHECK(uso.uso == UsoDeInvitacion::usada);
+  CHECK(uso.id == *id);
+  CHECK(uso.sin_contrasena);
+  CHECK(uso.temporal);
+  CHECK(base->buscar_invitacion(*hmac_del_secreto(clave, secreto_de_prueba()), false, ahora + 1)->usos == 1);
+  CHECK(base->usar_invitacion(*codigo, true, creador_de_prueba(), ahora + 3600000).uso == UsoDeInvitacion::vencida);
+}

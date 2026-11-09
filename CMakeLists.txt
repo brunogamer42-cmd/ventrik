@@ -180,7 +180,8 @@ if(VENTRIK_VERSION STREQUAL "fuzzing")
       COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${VENTRIK_DLL_ASAN}" "$<TARGET_FILE_DIR:${fuzzer}>"
       VERBATIM)
   endforeach()
-  target_sources(fuzz_base PRIVATE src/server/almacen.cpp src/server/base.cpp)
+  target_sources(fuzz_base PRIVATE src/server/almacen.cpp src/server/base.cpp src/server/base_red.cpp src/server/base_upnp.cpp
+                 src/server/base_invitaciones.cpp src/server/base_invitaciones_uso.cpp)
   target_sources(fuzz_archivos PRIVATE src/server/almacen.cpp src/server/base.cpp src/server/permisos.cpp src/server/puesto_base.cpp
                  src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp)
   target_link_libraries(fuzz_archivos PRIVATE sqlite)
@@ -211,9 +212,9 @@ if(VENTRIK_VERSION STREQUAL "fuzzing")
 endif()
 
 add_library(ventrik_servidor_base STATIC
-  src/server/almacen.cpp src/server/base.cpp src/server/comprobador.cpp src/server/contrasena.cpp src/server/crear.cpp src/server/permisos.cpp
+  src/server/almacen.cpp src/server/base.cpp src/server/base_red.cpp src/server/base_upnp.cpp src/server/base_invitaciones.cpp src/server/base_invitaciones_uso.cpp src/server/comprobador.cpp src/server/contrasena.cpp src/server/crear.cpp src/server/invitaciones.cpp src/server/permisos.cpp
   src/server/mudanza.cpp src/server/proteccion.cpp src/server/registro.cpp src/server/respaldo.cpp
-  src/server/servidor.cpp src/server/voz.cpp src/server/archivos.cpp src/server/puesto_base.cpp
+  src/server/servidor.cpp src/server/servidor_red.cpp src/server/voz.cpp src/server/archivos.cpp src/server/puesto_base.cpp
   src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp)
 target_link_libraries(ventrik_servidor_base PUBLIC ventrik_comun sqlite miniupnpc)
 target_compile_definitions(ventrik_servidor_base PRIVATE FD_SETSIZE=1024)
@@ -282,6 +283,7 @@ add_executable(ventrik_pruebas
   tests/prueba_aviso_windows.cpp
   tests/prueba_avisos.cpp
   tests/prueba_base.cpp
+  tests/prueba_base_red.cpp
   tests/prueba_base32.cpp
   tests/prueba_cadena.cpp
   tests/prueba_caminos.cpp
@@ -290,7 +292,9 @@ add_executable(ventrik_pruebas
   tests/prueba_conexion.cpp
   tests/prueba_config_seguridad.cpp
   tests/prueba_contrasena.cpp
+  tests/prueba_crear_con_red.cpp
   tests/prueba_dtls.cpp
+  tests/prueba_enchufes_del_servidor.cpp
   tests/prueba_entrar.cpp
   tests/prueba_estres.cpp
   tests/prueba_guardados.cpp
@@ -300,6 +304,7 @@ add_executable(ventrik_pruebas
   tests/prueba_gsl.cpp
   tests/prueba_huella.cpp
   tests/prueba_identidad.cpp
+  tests/prueba_invitaciones.cpp
   tests/prueba_imgui.cpp
   tests/prueba_libwebp.cpp
   tests/prueba_mbedtls.cpp
@@ -335,6 +340,7 @@ add_executable(ventrik_pruebas
   tests/prueba_respaldo.cpp
   tests/prueba_rnnoise.cpp
   tests/prueba_sala.cpp
+  tests/prueba_servidor_red.cpp
   tests/prueba_sesion.cpp
   tests/prueba_sobre.cpp
   tests/prueba_sonidos.cpp

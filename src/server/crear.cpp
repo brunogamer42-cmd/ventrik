@@ -17,7 +17,9 @@
 #include "common/cifrado/identidad.h"
 #include "common/utf.h"
 #include "server/almacen.h"
+#include "server/consulta.h"
 #include "server/contrasena.h"
+#include "server/invitaciones.h"
 #include "server/mudanza.h"
 #include "server/respaldo.h"
 #include "server/servidor.h"
@@ -96,6 +98,16 @@ bool guardar_archivos(Base& base, const protocolo::ConfigDeArchivos& config, con
          (carpeta.empty() || base.guardar_texto("carpeta_archivos", carpeta));
 }
 
+bool guardar_invitacion(Base& base, const cifrado::Boveda& boveda, const protocolo::ServidorNuevo& nuevo) {
+  const auto clave = boveda.derivar(cifrado::kEtiquetaInvitaciones);
+  const std::uint64_t ahora = ahora_ms();
+  const auto invitacion =
+      clave ? invitacion_nueva(*clave, nuevo.invitacion->secreto, nuevo.invitacion->codigo, nuevo.invitacion->opciones,
+                               nuevo.dueno, ahora)
+            : std::nullopt;
+  return invitacion && base.crear_invitacion(*invitacion, ahora);
+}
+
 bool vacia(const std::wstring& carpeta) {
   WIN32_FIND_DATAW encontrado = {};
   const HANDLE busqueda = FindFirstFileW((carpeta + L"\\*").c_str(), &encontrado);
@@ -124,7 +136,9 @@ Creado crear_servidor(const std::wstring& carpeta, const protocolo::ServidorNuev
     return Creado::carpeta_ocupada;
   }
   if (!es_valida(nuevo.seguridad) || !cifrado::huella_de_publica(nuevo.dueno) ||
-      !protocolo::es_valida(nuevo.archivos) || !protocolo::es_carpeta_de_archivos_valida(nuevo.carpeta_archivos)) {
+      !protocolo::es_valida(nuevo.archivos) || !protocolo::es_carpeta_de_archivos_valida(nuevo.carpeta_archivos) ||
+      !protocolo::es_config_de_red_valida(nuevo.red) ||
+      (nuevo.invitacion && !protocolo::es_opciones_de_invitacion_validas(nuevo.invitacion->opciones))) {
     return Creado::datos_rotos;
   }
   const bool elegida = !nuevo.carpeta_archivos.empty();
@@ -177,7 +191,8 @@ Creado crear_servidor(const std::wstring& carpeta, const protocolo::ServidorNuev
     if (!base || !base->guardar_texto("nombre", nuevo.nombre) || !base->guardar_texto("contrasena", *hash) ||
         !guardar_archivos(*base, nuevo.archivos, elegida ? a_utf8(revision.ruta) : std::string()) ||
         !guardar_seguridad(*base, nuevo.seguridad) ||
-        !base->guardar_usuario({nuevo.dueno, nuevo.nombre_dueno, true, false, 0, 0, 0})) {
+        !base->guardar_usuario({nuevo.dueno, nuevo.nombre_dueno, true, false, 0, 0, 0}) ||
+        !base->guardar_config_de_red(nuevo.red) || (nuevo.invitacion && !guardar_invitacion(*base, *boveda, nuevo))) {
       return Creado::error_base;
     }
   }

@@ -26,6 +26,9 @@
 #include "server/contrasena.h"
 #include "server/permisos.h"
 #include "server/proteccion.h"
+#include "server/prueba_de_puerto.h"
+#include "server/puente_relay.h"
+#include "server/red_local.h"
 #include "server/voz.h"
 
 namespace ventrik::servidor {
@@ -175,6 +178,7 @@ class Servidor {
   bool historial_cifrado() const { return historial_cifrado_; }
   void clave_del_segundo_paso(cifrado::Secreto clave) { clave_segundo_paso_ = std::move(clave); }
   void clave_de_archivos(cifrado::Secreto clave) { clave_archivos_ = std::move(clave); }
+  void clave_de_invitaciones(cifrado::Secreto clave) { clave_invitaciones_ = std::move(clave); }
   const std::string& segundo_paso_quitado() const { return segundo_paso_quitado_; }
   const std::string& segundo_paso_permitido() const { return segundo_paso_permitido_; }
   const Seguridad& seguridad() const { return seguridad_; }
@@ -197,6 +201,7 @@ class Servidor {
     std::uint32_t generacion = 0;
     std::vector<LlaveGuardada> llaves;
   };
+  enum class PrimerByte { esperar, tls, cerrar };
 
   void aceptar_nuevas();
   void avanzar(Conexion& conexion);
@@ -254,7 +259,7 @@ class Servidor {
   bool guardar_entrada(std::uint32_t id, const UsuarioGuardado& usuario, const Equipo& equipo, bool nueva);
   void rechazar_presentacion(Conexion& conexion, protocolo::MotivoPresentacion motivo, std::uint16_t espera = 0);
   void continuar_presentacion(Conexion& conexion, protocolo::Presentarse presentacion,
-                              std::optional<cifrado::Secreto> contrasena);
+                               std::optional<cifrado::Secreto> contrasena);
   void comprobar_contrasena(Conexion& conexion, protocolo::Presentarse presentacion, cifrado::Secreto contrasena);
   void terminar_comprobaciones();
   std::uint16_t segundos_de_espera(std::uint32_t ip, const ClaveDeUsuario& clave) const;
@@ -297,6 +302,19 @@ class Servidor {
   void sincronizar_archivos();
   void revisar_antivirus();
   void medir_freno();
+
+  PrimerByte mirar_primer_byte(const red::Socket& socket, const red::Direccion& origen,
+                               std::vector<std::uint8_t>& juntado);
+  bool atender_control_udp(gsl::span<const std::uint8_t> datagrama, const red::Direccion& origen);
+  void atender_red(Instante ahora);
+  DatosParaRedLocal datos_para_red_local() const;
+  std::vector<red::Direccion> direcciones_de_relays() const;
+  void crear_invitacion(Conexion& conexion, const protocolo::Marco& marco);
+  void pedir_invitaciones(Conexion& conexion, const protocolo::Marco& marco);
+  void anular_invitacion(Conexion& conexion, const protocolo::Marco& marco);
+  void cambiar_config_de_red(Conexion& conexion, const protocolo::Marco& marco);
+  void pedir_config_de_red(Conexion& conexion, const protocolo::Marco& marco);
+  void esperar_prueba_de_puerto(Conexion& conexion, const protocolo::Marco& marco);
 
   template <typename Mensaje>
   void encolar(Conexion& conexion, const Mensaje& mensaje);
@@ -354,6 +372,11 @@ class Servidor {
   std::uint64_t fecha_enviada_ = 0;
   bool vieja_enviada_ = false;
   std::unique_ptr<Archivos> archivos_;
+  protocolo::ConfigDeRed config_red_;
+  cifrado::Secreto clave_invitaciones_;
+  AnuncioEnRedLocal red_local_;
+  PruebaDePuerto prueba_;
+  PuenteRelay puente_;
 };
 
 }

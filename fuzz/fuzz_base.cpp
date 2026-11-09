@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -236,6 +237,35 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
     exigir(ventrik::es_valida(*seguridad));
     base->guardar_seguridad(*seguridad);
   }
+  constexpr std::uint64_t kAhora = 1800000000000ull;
+  const auto red = base->leer_config_de_red();
+  exigir(ventrik::protocolo::es_config_de_red_valida(red));
+  base->guardar_config_de_red(red);
+  const auto invitaciones = base->invitaciones(kAhora);
+  exigir(invitaciones.size() <= ventrik::protocolo::kMaximoInvitaciones);
+  for (const auto& invitacion : invitaciones) {
+    exigir(invitacion.id > 0);
+    base->anular_invitacion(invitacion.id);
+  }
+  exigir(base->invitaciones_activas(kAhora) <= ventrik::protocolo::kMaximoInvitaciones);
+  ventrik::servidor::InvitacionNueva invitacion;
+  invitacion.secreto.fill(1);
+  invitacion.codigo = std::array<std::uint8_t, 32>{};
+  invitacion.creada_ms = kAhora;
+  invitacion.usos_maximos = 2;
+  base->crear_invitacion(invitacion, kAhora);
+  base->buscar_invitacion(invitacion.secreto, false, kAhora);
+  base->usar_invitacion(invitacion.secreto, false, {}, kAhora);
+  base->usar_invitacion(*invitacion.codigo, true, {}, kAhora);
+  base->borrar_invitaciones_vencidas(kAhora + 2 * ventrik::servidor::kMsPorDia);
+  const auto reenvios = base->reenvios_upnp();
+  exigir(reenvios.size() <= 64);
+  for (const auto& reenvio : reenvios) {
+    exigir(reenvio.puerto_externo != 0 && reenvio.puerto_interno != 0 && !reenvio.ip_interna.empty() &&
+           reenvio.ip_interna.size() <= 64);
+  }
+  base->anotar_reenvio_upnp({7700, true, "192.168.1.20", 7700, kAhora});
+  base->quitar_reenvio_upnp(7700, true);
   ventrik::servidor::UsuarioGuardado nuevo;
   nuevo.clave.fill(4);
   nuevo.nombre = "Ana";

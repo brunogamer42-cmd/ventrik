@@ -1,0 +1,456 @@
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <winsock2.h>
+#include <windows.h>
+
+#include <gsl/gsl>
+
+#include "caminos_de_prueba.h"
+#include "common/cifrado/clave.h"
+#include "common/cifrado/codigo_dueno.h"
+#include "common/cifrado/tls.h"
+#include "common/protocol/marcos.h"
+#include "common/protocol/pedidos.h"
+#include "common/protocol/relay.h"
+#include "common/red/red.h"
+#include "common/version.h"
+#include "identidad_de_prueba.h"
+#include "server/base.h"
+#include "servidor_de_prueba.h"
+#include <doctest/doctest.h>
+
+using namespace prueba;
+using namespace ventrik::protocolo;
+using ventrik::servidor::Evento;
+
+namespace {
+
+ventrik::servidor::Opciones opciones_de_prueba() {
+  ventrik::servidor::Opciones opciones;
+  opciones.proteccion.fallas_para_bloquear = 1000;
+  opciones.codigo_dueno = ventrik::cifrado::CodigoDueno::generar();
+  return opciones;
+}
+
+class Manual {
+ public:
+  explicit Manual(const ServidorDePrueba& servidor)
+      : config_(ventrik::cifrado::ConfigTls::para_programa()), canal_(ventrik::red::conectar(servidor.direccion(), 2s)) {
+    REQUIRE(config_);
+    REQUIRE(canal_.valido());
+    tls_ = std::make_unique<ventrik::cifrado::SesionTls>(*config_, canal_.get());
+    tls_->exigir_huella(servidor.huella());
+    const auto hasta = std::chrono::steady_clock::now() + 5s;
+    for (auto paso = tls_->apreton(); paso != ventrik::cifrado::Paso::listo; paso = tls_->apreton()) {
+      REQUIRE((paso == ventrik::cifrado::Paso::esperar_lectura || paso == ventrik::cifrado::Paso::esperar_escritura));
+      REQUIRE(std::chrono::steady_clock::now() < hasta);
+      ventrik::red::esperar(canal_, paso == ventrik::cifrado::Paso::esperar_lectura,
+                            paso == ventrik::cifrado::Paso::esperar_escritura, 100ms);
+    }
+    Escritor hola;
+    escribir(hola, Hola{ventrik::kProtocoloMinimo, ventrik::kProtocoloMaximo, ventrik::kVersionPrograma, 0});
+    mandar_crudo(TipoMensaje::hola, hola.datos());
+    const auto bienvenida = leer(5s);
+    REQUIRE(bienvenida);
+    REQUIRE(bienvenida->tipo == static_cast<std::uint16_t>(TipoMensaje::bienvenida));
+    const auto leida = leer_bienvenida(bienvenida->cuerpo);
+    REQUIRE(leida);
+    protocolo_ = leida->protocolo;
+    const auto cadena = leer(5s);
+    REQUIRE(cadena);
+    REQUIRE(cadena->tipo == static_cast<std::uint16_t>(TipoMensaje::cadena_de_claves));
+    REQUIRE(tls_->valor_para_identidad(valor_));
+    huella_ = servidor.huella().bytes();
+  }
+
+  template <typename Mensaje>
+  void mandar(const Mensaje& mensaje) {
+    std::vector<std::uint8_t> marco;
+    REQUIRE(armar_mensaje(mensaje, marco));
+    enviar(marco);
+  }
+
+  void mandar_crudo(TipoMensaje tipo, gsl::span<const std::uint8_t> cuerpo) {
+    std::vector<std::uint8_t> marco;
+    REQUIRE(armar_marco(static_cast<std::uint16_t>(tipo), cuerpo, marco));
+    enviar(marco);
+  }
+
+  bool presentarse(const std::string& nombre, const std::optional<ventrik::cifrado::CodigoDueno>& codigo = std::nullopt) {
+    const auto identidad = identidad_de(nombre);
+    Presentarse presentarse{nombre, {}};
+    if (codigo) {
+      presentarse.codigo_dueno = codigo->bytes();
+    }
+    presentarse.clave = identidad->publica();
+    const auto firma = identidad->firmar(lo_que_se_firma(presentarse, protocolo_, huella_, valor_));
+    REQUIRE(firma);
+    presentarse.firma = *firma;
+    mandar(presentarse);
+    for (auto marco = leer(5s); marco; marco = leer(5s)) {
+      if (marco->tipo == static_cast<std::uint16_t>(TipoMensaje::presentado)) {
+        return true;
+      }
+      if (marco->tipo == static_cast<std::uint16_t>(TipoMensaje::presentacion_rechazada)) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  template <typename Mensaje>
+  std::optional<Mensaje> esperar(std::chrono::milliseconds limite = 5s) {
+    const auto hasta = std::chrono::steady_clock::now() + limite;
+    while (std::chrono::steady_clock::now() < hasta) {
+      const auto marco =
+          leer(std::chrono::duration_cast<std::chrono::milliseconds>(hasta - std::chrono::steady_clock::now()));
+      if (!marco) {
+        return std::nullopt;
+      }
+      if (marco->tipo == static_cast<std::uint16_t>(Mensaje::kTipo)) {
+        return leer_mensaje<Mensaje>(marco->cuerpo);
+      }
+    }
+    return std::nullopt;
+  }
+
+  std::optional<Negado> negado_de(TipoMensaje pedido) {
+    const auto hasta = std::chrono::steady_clock::now() + 5s;
+    while (std::chrono::steady_clock::now() < hasta) {
+      const auto negado = esperar<Negado>(std::chrono::duration_cast<std::chrono::milliseconds>(
+          hasta - std::chrono::steady_clock::now()));
+      if (!negado || negado->pedido == pedido) {
+        return negado;
+      }
+    }
+    return std::nullopt;
+  }
+
+  bool cortada(std::chrono::milliseconds limite = 5s) {
+    const auto hasta = std::chrono::steady_clock::now() + limite;
+    while (!cortada_ && std::chrono::steady_clock::now() < hasta) {
+      leer(std::chrono::duration_cast<std::chrono::milliseconds>(hasta - std::chrono::steady_clock::now()));
+    }
+    return cortada_;
+  }
+
+ private:
+  void enviar(gsl::span<const std::uint8_t> datos) {
+    const auto hasta = std::chrono::steady_clock::now() + 5s;
+    while (!datos.empty()) {
+      std::size_t escritos = 0;
+      const auto paso = tls_->escribir(datos, escritos);
+      REQUIRE(paso != ventrik::cifrado::Paso::cerrado);
+      REQUIRE(std::chrono::steady_clock::now() < hasta);
+      datos = datos.subspan(escritos);
+      if (!datos.empty()) {
+        ventrik::red::esperar(canal_, paso == ventrik::cifrado::Paso::esperar_lectura,
+                              paso != ventrik::cifrado::Paso::esperar_lectura, 100ms);
+      }
+    }
+  }
+
+  std::optional<Marco> leer(std::chrono::milliseconds limite) {
+    const auto hasta = std::chrono::steady_clock::now() + limite;
+    while (!cortada_) {
+      gsl::span<const std::uint8_t> pendientes(guardado_);
+      if (auto marco = ensamblador_.siguiente(pendientes)) {
+        guardado_.erase(guardado_.begin(), guardado_.end() - static_cast<std::ptrdiff_t>(pendientes.size()));
+        return marco;
+      }
+      guardado_.clear();
+      std::array<std::uint8_t, 4096> buffer{};
+      std::size_t leidos = 0;
+      const auto paso = tls_->leer(buffer, leidos);
+      if (paso == ventrik::cifrado::Paso::listo) {
+        guardado_.insert(guardado_.end(), buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(leidos));
+        continue;
+      }
+      if (paso == ventrik::cifrado::Paso::cerrado || paso == ventrik::cifrado::Paso::error) {
+        cortada_ = true;
+        break;
+      }
+      if (std::chrono::steady_clock::now() >= hasta) {
+        break;
+      }
+      ventrik::red::esperar(canal_, true, paso == ventrik::cifrado::Paso::esperar_escritura, 50ms);
+    }
+    return std::nullopt;
+  }
+
+  std::unique_ptr<ventrik::cifrado::ConfigTls> config_;
+  ventrik::red::Socket canal_;
+  std::unique_ptr<ventrik::cifrado::SesionTls> tls_;
+  Ensamblador ensamblador_{kMaximoCuerpo};
+  std::vector<std::uint8_t> guardado_;
+  std::uint16_t protocolo_ = 0;
+  std::array<std::uint8_t, kBytesValorDeConexion> valor_{};
+  ventrik::cifrado::Huella::Bytes huella_{};
+  bool cortada_ = false;
+};
+
+bool se_cierra(const ventrik::red::Socket& canal, std::chrono::milliseconds limite) {
+  const auto hasta = std::chrono::steady_clock::now() + limite;
+  while (std::chrono::steady_clock::now() < hasta) {
+    const auto falta = std::chrono::duration_cast<std::chrono::milliseconds>(hasta - std::chrono::steady_clock::now());
+    if (ventrik::red::esperar(canal, true, false, falta) != ventrik::red::Espera::lista) {
+      continue;
+    }
+    std::array<char, 256> basura{};
+    const int leidos = recv(static_cast<SOCKET>(canal.get()), basura.data(), static_cast<int>(basura.size()), 0);
+    if (leidos == 0 || (leidos < 0 && WSAGetLastError() != WSAEWOULDBLOCK)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool enviar_bytes(const ventrik::red::Socket& canal, gsl::span<const std::uint8_t> datos) {
+  return send(static_cast<SOCKET>(canal.get()), reinterpret_cast<const char*>(datos.data()),
+              static_cast<int>(datos.size()), 0) == static_cast<int>(datos.size());
+}
+
+std::array<std::uint8_t, kBytesSaludoBinario> saludo_de_prueba() {
+  SaludoBinario saludo;
+  saludo.clase = ClaseDeSaludo::prueba;
+  saludo.valor.fill(9);
+  return armar_saludo(saludo);
+}
+
+std::vector<std::uint8_t> bytes_de(const ConfigDeRed& config) {
+  return caminos_de_prueba::escrito(escribir_config_de_red, config);
+}
+
+std::wstring base_de_prueba() {
+  std::array<wchar_t, MAX_PATH> carpeta{};
+  REQUIRE(GetTempPathW(static_cast<DWORD>(carpeta.size()), carpeta.data()) > 0);
+  const std::wstring archivo =
+      std::wstring(carpeta.data()) + L"ventrik_servidor_red_" + std::to_wstring(GetCurrentProcessId()) + L"_ñ.db";
+  for (const auto* final : {L"", L"-wal", L"-shm"}) {
+    DeleteFileW((archivo + final).c_str());
+  }
+  return archivo;
+}
+
+}
+
+TEST_CASE("El dueño pide la configuración de red y recibe la guardada con el relay apagado, y los demás no") {
+  ConfigDeRed guardada;
+  guardada.puerto = 7810;
+  guardada.upnp = true;
+  guardada.solo_con_invitacion = true;
+  guardada.relays = {caminos_de_prueba::relay_de_prueba()};
+  const std::wstring archivo = base_de_prueba();
+  {
+    auto base = ventrik::servidor::Base::abrir(archivo, "General");
+    REQUIRE(base);
+    REQUIRE(base->guardar_config_de_red(guardada));
+  }
+  {
+    auto opciones = opciones_de_prueba();
+    opciones.archivo_base = archivo;
+    ServidorDePrueba servidor(opciones);
+    Manual duena(servidor);
+    REQUIRE(duena.presentarse("Ana", opciones.codigo_dueno));
+    duena.mandar(PedirConfigDeRed{});
+    const auto config = duena.esperar<ConfigDeRedDelServidor>();
+    REQUIRE(config);
+    CHECK(bytes_de(config->config) == bytes_de(guardada));
+    CHECK(config->estado.relay == EstadoRelay::apagado);
+    CHECK(config->estado.upnp == EstadoUpnp::apagado);
+    Manual beto(servidor);
+    REQUIRE(beto.presentarse("Beto"));
+    beto.mandar(PedirConfigDeRed{});
+    const auto negado = beto.negado_de(TipoMensaje::pedir_config_de_red);
+    REQUIRE(negado);
+    CHECK(negado->motivo == MotivoNegado::sin_permiso);
+    CHECK_FALSE(beto.cortada(300ms));
+  }
+  for (const auto* final : {L"", L"-wal", L"-shm"}) {
+    DeleteFileW((archivo + final).c_str());
+  }
+}
+
+TEST_CASE("Sin nada guardado, el dueño recibe la configuración de red de fábrica") {
+  const auto opciones = opciones_de_prueba();
+  ServidorDePrueba servidor(opciones);
+  Manual duena(servidor);
+  REQUIRE(duena.presentarse("Ana", opciones.codigo_dueno));
+  duena.mandar(PedirConfigDeRed{});
+  const auto config = duena.esperar<ConfigDeRedDelServidor>();
+  REQUIRE(config);
+  CHECK(bytes_de(config->config) == bytes_de(ConfigDeRed{}));
+  CHECK(config->estado.relay == EstadoRelay::apagado);
+}
+
+TEST_CASE("Los pedidos de invitaciones y de cambiar la red se niegan a todos por ahora, y con el cuerpo roto cortan") {
+  const auto opciones = opciones_de_prueba();
+  ServidorDePrueba servidor(opciones);
+  Manual duena(servidor);
+  REQUIRE(duena.presentarse("Ana", opciones.codigo_dueno));
+  duena.mandar(CrearInvitacion{});
+  duena.mandar(PedirInvitaciones{});
+  duena.mandar(AnularInvitacion{7});
+  duena.mandar(CambiarConfigDeRed{ConfigDeRed{}});
+  for (const auto tipo : {TipoMensaje::crear_invitacion, TipoMensaje::pedir_invitaciones, TipoMensaje::anular_invitacion,
+                          TipoMensaje::cambiar_config_de_red}) {
+    const auto negado = duena.negado_de(tipo);
+    REQUIRE(negado);
+    CHECK(negado->motivo == MotivoNegado::sin_permiso);
+  }
+  CHECK_FALSE(duena.cortada(200ms));
+  Manual beto(servidor);
+  REQUIRE(beto.presentarse("Beto"));
+  beto.mandar(CrearInvitacion{});
+  const auto negado = beto.negado_de(TipoMensaje::crear_invitacion);
+  REQUIRE(negado);
+  CHECK(negado->motivo == MotivoNegado::sin_permiso);
+  const std::vector<std::uint8_t> roto{0xFF, 0xFF, 0xFF};
+  for (const auto tipo : {TipoMensaje::crear_invitacion, TipoMensaje::pedir_invitaciones, TipoMensaje::anular_invitacion,
+                          TipoMensaje::cambiar_config_de_red, TipoMensaje::pedir_config_de_red,
+                          TipoMensaje::esperar_prueba_de_puerto}) {
+    CAPTURE(static_cast<int>(tipo));
+    Manual otra(servidor);
+    REQUIRE(otra.presentarse("Carla"));
+    otra.mandar_crudo(tipo, roto);
+    CHECK(otra.cortada());
+  }
+}
+
+TEST_CASE("Esperar una prueba de puerto no le contesta nada al dueño ni lo corta, y a los demás se les niega") {
+  const auto opciones = opciones_de_prueba();
+  ServidorDePrueba servidor(opciones);
+  Manual duena(servidor);
+  REQUIRE(duena.presentarse("Ana", opciones.codigo_dueno));
+  EsperarPruebaDePuerto pedido;
+  pedido.numero.fill(3);
+  duena.mandar(pedido);
+  CHECK_FALSE(duena.esperar<Negado>(300ms));
+  duena.mandar(PedirConfigDeRed{});
+  CHECK(duena.esperar<ConfigDeRedDelServidor>());
+  Manual beto(servidor);
+  REQUIRE(beto.presentarse("Beto"));
+  beto.mandar(pedido);
+  const auto negado = beto.negado_de(TipoMensaje::esperar_prueba_de_puerto);
+  REQUIRE(negado);
+  CHECK(negado->motivo == MotivoNegado::sin_permiso);
+}
+
+TEST_CASE("Usar una invitación antes de presentarse se guarda sin contestar, y dos o una rota cortan") {
+  ServidorDePrueba servidor(opciones_de_prueba());
+  UsarInvitacion invitacion;
+  invitacion.secreto.fill(0x42);
+  {
+    Manual ana(servidor);
+    ana.mandar(invitacion);
+    CHECK(ana.presentarse("Ana"));
+  }
+  {
+    UsarInvitacion por_codigo;
+    por_codigo.clase = ClaseDeInvitacion::codigo_corto;
+    por_codigo.codigo = {'K', 'X', '7', 'M', 'P', '2', 'Q', 'R'};
+    Manual beto(servidor);
+    beto.mandar(por_codigo);
+    CHECK(beto.presentarse("Beto"));
+  }
+  {
+    Manual dos_veces(servidor);
+    dos_veces.mandar(invitacion);
+    dos_veces.mandar(invitacion);
+    CHECK(dos_veces.cortada());
+  }
+  {
+    Manual rota(servidor);
+    const std::vector<std::uint8_t> cuerpo{9, 1, 2};
+    rota.mandar_crudo(TipoMensaje::usar_invitacion, cuerpo);
+    CHECK(rota.cortada());
+  }
+  Manual despues(servidor);
+  CHECK(despues.presentarse("Carla"));
+}
+
+TEST_CASE("Una conexión con el byte de la prueba de puerto junta sus 34 bytes y se cierra sin contar falla") {
+  ServidorDePrueba servidor(opciones_de_prueba());
+  const auto saludo = saludo_de_prueba();
+  {
+    const auto canal = ventrik::red::conectar(servidor.direccion(), 2s);
+    REQUIRE(canal.valido());
+    REQUIRE(enviar_bytes(canal, gsl::make_span(saludo).first(10)));
+    CHECK_FALSE(se_cierra(canal, 300ms));
+    REQUIRE(enviar_bytes(canal, gsl::make_span(saludo).subspan(10)));
+    CHECK(se_cierra(canal, 5s));
+  }
+  {
+    auto otra_version = saludo;
+    otra_version[1] = 2;
+    const auto canal = ventrik::red::conectar(servidor.direccion(), 2s);
+    REQUIRE(canal.valido());
+    REQUIRE(enviar_bytes(canal, otra_version));
+    CHECK(se_cierra(canal, 5s));
+  }
+  CHECK(servidor.cuantos(Evento::rechazo_cifrado) == 0);
+  CHECK(servidor.cuantos(Evento::rechazo_saludo) == 0);
+  Manual normal(servidor);
+  CHECK(normal.presentarse("Ana"));
+}
+
+TEST_CASE("Una conexión que empieza con otro byte binario se corta como un saludo roto") {
+  ServidorDePrueba servidor(opciones_de_prueba());
+  int vez = 0;
+  for (const std::uint8_t primero : {kSaludoPuente, kSaludoDatos, std::uint8_t{0x00}, std::uint8_t{0xFF}}) {
+    CAPTURE(static_cast<int>(primero));
+    auto bytes = saludo_de_prueba();
+    bytes[0] = primero;
+    const auto canal = ventrik::red::conectar(servidor.direccion(), 2s);
+    REQUIRE(canal.valido());
+    REQUIRE(enviar_bytes(canal, bytes));
+    CHECK(se_cierra(canal, 5s));
+    ++vez;
+    CHECK(esperar_que([&] { return servidor.cuantos(Evento::rechazo_cifrado) == vez; }));
+  }
+  Manual normal(servidor);
+  CHECK(normal.presentarse("Ana"));
+}
+
+TEST_CASE("Una prueba de puerto que no completa sus 34 bytes a tiempo se vence") {
+  auto opciones = opciones_de_prueba();
+  opciones.tiempo_para_saludar = 300ms;
+  ServidorDePrueba servidor(opciones);
+  const auto canal = ventrik::red::conectar(servidor.direccion(), 2s);
+  REQUIRE(canal.valido());
+  REQUIRE(enviar_bytes(canal, gsl::make_span(saludo_de_prueba()).first(1)));
+  CHECK(se_cierra(canal, 5s));
+  CHECK(esperar_que([&] { return servidor.cuantos(Evento::tiempo_vencido) == 1; }));
+  CHECK(servidor.cuantos(Evento::rechazo_cifrado) == 0);
+}
+
+TEST_CASE("Los datagramas que empiezan con 8 ceros no llegan a la voz ni rompen el servidor") {
+  ServidorDePrueba servidor(opciones_de_prueba());
+  const auto udp = ventrik::red::abrir_udp({kLocal, 0});
+  REQUIRE(udp.valido());
+  ControlUdp prueba_udp;
+  prueba_udp.tipo = TipoDeControlUdp::prueba;
+  prueba_udp.valor.fill(5);
+  ControlUdp aviso;
+  aviso.tipo = TipoDeControlUdp::aviso;
+  ControlUdp testigo;
+  testigo.tipo = TipoDeControlUdp::testigo;
+  const std::vector<std::vector<std::uint8_t>> datagramas{
+      armar_control_udp(prueba_udp), armar_control_udp(aviso), armar_control_udp(testigo),
+      std::vector<std::uint8_t>(8, 0), std::vector<std::uint8_t>(41, 0), std::vector<std::uint8_t>{0, 0, 0, 0, 0, 0, 0, 0, 9}};
+  for (const auto& datagrama : datagramas) {
+    REQUIRE(ventrik::red::enviar_a(udp, servidor.direccion(), datagrama));
+  }
+  CHECK(ventrik::red::esperar(udp, true, false, 300ms) == ventrik::red::Espera::tiempo_vencido);
+  Manual ana(servidor);
+  CHECK(ana.presentarse("Ana"));
+  ana.mandar(PedirConfigDeRed{});
+  CHECK(ana.negado_de(TipoMensaje::pedir_config_de_red));
+  CHECK(servidor.cuantos(Evento::voz_conectada) == 0);
+}
