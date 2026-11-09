@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -89,7 +90,7 @@ TEST_CASE("Las direcciones viajan con su familia y la zona no viaja") {
   CHECK(escrito(escribir_direccion, ip("1.2.3.4:7700")) == Bytes{4, 0x04, 0x03, 0x02, 0x01, 0x14, 0x1E});
   CHECK(escrito(escribir_direccion, ip("[2001:db8::1]:8000")) ==
         Bytes{6, 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01, 0x40, 0x1F});
-  for (const char* texto : {"1.2.3.4:7700", "[2001:db8::1]:8000", "[::ffff:1.2.3.4]:9", "0.0.0.0:1"}) {
+  for (const char* texto : {"1.2.3.4:7700", "[2001:db8::1]:8000", "[::fffe:102:304]:9", "[::102:304]:9", "0.0.0.0:1"}) {
     CAPTURE(texto);
     const auto vuelta = leido(leer_direccion, escrito(escribir_direccion, ip(texto)));
     REQUIRE(vuelta);
@@ -115,6 +116,52 @@ TEST_CASE("Las direcciones viajan con su familia y la zona no viaja") {
   CHECK(v6->familia == Familia::ipv6);
 }
 
+TEST_CASE("Una IP se escribe de una sola forma: la IPv4 metida en una IPv6 viaja como IPv4") {
+  for (const char* texto : {"[::ffff:1.2.3.4]:9", "[::ffff:0.0.0.0]:7700", "[::ffff:255.255.255.255]:65535"}) {
+    CAPTURE(texto);
+    const Direccion como_ipv4 = ventrik::red::normalizada(ip(texto));
+    REQUIRE(como_ipv4.familia == Familia::ipv4);
+    const Bytes bytes = escrito(escribir_direccion, ip(texto));
+    CHECK(bytes == escrito(escribir_direccion, como_ipv4));
+    REQUIRE(bytes.size() == 7);
+    CHECK(bytes[0] == 4);
+    const auto vuelta = leido(leer_direccion, bytes);
+    REQUIRE(vuelta);
+    CHECK(*vuelta == como_ipv4);
+    CHECK(escrito(escribir_camino, camino_ip(texto)) == bytes);
+    const auto camino = leido(leer_camino, bytes);
+    REQUIRE(camino);
+    CHECK(camino->tipo == TipoDeCamino::ipv4);
+  }
+  Direccion mapeada_con_zona = ip("[::ffff:1.2.3.4]:7700");
+  mapeada_con_zona.zona = 3;
+  CHECK(falla_al_escribir(escribir_direccion, mapeada_con_zona));
+
+  const Bytes mapeada = {6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 1, 2, 3, 4, 0x14, 0x1E};
+  CHECK_FALSE(leido(leer_direccion, mapeada));
+  CHECK_FALSE(leido(leer_camino, mapeada));
+  const Bytes mapeada_cero = {6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0, 0, 0, 0, 0x14, 0x1E};
+  CHECK_FALSE(leido(leer_direccion, mapeada_cero));
+  CHECK_FALSE(leido(leer_camino, mapeada_cero));
+  RelayConocido relay = relay_de_prueba();
+  relay.camino = camino_ip("[2001:db8::7]:7703");
+  Bytes relay_mapeado = escrito(escribir_relay, relay);
+  const std::size_t familia = relay_mapeado.size() - 32 - 19;
+  REQUIRE(relay_mapeado[familia] == 6);
+  std::copy(mapeada.begin(), mapeada.end(), relay_mapeado.begin() + static_cast<std::ptrdiff_t>(familia));
+  CHECK_FALSE(leido(leer_relay, relay_mapeado));
+
+  for (const Bytes& vecina : {Bytes{6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFE, 1, 2, 3, 4, 0x14, 0x1E},
+                              Bytes{6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0xFF, 0xFF, 1, 2, 3, 4, 0x14, 0x1E},
+                              Bytes{6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 0x14, 0x1E}}) {
+    const auto leida = leido(leer_direccion, vecina);
+    REQUIRE(leida);
+    CHECK(leida->familia == Familia::ipv6);
+    CHECK(escrito(escribir_direccion, *leida) == vecina);
+    CHECK(leido(leer_camino, vecina));
+  }
+}
+
 TEST_CASE("Qué nombres de host valen para un camino") {
   for (const std::string& bueno : std::vector<std::string>{"ventrik.example.com", "a.b", "x-1.y2.z", "1a.com", "123.example", "a.1b", "xn--bcher-kva.example",
         std::string(63, 'a') + ".com", std::string(63, 'a') + "." + std::string(63, 'b') + "." +
@@ -133,6 +180,20 @@ TEST_CASE("Qué nombres de host valen para un camino") {
         std::string("a.b\0c", 5)}) {
     CAPTURE(malo);
     CHECK_FALSE(es_nombre_de_host_valido(malo));
+  }
+}
+
+TEST_CASE("Un nombre de host cuya última parte es un número no vale: Windows lo leería como una IP") {
+  for (const char* numero : {"0x7f.1", "0x7f.0.0.1", "0x7f", "0x7f000001", "a.0x7f", "ventrik.0xff", "a.b.0x",
+                             "a.0x0", "a.0xabcdef", "a.0x00000000000000000000001", "ventrik.example.123", "a.0",
+                             "a.0777", "x-1.y2.4294967295", "0x7f.0x1", "ventrik.017700000001"}) {
+    CAPTURE(numero);
+    CHECK_FALSE(es_nombre_de_host_valido(numero));
+  }
+  for (const char* nombre : {"ventrik.example.com", "a1.b2.com", "0x7f.com", "a.0xg", "a.0x7g", "a.x0", "a.1b",
+                             "1.2.3.4a", "a.b1", "0x.ventrik", "a.0-1", "a.0xa-b", "7f.ventrik.example"}) {
+    CAPTURE(nombre);
+    CHECK(es_nombre_de_host_valido(nombre));
   }
 }
 
@@ -373,6 +434,64 @@ TEST_CASE("La configuración de red, ida y vuelta, y sus reglas") {
   CHECK_FALSE(leido(leer_config_de_red, nueve_relays));
 }
 
+TEST_CASE("Cada relay de la configuración de red tiene un puerto de 1024 para arriba y una dirección a la que se puede llamar") {
+  ConfigDeRed config;
+  config.usar_relay = true;
+  config.relays.push_back(relay_de_prueba());
+  RelayConocido segundo = relay_de_prueba();
+  segundo.huella = huella_de(200);
+  config.relays.push_back(segundo);
+  REQUIRE(es_config_de_red_valida(config));
+
+  for (const char* malo : {"8.8.8.8:1023", "8.8.8.8:80", "127.0.0.1:1", "[2001:db8::7]:1023", "[::1]:443",
+                           "0.0.0.0:7703", "[::]:7703", "[::ffff:0.0.0.0]:7703", "224.0.0.1:7703",
+                           "239.255.255.255:7703", "230.1.2.3:7703", "[::ffff:224.0.0.1]:7703", "[ff02::1]:7703",
+                           "[ff00::]:7703", "[ffff::1]:7703", "255.255.255.255:7703",
+                           "[::ffff:255.255.255.255]:7703"}) {
+    CAPTURE(malo);
+    ConfigDeRed mala = config;
+    mala.relays[1].camino = camino_ip(malo);
+    CHECK_FALSE(es_config_de_red_valida(mala));
+    CHECK(falla_al_escribir(escribir_config_de_red, mala));
+  }
+  for (const char* bueno : {"127.0.0.1:7703", "127.0.0.1:1024", "[::1]:7703", "192.168.1.5:7703", "10.0.0.1:7703",
+                            "172.16.0.1:7703", "169.254.1.1:7703", "100.64.0.1:7703", "[fe80::1]:7703",
+                            "[fd00::1]:7703", "8.8.8.8:65535", "[2001:db8::7]:7703", "223.255.255.255:7703",
+                            "[::ffff:192.168.1.5]:7703"}) {
+    CAPTURE(bueno);
+    ConfigDeRed buena = config;
+    buena.relays[1].camino = camino_ip(bueno);
+    CHECK(es_config_de_red_valida(buena));
+    ida_y_vuelta(escribir_config_de_red, leer_config_de_red, buena);
+  }
+
+  ConfigDeRed nombre_puerto_bajo = config;
+  nombre_puerto_bajo.relays[0].camino = camino_nombre("relay.ventrik.example", 1023);
+  CHECK_FALSE(es_config_de_red_valida(nombre_puerto_bajo));
+  CHECK(falla_al_escribir(escribir_config_de_red, nombre_puerto_bajo));
+  nombre_puerto_bajo.relays[0].camino.direccion.puerto = 1024;
+  CHECK(es_config_de_red_valida(nombre_puerto_bajo));
+
+  ConfigDeRed un_relay;
+  un_relay.relays.push_back(relay_de_prueba());
+  Bytes puerto_80 = escrito(escribir_config_de_red, un_relay);
+  REQUIRE(leido(leer_config_de_red, puerto_80));
+  const std::size_t puerto = puerto_80.size() - 3 - 32 - 2;
+  REQUIRE(puerto_80[puerto] == 0x17);
+  REQUIRE(puerto_80[puerto + 1] == 0x1E);
+  puerto_80[puerto] = 80;
+  puerto_80[puerto + 1] = 0;
+  CHECK_FALSE(leido(leer_config_de_red, puerto_80));
+  ConfigDeRed por_ip = un_relay;
+  por_ip.relays[0].camino = camino_ip("8.8.8.8:7703");
+  Bytes multicast = escrito(escribir_config_de_red, por_ip);
+  REQUIRE(leido(leer_config_de_red, multicast));
+  const std::size_t primer_byte = multicast.size() - 3 - 32 - 2 - 4;
+  REQUIRE(multicast[primer_byte + 3] == 8);
+  multicast[primer_byte + 3] = 224;
+  CHECK_FALSE(leido(leer_config_de_red, multicast));
+}
+
 TEST_CASE("Una dirección de un enlace: lo que se rechaza siempre y lo que vale") {
   const ReglasDeEnlace nada{};
   ReglasDeEnlace esta_pc;
@@ -396,7 +515,7 @@ TEST_CASE("Una dirección de un enlace: lo que se rechaza siempre y lo que vale"
        {"1.2.3.4:7700", "8.8.8.8:1024", "1.2.3.4:65535", "223.255.255.255", "1.0.0.0", "126.255.255.255",
         "128.0.0.1", "11.0.0.1", "9.255.255.255", "172.15.255.255", "172.32.0.1", "192.167.255.255",
         "192.169.0.1", "169.253.0.1", "169.255.0.1", "100.63.255.255", "100.128.0.0", "[2001:db8::1]:7700",
-        "[::ffff:8.8.8.8]", "[fe00::1]", "[fec0::1]", "[fb00::1]", "[feff::1]"}) {
+        "[::ffff:8.8.8.8]", "[fe00::1]", "[fb00::1]"}) {
     CAPTURE(buena);
     CHECK(es_direccion_aceptable(ip(buena), nada));
     CHECK(es_direccion_aceptable(ip(buena), esta_pc));
@@ -431,4 +550,57 @@ TEST_CASE("Una dirección privada de un enlace vale solo si es de una red propia
   empresa.redes = {ventrik::red::Subred{ip("10.0.0.0:1"), 8}};
   CHECK(es_direccion_aceptable(ip("10.1.2.3"), empresa));
   CHECK_FALSE(es_direccion_aceptable(ip("11.1.2.3:80"), empresa));
+}
+
+TEST_CASE("Una IPv6 que lleva una IPv4 adentro se juzga por esa IPv4, y fec0::/10 no vale") {
+  const ReglasDeEnlace nada{};
+  ReglasDeEnlace esta_pc;
+  esta_pc.permitir_esta_pc = true;
+  ReglasDeEnlace casa;
+  casa.redes = {ventrik::red::Subred{ip("192.168.1.0:1"), 24}};
+  for (const char* mala :
+       {"[::2]", "[::ff:ffff]", "[::e000:1]", "[::efff:ffff]", "[::ffff:ffff]", "[64:ff9b::]", "[64:ff9b::1]",
+        "[64:ff9b::e000:1]", "[64:ff9b::ffff:ffff]", "[2002::1]", "[2002:1:203::1]", "[2002:e000:1::]",
+        "[2002:ef00:1:ffff:ffff:ffff:ffff:ffff]", "[2002:ffff:ffff::1]", "[fec0::1]", "[fec0::]", "[feff::1]",
+        "[fef0:1:2:3::4]", "[feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]", "[::808:808]:1023",
+        "[2002:808:808::1]:1000"}) {
+    CAPTURE(mala);
+    CHECK_FALSE(es_direccion_aceptable(ip(mala), nada));
+    CHECK_FALSE(es_direccion_aceptable(ip(mala), esta_pc));
+    CHECK_FALSE(es_direccion_aceptable(ip(mala), casa));
+  }
+  for (const char* propia : {"[::7f00:1]", "[::7fff:ffff]", "[64:ff9b::7f00:1]", "[2002:7f00:1::1]",
+                             "[2002:7f12:3456:ffff::]"}) {
+    CAPTURE(propia);
+    CHECK_FALSE(es_direccion_aceptable(ip(propia), nada));
+    CHECK(es_direccion_aceptable(ip(propia), esta_pc));
+    CHECK_FALSE(es_direccion_aceptable(ip(propia), casa));
+  }
+  for (const char* privada : {"[::a00:1]", "[::ac10:1]", "[::c0a8:10a]", "[::a9fe:101]", "[::6440:1]",
+                              "[64:ff9b::a00:1]", "[64:ff9b::c0a8:10a]", "[2002:a00:1::1]", "[2002:c0a8:10a::]",
+                              "[2002:6440:1:2:3:4:5:6]", "[2002:c0a8:20a::1]"}) {
+    CAPTURE(privada);
+    CHECK_FALSE(es_direccion_aceptable(ip(privada), nada));
+    CHECK_FALSE(es_direccion_aceptable(ip(privada), esta_pc));
+  }
+  for (const char* adentro : {"[::c0a8:10a]", "[::c0a8:1ff]:9000", "[64:ff9b::c0a8:10a]", "[2002:c0a8:10a::1]",
+                              "[2002:c0a8:1ff:ffff::]"}) {
+    CAPTURE(adentro);
+    CHECK(es_direccion_aceptable(ip(adentro), casa));
+  }
+  for (const char* afuera : {"[::c0a8:20a]", "[64:ff9b::c0a8:20a]", "[2002:c0a8:20a::1]", "[::a00:1]"}) {
+    CAPTURE(afuera);
+    CHECK_FALSE(es_direccion_aceptable(ip(afuera), casa));
+  }
+  for (const char* buena : {"[::808:808]", "[::100:0]", "[::dfff:ffff]", "[64:ff9b::808:808]",
+                            "[64:ff9b:1::7f00:1]", "[64:ff9b:0:0:1::a00:1]", "[2002:808:808::1]",
+                            "[2002:808:808:ffff:ffff:ffff:ffff:ffff]", "[2003:7f00:1::1]", "[2001:db8::7f00:1]",
+                            "[fe00::1]", "[fe7f:ffff::1]", "[ff::1]", "[1::7f00:1]"}) {
+    CAPTURE(buena);
+    CHECK(es_direccion_aceptable(ip(buena), nada));
+    CHECK(es_direccion_aceptable(ip(buena), esta_pc));
+  }
+  CHECK_FALSE(es_direccion_aceptable(ip("[::]"), esta_pc));
+  CHECK_FALSE(es_direccion_aceptable(ip("[::1]"), nada));
+  CHECK(es_direccion_aceptable(ip("[::1]"), esta_pc));
 }

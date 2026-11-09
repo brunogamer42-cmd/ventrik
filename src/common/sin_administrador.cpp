@@ -44,6 +44,48 @@ bool es_administrador() {
   return miembro != FALSE;
 }
 
+std::wstring linea_sin_administrador(std::wstring_view linea_de_comandos) {
+  if (linea_de_comandos.empty()) {
+    return std::wstring();
+  }
+  if (linea_de_comandos[0] == L' ' || linea_de_comandos[0] == L'\t') {
+    return std::wstring();
+  }
+
+  bool en_comillas = false;
+  std::size_t fin = linea_de_comandos.size();
+  for (std::size_t i = 0; i < linea_de_comandos.size(); ++i) {
+    const wchar_t caracter = linea_de_comandos[i];
+    if (caracter == L'"') {
+      en_comillas = !en_comillas;
+    } else if (!en_comillas && (caracter == L' ' || caracter == L'\t')) {
+      fin = i;
+      break;
+    }
+  }
+  if (en_comillas) {
+    return std::wstring();
+  }
+
+  const std::wstring_view opcion(kOpcionSinAdministrador);
+  const std::wstring_view nombre = linea_de_comandos.substr(0, fin);
+  const std::wstring_view resto = linea_de_comandos.substr(fin);
+  const std::size_t total = nombre.size() + static_cast<std::size_t>(1) + opcion.size() + resto.size();
+  if (total >= static_cast<std::size_t>(32767)) {
+    return std::wstring();
+  }
+
+  std::wstring resultado;
+  resultado.reserve(total);
+  resultado.append(nombre.data(), nombre.size());
+  resultado.push_back(L' ');
+  resultado.append(opcion.data(), opcion.size());
+  if (!resto.empty()) {
+    resultado.append(resto.data(), resto.size());
+  }
+  return resultado;
+}
+
 Reapertura volver_a_abrir_sin_administrador(const wchar_t* linea_de_comandos, unsigned long& salida) {
   if (linea_de_comandos == nullptr) {
     return Reapertura::fallo;
@@ -103,8 +145,8 @@ Reapertura volver_a_abrir_sin_administrador(const wchar_t* linea_de_comandos, un
     return Reapertura::fallo;
   }
 
-  std::wstring linea_del_hijo = std::wstring(linea_de_comandos) + L" " + kOpcionSinAdministrador;
-  if (linea_del_hijo.size() >= static_cast<size_t>(32767)) {
+  std::wstring linea_del_hijo = linea_sin_administrador(linea_de_comandos);
+  if (linea_del_hijo.empty()) {
     return Reapertura::fallo;
   }
 
@@ -173,3 +215,4 @@ Reapertura volver_a_abrir_sin_administrador(const wchar_t* linea_de_comandos, un
 }
 
 }
+

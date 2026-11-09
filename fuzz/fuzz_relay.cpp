@@ -40,17 +40,20 @@ void probar_saludo(gsl::span<const std::uint8_t> datos) {
 
 void probar_numero(gsl::span<const std::uint8_t> datos) {
   const auto separado = separar_numero(datos);
+  const auto cabeza = datos.first(std::min(datos.size(), kBytesNumeroDeVoz));
+  const bool sin_numero = cabeza.size() == kBytesNumeroDeVoz &&
+                          std::all_of(cabeza.begin(), cabeza.end(), [](std::uint8_t byte) { return byte == 0; });
   if (!separado) {
-    exigir(datos.size() < 9 || datos.size() > kMaximoDatagrama + kBytesNumeroDeVoz);
-    return;
-  }
-  exigir(separado->resto.size() + kBytesNumeroDeVoz == datos.size());
-  if (separado->numero == kSinNumero) {
+    exigir(datos.size() < 9 || datos.size() > kMaximoDatagrama + kBytesNumeroDeVoz || sin_numero);
     if (const auto control = leer_control_udp(datos)) {
+      exigir(sin_numero);
       exigir(iguales(armar_control_udp(*control), datos));
     }
     return;
   }
+  exigir(separado->numero != kSinNumero && !sin_numero);
+  exigir(separado->resto.size() + kBytesNumeroDeVoz == datos.size());
+  exigir(!leer_control_udp(datos));
   std::vector<std::uint8_t> salida;
   exigir(poner_numero(separado->numero, separado->resto, salida) == (separado->resto.size() <= kMaximoDatagrama));
   if (!salida.empty()) {
