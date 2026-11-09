@@ -85,7 +85,7 @@ std::optional<DatagramaConNumero> separar_numero(gsl::span<const std::uint8_t> d
 
   Lector lector(datos);
   const auto numero = lector.leer_u64();
-  if (!lector.ok()) {
+  if (!lector.ok() || numero == kSinNumero) {
     return std::nullopt;
   }
 
@@ -339,18 +339,18 @@ bool permitido_en_consultas(TipoMensaje tipo, LadoDeConsulta quien_manda, bool s
   switch (quien_manda) {
     case LadoDeConsulta::relay:
       switch (tipo) {
-        case TipoMensaje::bienvenida:
         case TipoMensaje::rechazo:
         case TipoMensaje::ping:
         case TipoMensaje::pong:
-        case TipoMensaje::relay_desafio:
         case TipoMensaje::relay_ip:
         case TipoMensaje::relay_negado:
           return true;
-        case TipoMensaje::relay_anotado:
         case TipoMensaje::relay_persona_nueva:
         case TipoMensaje::relay_testigo:
           return servidor_anotado;
+        case TipoMensaje::bienvenida:
+        case TipoMensaje::relay_desafio:
+        case TipoMensaje::relay_anotado:
         case TipoMensaje::relay_numero_de_prueba:
         case TipoMensaje::relay_resultado_de_prueba:
         case TipoMensaje::relay_codigo:
@@ -359,14 +359,10 @@ bool permitido_en_consultas(TipoMensaje tipo, LadoDeConsulta quien_manda, bool s
           return false;
       }
     case LadoDeConsulta::servidor:
-      if (tipo == TipoMensaje::relay_anotar) {
-        return true;
-      }
       if (!servidor_anotado) {
-        return false;
+        return tipo == TipoMensaje::relay_anotar;
       }
       switch (tipo) {
-        case TipoMensaje::hola:
         case TipoMensaje::ping:
         case TipoMensaje::pong:
         case TipoMensaje::relay_admitida:

@@ -163,10 +163,21 @@ TEST_CASE("La voz y el relay ponen un número de 8 bytes delante, y el control l
   salida.push_back(3);
   CHECK_FALSE(separar_numero(salida));
   CHECK_FALSE(separar_numero(Bytes(8, 1)));
-  const auto cero = separar_numero(Bytes(9, 0));
-  REQUIRE(cero);
-  CHECK(cero->numero == kSinNumero);
-  CHECK(cero->resto.size() == 1);
+  CHECK_FALSE(separar_numero(Bytes(9, 0)));
+  CHECK_FALSE(separar_numero(Bytes(kMaximoDatagrama + 8, 0)));
+  Bytes cero_y_datos(41, 7);
+  std::fill(cero_y_datos.begin(), cero_y_datos.begin() + 8, std::uint8_t{0});
+  CHECK_FALSE(separar_numero(cero_y_datos));
+  for (const std::size_t byte : {std::size_t{0}, std::size_t{7}}) {
+    CAPTURE(byte);
+    Bytes casi_cero(9, 0);
+    casi_cero[byte] = 1;
+    const auto separado_casi = separar_numero(casi_cero);
+    REQUIRE(separado_casi);
+    CHECK(separado_casi->numero == (std::uint64_t{1} << (8 * byte)));
+    CHECK(separado_casi->numero != kSinNumero);
+    CHECK(separado_casi->resto.size() == 1);
+  }
 
   for (std::uint8_t tipo = 1; tipo <= 5; ++tipo) {
     const ControlUdp control{static_cast<TipoDeControlUdp>(tipo), lleno_de(static_cast<std::uint8_t>(tipo + 10))};
@@ -177,6 +188,7 @@ TEST_CASE("La voz y el relay ponen un número de 8 bytes delante, y el control l
       esperado.insert(esperado.end(), 32, static_cast<std::uint8_t>(tipo + 10));
     }
     CHECK(armado == esperado);
+    CHECK_FALSE(separar_numero(armado));
     const auto leido = leer_control_udp(armado);
     REQUIRE(leido);
     CHECK(leido->tipo == control.tipo);
@@ -323,12 +335,13 @@ TEST_CASE("La prueba de trabajo vale si el SHA-256 empieza con tantos bits en ce
 
 TEST_CASE("Cada lado de las consultas del relay tiene su lista cerrada de mensajes") {
   using T = TipoMensaje;
-  const std::vector<T> relay_siempre = {T::bienvenida, T::rechazo, T::ping, T::pong, T::relay_desafio, T::relay_ip,
-                                        T::relay_negado};
-  const std::vector<T> relay_anotado = {T::relay_anotado, T::relay_persona_nueva, T::relay_testigo};
-  const std::vector<T> relay_sin_anotar = {T::relay_numero_de_prueba, T::relay_resultado_de_prueba, T::relay_codigo};
-  const std::vector<T> servidor = {T::hola,           T::ping,
-                                   T::pong,           T::relay_anotar,
+  const std::vector<T> relay_siempre = {T::rechazo, T::ping, T::pong, T::relay_ip, T::relay_negado};
+  const std::vector<T> relay_anotado = {T::relay_persona_nueva, T::relay_testigo};
+  const std::vector<T> relay_sin_anotar = {T::bienvenida,           T::relay_desafio,
+                                           T::relay_anotado,        T::relay_numero_de_prueba,
+                                           T::relay_resultado_de_prueba, T::relay_codigo};
+  const std::vector<T> servidor = {T::ping,
+                                   T::pong,
                                    T::relay_admitida, T::relay_cortar,
                                    T::relay_alta_de_voz, T::relay_baja_de_voz,
                                    T::relay_anotar_codigo, T::relay_quitar_codigo,
@@ -353,6 +366,14 @@ TEST_CASE("Cada lado de las consultas del relay tiene su lista cerrada de mensaj
     CHECK_FALSE(permitido_en_consultas(tipo, static_cast<LadoDeConsulta>(3), false));
     CHECK_FALSE(permitido_en_consultas(tipo, static_cast<LadoDeConsulta>(3), true));
   }
+  CHECK_FALSE(permitido_en_consultas(T::relay_anotar, LadoDeConsulta::servidor, true));
+  CHECK(permitido_en_consultas(T::relay_anotar, LadoDeConsulta::servidor, false));
+  CHECK(permitido_en_consultas(T::relay_anotar, LadoDeConsulta::programa, false));
+  CHECK(permitido_en_consultas(T::relay_anotado, LadoDeConsulta::relay, false));
+  CHECK_FALSE(permitido_en_consultas(T::relay_anotado, LadoDeConsulta::relay, true));
+  CHECK_FALSE(permitido_en_consultas(T::hola, LadoDeConsulta::servidor, true));
+  CHECK_FALSE(permitido_en_consultas(T::bienvenida, LadoDeConsulta::relay, true));
+  CHECK_FALSE(permitido_en_consultas(T::relay_desafio, LadoDeConsulta::relay, true));
 }
 
 namespace {

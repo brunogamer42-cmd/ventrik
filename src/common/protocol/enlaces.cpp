@@ -3,8 +3,15 @@
 #include <algorithm>
 
 #include "common/cifrado/base32.h"
+#include "common/cifrado/secreto.h"
 
 namespace ventrik::protocolo {
+
+static void borrar_texto(std::string& texto) {
+  if (!texto.empty()) {
+    cifrado::borrar(gsl::span<std::uint8_t>(reinterpret_cast<std::uint8_t*>(&texto[0]), texto.size()));
+  }
+}
 
 static bool es_letra_del_alfabeto_mayuscula(char c) {
   return (c >= 'A' && c <= 'Z') || (c >= '2' && c <= '7');
@@ -71,16 +78,22 @@ static std::optional<std::vector<std::uint8_t>> decodificar(std::string_view dat
     if (!cifrado::de_base32(std::string_view(letras).substr(letra, cuantas),
                             gsl::span<std::uint8_t>(bytes).subspan(byte, cuantas * 5 / 8))) {
       cifrado::borrar(bytes);
+      borrar_texto(letras);
       return std::nullopt;
     }
     letra += 8;
     byte += 5;
   }
-  if (cifrado::a_base32(bytes, false) != letras) {
+  std::string codificado = cifrado::a_base32(bytes, false);
+  if (codificado != letras) {
     cifrado::borrar(bytes);
+    borrar_texto(letras);
+    borrar_texto(codificado);
     return std::nullopt;
   }
-  return bytes;
+  borrar_texto(letras);
+  borrar_texto(codificado);
+  return std::optional<std::vector<std::uint8_t>>(std::move(bytes));
 }
 
 static bool camino_aceptable(const Camino& camino, const ReglasDeEnlace& reglas) {
@@ -144,18 +157,29 @@ std::string armar_enlace(const EnlaceDeInvitacion& enlace) {
   if (enlace.caminos.directos.empty() && !enlace.caminos.relay.has_value()) {
     return std::string();
   }
-  Escritor escritor;
+  std::vector<std::uint8_t> lugar;
+  lugar.reserve(2048);
+  Escritor escritor(std::move(lugar));
   escritor.escribir_u8(kVersionDeEnlace);
   escritor.escribir_bytes(gsl::span<const std::uint8_t>(enlace.secreto.data(), enlace.secreto.size()));
   escritor.escribir_bytes(gsl::span<const std::uint8_t>(enlace.huella.data(), enlace.huella.size()));
   escribir_caminos(escritor, enlace.caminos);
   if (!escritor.ok()) {
+    std::vector<std::uint8_t> sobrantes = std::move(escritor).soltar();
+    cifrado::borrar(sobrantes);
     return std::string();
   }
   std::vector<std::uint8_t> bytes = std::move(escritor).soltar();
-  std::string texto = std::string("ventrik://") + std::string("invitar/") + cifrado::a_base32(bytes, false);
+  constexpr std::size_t prefijo = 18;
+  std::string datos = cifrado::a_base32(bytes, false);
   cifrado::borrar(bytes);
+  std::string texto;
+  texto.reserve(prefijo + datos.size());
+  texto.append("ventrik://invitar/");
+  texto.append(datos);
+  borrar_texto(datos);
   if (texto.size() > kMaximoLargoDeEnlace) {
+    borrar_texto(texto);
     return std::string();
   }
   return texto;

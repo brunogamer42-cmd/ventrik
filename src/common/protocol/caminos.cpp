@@ -6,17 +6,69 @@
 
 namespace ventrik::protocolo {
 
+static bool todos_ceros(const std::array<std::uint8_t, 16>& bytes, std::size_t desde, std::size_t hasta) {
+  for (std::size_t i = desde; i < hasta; ++i) {
+    if (bytes[i] != 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static std::uint32_t ipv4_desde_bytes(const std::array<std::uint8_t, 16>& bytes, std::size_t inicio) {
+  return (static_cast<std::uint32_t>(bytes[inicio]) << 24) |
+         (static_cast<std::uint32_t>(bytes[inicio + 1]) << 16) |
+         (static_cast<std::uint32_t>(bytes[inicio + 2]) << 8) |
+         static_cast<std::uint32_t>(bytes[inicio + 3]);
+}
+
+static red::Direccion ipv4_adentro(const red::Direccion& ip, std::size_t inicio) {
+  red::Direccion ipv4_dir{};
+  ipv4_dir.familia = red::Familia::ipv4;
+  ipv4_dir.ipv4 = ipv4_desde_bytes(ip.ipv6, inicio);
+  ipv4_dir.puerto = ip.puerto;
+  return ipv4_dir;
+}
+
+static bool es_ipv4_aceptable(const red::Direccion& ip, const ReglasDeEnlace& reglas) {
+  const bool propia = std::any_of(reglas.redes.begin(), reglas.redes.end(),
+    [&ip](const red::Subred& subred) { return red::en_la_subred(ip, subred); });
+
+  if ((ip.ipv4 >> 24) == 0) {
+    return false;
+  }
+  if ((ip.ipv4 >> 24) == 127) {
+    return reglas.permitir_esta_pc;
+  }
+  if ((ip.ipv4 >> 28) == 0xE) {
+    return false;
+  }
+  if (ip.ipv4 == 0xFFFFFFFF) {
+    return false;
+  }
+  if ((ip.ipv4 >> 24) == 10 || (ip.ipv4 >> 20) == 0xAC1 ||
+      (ip.ipv4 >> 16) == 0xC0A8 || (ip.ipv4 >> 16) == 0xA9FE ||
+      (ip.ipv4 >> 22) == 0x191) {
+    return propia;
+  }
+  return true;
+}
+
 static void leer_resto_de_direccion(Lector& lector, std::uint8_t familia, red::Direccion& direccion) {
   direccion.familia = static_cast<red::Familia>(familia);
   if (familia == static_cast<std::uint8_t>(red::Familia::ipv4)) {
     direccion.ipv4 = lector.leer_u32();
   } else {
     gsl::span<const std::uint8_t> ipv6 = lector.leer_bytes(16);
-    if (ipv6.empty()) {
+    if (ipv6.size() != 16) {
       lector.marcar_error();
       return;
     }
     std::copy(ipv6.begin(), ipv6.end(), direccion.ipv6.begin());
+    if (todos_ceros(direccion.ipv6, 0, 10) && direccion.ipv6[10] == 0xFF && direccion.ipv6[11] == 0xFF) {
+      lector.marcar_error();
+      return;
+    }
   }
   direccion.puerto = lector.leer_u16();
   direccion.zona = 0;
@@ -31,13 +83,14 @@ void escribir_direccion(Escritor& escritor, const red::Direccion& direccion) {
     escritor.marcar_error();
     return;
   }
-  escritor.escribir_u8(static_cast<std::uint8_t>(direccion.familia));
-  if (direccion.familia == red::Familia::ipv4) {
-    escritor.escribir_u32(direccion.ipv4);
+  const red::Direccion normal = red::normalizada(direccion);
+  escritor.escribir_u8(static_cast<std::uint8_t>(normal.familia));
+  if (normal.familia == red::Familia::ipv4) {
+    escritor.escribir_u32(normal.ipv4);
   } else {
-    escritor.escribir_bytes(direccion.ipv6);
+    escritor.escribir_bytes(normal.ipv6);
   }
-  escritor.escribir_u16(direccion.puerto);
+  escritor.escribir_u16(normal.puerto);
 }
 
 void leer_direccion(Lector& lector, red::Direccion& direccion) {
@@ -269,6 +322,37 @@ bool es_nombre_de_host_valido(std::string_view nombre) {
     return false;
   }
 
+  std::size_t posicion_punto = nombre.rfind('.');
+  std::string_view ultima = nombre;
+  if (posicion_punto != std::string_view::npos) {
+    ultima = nombre.substr(posicion_punto + 1);
+  }
+
+  bool solo_digitos = true;
+  for (char c : ultima) {
+    if (c < '0' || c > '9') {
+      solo_digitos = false;
+      break;
+    }
+  }
+  if (solo_digitos) {
+    return false;
+  }
+
+  if (ultima.size() >= 2 && ultima[0] == '0' && ultima[1] == 'x') {
+    bool todo_hex = true;
+    for (std::size_t i = 2; i < ultima.size(); ++i) {
+      char c = ultima[i];
+      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+        todo_hex = false;
+        break;
+      }
+    }
+    if (todo_hex) {
+      return false;
+    }
+  }
+
   return true;
 }
 
@@ -287,6 +371,9 @@ bool es_config_de_red_valida(const ConfigDeRed& config) {
     if (!relay.nombre.empty() && !es_nombre_valido(relay.nombre)) {
       return false;
     }
+    if (relay.camino.direccion.puerto < 1024) {
+      return false;
+    }
     if (relay.camino.tipo == TipoDeCamino::nombre) {
       if (!es_nombre_de_host_valido(relay.camino.nombre)) {
         return false;
@@ -298,12 +385,29 @@ bool es_config_de_red_valida(const ConfigDeRed& config) {
       if (relay.camino.direccion.zona != 0) {
         return false;
       }
+      const red::Direccion normal = red::normalizada(relay.camino.direccion);
+      if (normal.ipv4 == 0 || (normal.ipv4 >> 28) == 0xE || normal.ipv4 == 0xFFFFFFFF) {
+        return false;
+      }
     } else if (relay.camino.tipo == TipoDeCamino::ipv6) {
       if (relay.camino.direccion.familia != red::Familia::ipv6) {
         return false;
       }
       if (relay.camino.direccion.zona != 0) {
         return false;
+      }
+      const red::Direccion normal = red::normalizada(relay.camino.direccion);
+      if (normal.familia == red::Familia::ipv4) {
+        if (normal.ipv4 == 0 || (normal.ipv4 >> 28) == 0xE || normal.ipv4 == 0xFFFFFFFF) {
+          return false;
+        }
+      } else {
+        if (todos_ceros(normal.ipv6, 0, 16)) {
+          return false;
+        }
+        if (normal.ipv6[0] == 0xFF) {
+          return false;
+        }
       }
     } else {
       return false;
@@ -325,58 +429,45 @@ bool es_direccion_aceptable(const red::Direccion& direccion, const ReglasDeEnlac
     return false;
   }
   const red::Direccion ip = red::normalizada(direccion);
+
+  if (ip.familia == red::Familia::ipv4) {
+    return es_ipv4_aceptable(ip, reglas);
+  }
+
+  if (todos_ceros(ip.ipv6, 0, 16)) {
+    return false;
+  }
+  if (todos_ceros(ip.ipv6, 0, 15) && ip.ipv6[15] == 1) {
+    return reglas.permitir_esta_pc;
+  }
+  if (ip.ipv6[0] == 0xFF) {
+    return false;
+  }
+  if (ip.ipv6[0] == 0xFE && (ip.ipv6[1] & 0xC0) == 0xC0) {
+    return false;
+  }
+  if (todos_ceros(ip.ipv6, 0, 12)) {
+    red::Direccion ipv4_dir = ipv4_adentro(ip, 12);
+    return es_ipv4_aceptable(ipv4_dir, reglas);
+  }
+  if (ip.ipv6[0] == 0x00 && ip.ipv6[1] == 0x64 && ip.ipv6[2] == 0xFF && ip.ipv6[3] == 0x9B &&
+      todos_ceros(ip.ipv6, 4, 12)) {
+    red::Direccion ipv4_dir = ipv4_adentro(ip, 12);
+    return es_ipv4_aceptable(ipv4_dir, reglas);
+  }
+  if (ip.ipv6[0] == 0x20 && ip.ipv6[1] == 0x02) {
+    red::Direccion ipv4_dir = ipv4_adentro(ip, 2);
+    return es_ipv4_aceptable(ipv4_dir, reglas);
+  }
+
   const bool propia = std::any_of(reglas.redes.begin(), reglas.redes.end(),
     [&ip](const red::Subred& subred) { return red::en_la_subred(ip, subred); });
 
-  if (ip.familia == red::Familia::ipv4) {
-    if ((ip.ipv4 >> 24) == 0) {
-      return false;
-    }
-    if ((ip.ipv4 >> 24) == 127) {
-      return reglas.permitir_esta_pc;
-    }
-    if ((ip.ipv4 >> 28) == 0xE) {
-      return false;
-    }
-    if (ip.ipv4 == 0xFFFFFFFF) {
-      return false;
-    }
-    if ((ip.ipv4 >> 24) == 10 || (ip.ipv4 >> 20) == 0xAC1 ||
-        (ip.ipv4 >> 16) == 0xC0A8 || (ip.ipv4 >> 16) == 0xA9FE ||
-        (ip.ipv4 >> 22) == 0x191) {
-      return propia;
-    }
-    return true;
-  } else {
-    bool todos_ceros = true;
-    for (std::uint8_t byte : ip.ipv6) {
-      if (byte != 0) {
-        todos_ceros = false;
-        break;
-      }
-    }
-    if (todos_ceros) {
-      return false;
-    }
-    bool es_loopback = true;
-    for (std::size_t i = 0; i < 15; ++i) {
-      if (ip.ipv6[i] != 0) {
-        es_loopback = false;
-        break;
-      }
-    }
-    if (es_loopback && ip.ipv6[15] == 1) {
-      return reglas.permitir_esta_pc;
-    }
-    if (ip.ipv6[0] == 0xFF) {
-      return false;
-    }
-    if ((ip.ipv6[0] & 0xFE) == 0xFC ||
-        (ip.ipv6[0] == 0xFE && (ip.ipv6[1] & 0xC0) == 0x80)) {
-      return propia;
-    }
-    return true;
+  if ((ip.ipv6[0] & 0xFE) == 0xFC ||
+      (ip.ipv6[0] == 0xFE && (ip.ipv6[1] & 0xC0) == 0x80)) {
+    return propia;
   }
+  return true;
 }
 
 }
