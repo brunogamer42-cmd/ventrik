@@ -1089,3 +1089,31 @@ TEST_CASE("Los ajustes de red: usar el relay viene prendido y buscar en la red l
     CHECK(armar_guardados(copia).empty());
   }
 }
+
+TEST_CASE("Una IPv4 metida en IPv6 no se guarda así: recordar y buscar_guardado la pasan a IPv4") {
+  ventrik::red::Direccion mapeada;
+  mapeada.familia = ventrik::red::Familia::ipv6;
+  mapeada.ipv6 = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xC0, 0xA8, 0x00, 0x99};
+  mapeada.puerto = 7700;
+  Guardados mal = ejemplo();
+  mal.servidores[1].direccion = mapeada;
+  mal.servidores[1].direccion.ipv6[15] = 0x98;
+  CHECK(armar_guardados(mal).empty());
+
+  Guardados guardados = ejemplo();
+  ServidorGuardado nuevo = servidor(0, 7700, "Nuevo");
+  nuevo.direccion = mapeada;
+  REQUIRE(ventrik::cliente::recordar(guardados, nuevo));
+  REQUIRE(guardados.servidores.size() == 2);
+  CHECK(guardados.servidores[0].direccion == ventrik::red::Direccion{0xC0A80099, 7700});
+  CHECK(guardados.servidores[0].nombre == "Nuevo");
+  CHECK(guardados.servidores[0].leidos.size() == 3);
+  CHECK(guardados.servidores[1].direccion == ventrik::red::Direccion{0x0A000001, 9000});
+  CHECK_FALSE(armar_guardados(guardados).empty());
+
+  const ServidorGuardado* encontrado = ventrik::cliente::buscar_guardado(guardados, mapeada);
+  REQUIRE(encontrado != nullptr);
+  CHECK(encontrado == &guardados.servidores[0]);
+  mapeada.ipv6[15] = 0x98;
+  CHECK(ventrik::cliente::buscar_guardado(guardados, mapeada) == nullptr);
+}

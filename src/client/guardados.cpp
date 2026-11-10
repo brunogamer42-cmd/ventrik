@@ -181,7 +181,7 @@ bool leer_avisos(protocolo::Lector& lector, AvisosDelServidor& avisos) {
 }
 
 bool es_direccion_guardable(const red::Direccion& direccion) {
-  return direccion.puerto != 0 && direccion.zona == 0 &&
+  return red::normalizada(direccion) == direccion && direccion.puerto != 0 && direccion.zona == 0 &&
          (direccion.familia == red::Familia::ipv4   ? direccion.ipv4 != 0
           : direccion.familia == red::Familia::ipv6 ? direccion.ipv6 != std::array<std::uint8_t, 16>{}
                                                     : false);
@@ -649,13 +649,15 @@ std::uint8_t tecla_para_hablar(std::uint8_t guardada) {
 }
 
 ServidorGuardado* buscar_guardado(Guardados& guardados, const red::Direccion& direccion) {
+  const red::Direccion buscada = red::normalizada(direccion);
   const auto encontrado = std::find_if(
       guardados.servidores.begin(), guardados.servidores.end(),
-      [&direccion](const ServidorGuardado& servidor) { return servidor.direccion == direccion; });
+      [&buscada](const ServidorGuardado& servidor) { return servidor.direccion == buscada; });
   return encontrado == guardados.servidores.end() ? nullptr : &*encontrado;
 }
 
 bool recordar(Guardados& guardados, ServidorGuardado servidor) {
+  servidor.direccion = red::normalizada(servidor.direccion);
   if (!es_valido(servidor)) {
     return false;
   }

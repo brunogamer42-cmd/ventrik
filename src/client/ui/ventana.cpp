@@ -5,9 +5,12 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 struct IUnknown;
@@ -20,6 +23,7 @@ struct IUnknown;
 #include "client/ui/dibujante.h"
 #include "client/ui/piezas.h"
 #include "client/ui/theme.h"
+#include "common/cifrado/secreto.h"
 #include "common/protocol/caminos.h"
 #include "common/sistema.h"
 #include "common/utf.h"
@@ -45,6 +49,7 @@ constexpr UINT_PTR kTic = 1;
 constexpr UINT kMilisegundosPorTic = 1000;
 constexpr ULONG kToleranciaDelTic = 50;
 constexpr DWORD kEsperaParaRecrear = 2000;
+constexpr DWORD kSoloConsultar = 0x1000;
 constexpr UINT kCambioDeEnergia = 0x8013;
 constexpr int kJuegoDeDirect3D = 3;
 constexpr GUID kAhorroDeBateria = {0xE00958C0, 0xC213, 0x4ACE, {0xAC, 0x77, 0xFE, 0xCC, 0xED, 0x2E, 0xEE, 0xA5}};
@@ -57,6 +62,7 @@ using AvisarEnergia = HANDLE(WINAPI*)(HANDLE, const GUID*, DWORD);
 using CallarEnergia = BOOL(WINAPI*)(HANDLE);
 using PonerTic = UINT_PTR(WINAPI*)(HWND, UINT_PTR, UINT, TIMERPROC, ULONG);
 using ConsultarAvisos = HRESULT(WINAPI*)(int*);
+using Manija = std::unique_ptr<std::remove_pointer_t<HANDLE>, decltype(&CloseHandle)>;
 
 struct Region {
   RGNDATAHEADER cabecera;
@@ -133,6 +139,35 @@ bool hay_un_juego_adelante(HWND propia) {
   return (consultar != nullptr && SUCCEEDED(consultar(&estado)) && estado == kJuegoDeDirect3D) ||
          tapa_el_monitor(lugar, datos.rcMonitor, GetWindowLongW(adelante, GWL_STYLE),
                         GetWindowLongW(adelante, GWL_EXSTYLE));
+}
+
+std::optional<DWORD> integridad_de(HANDLE proceso) {
+  HANDLE crudo = nullptr;
+  if (!OpenProcessToken(proceso, TOKEN_QUERY, &crudo)) {
+    return std::nullopt;
+  }
+  Manija token(crudo, &CloseHandle);
+  DWORD largo = 0;
+  GetTokenInformation(token.get(), TokenIntegrityLevel, nullptr, 0, &largo);
+  if (largo < static_cast<DWORD>(sizeof(TOKEN_MANDATORY_LABEL))) {
+    return std::nullopt;
+  }
+  std::vector<std::uint8_t> datos(largo);
+  if (!GetTokenInformation(token.get(), TokenIntegrityLevel, datos.data(), largo, &largo)) {
+    return std::nullopt;
+  }
+  const PSID sid = reinterpret_cast<const TOKEN_MANDATORY_LABEL*>(datos.data())->Label.Sid;
+  if (sid == nullptr || IsValidSid(sid) == FALSE || *GetSidSubAuthorityCount(sid) == 0) {
+    return std::nullopt;
+  }
+  const DWORD indice = static_cast<DWORD>(*GetSidSubAuthorityCount(sid)) - 1u;
+  return *GetSidSubAuthority(sid, indice);
+}
+
+void borrar_texto(std::string& texto) {
+  if (!texto.empty()) {
+    cifrado::borrar(gsl::span<std::uint8_t>(reinterpret_cast<std::uint8_t*>(&texto[0]), texto.size()));
+  }
 }
 
 }
@@ -558,10 +593,24 @@ std::unique_ptr<std::remove_pointer_t<HANDLE>, decltype(&CloseHandle)> ser_el_un
   return unico;
 }
 
+bool tiene_igual_o_mas_integridad(DWORD proceso) {
+  const std::optional<DWORD> propia = integridad_de(GetCurrentProcess());
+  if (!propia) {
+    return true;
+  }
+  HANDLE crudo = OpenProcess(kSoloConsultar, FALSE, proceso);
+  if (crudo == nullptr) {
+    return false;
+  }
+  Manija manija(crudo, &CloseHandle);
+  const std::optional<DWORD> ajena = integridad_de(manija.get());
+  return ajena && *ajena >= *propia;
+}
+
 void mostrar_el_otro(const std::string& enlace) {
   const HWND otro = FindWindowW(kClase, nullptr);
   DWORD proceso = 0;
-  if (otro != nullptr && GetWindowThreadProcessId(otro, &proceso) != 0) {
+  if (otro != nullptr && GetWindowThreadProcessId(otro, &proceso) != 0 && tiene_igual_o_mas_integridad(proceso)) {
     if (!enlace.empty()) {
       COPYDATASTRUCT copia{};
       copia.dwData = kCopiaEnlace;
@@ -581,11 +630,12 @@ std::optional<std::string> enlace_copiado(const COPYDATASTRUCT& copia) {
     return std::nullopt;
   }
   const char* desde = static_cast<const char*>(copia.lpData);
-  const std::string texto(desde, desde + copia.cbData);
+  std::string texto(desde, desde + copia.cbData);
   if (texto.find('\0') != std::string::npos || !es_utf8_valido(texto)) {
+    borrar_texto(texto);
     return std::nullopt;
   }
-  return texto;
+  return std::move(texto);
 }
 
 void Ventana::ocultar() {
@@ -809,6 +859,7 @@ LRESULT CALLBACK Ventana::procesar(HWND ventana, UINT mensaje, WPARAM wparam, LP
         }
         return TRUE;
       }
+      borrar_texto(*enlace);
       return FALSE;
     }
     case WM_GETMINMAXINFO:

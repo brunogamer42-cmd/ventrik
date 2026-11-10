@@ -1,4 +1,5 @@
 #include <chrono>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -6,8 +7,13 @@
 #include <windows.h>
 
 #include "antivirus_falso.h"
+#include "client/guardados.h"
+#include "client/mis_servidores.h"
 #include "client/ui/ventana.h"
+#include "common/archivos.h"
+#include "common/utf.h"
 #include "proceso_de_prueba.h"
+#include "servidor_externo.h"
 #include <doctest/doctest.h>
 
 using namespace std::chrono_literals;
@@ -168,4 +174,91 @@ TEST_CASE("ventrik.exe --enlace le pasa el enlace al Ventrik abierto y sale" * d
         std::optional<DWORD>(4));
   CHECK(lanzar({L"--carpeta", carpeta.ruta, L"--enlace"}, true) == std::optional<DWORD>(4));
   CHECK(recibidos.size() == 4);
+}
+
+TEST_CASE("El enlace se le pasa solo a un proceso de igual o más integridad" * doctest::timeout(60)) {
+  using ventrik::ui::tiene_igual_o_mas_integridad;
+  CHECK(tiene_igual_o_mas_integridad(GetCurrentProcessId()));
+  HANDLE crudo = nullptr;
+  REQUIRE(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY, &crudo) != 0);
+  const prueba::Manija propio(crudo, &CloseHandle);
+  DWORD largo = 0;
+  GetTokenInformation(propio.get(), TokenIntegrityLevel, nullptr, 0, &largo);
+  if (largo == 0) {
+    MESSAGE("Sin niveles de integridad (XP): se saltea");
+    return;
+  }
+  CHECK_FALSE(tiene_igual_o_mas_integridad(0));
+  HANDLE copia = nullptr;
+  REQUIRE(DuplicateTokenEx(propio.get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenPrimary, &copia) != 0);
+  const prueba::Manija bajo(copia, &CloseHandle);
+  SID_IDENTIFIER_AUTHORITY autoridad = SECURITY_MANDATORY_LABEL_AUTHORITY;
+  std::vector<std::uint8_t> sid(GetSidLengthRequired(1));
+  REQUIRE(InitializeSid(sid.data(), &autoridad, 1) != 0);
+  *GetSidSubAuthority(sid.data(), 0) = SECURITY_MANDATORY_LOW_RID;
+  TOKEN_MANDATORY_LABEL etiqueta{};
+  etiqueta.Label.Sid = sid.data();
+  etiqueta.Label.Attributes = SE_GROUP_INTEGRITY;
+  REQUIRE(SetTokenInformation(bajo.get(), TokenIntegrityLevel, &etiqueta,
+                              static_cast<DWORD>(sizeof(etiqueta) + sid.size())) != 0);
+  std::vector<wchar_t> sistema(MAX_PATH);
+  const UINT largo_sistema = GetSystemDirectoryW(sistema.data(), static_cast<UINT>(sistema.size()));
+  REQUIRE(largo_sistema > 0);
+  REQUIRE(largo_sistema < sistema.size());
+  const std::wstring cmd = std::wstring(sistema.data(), largo_sistema) + L"\\cmd.exe";
+  std::wstring linea = L"cmd.exe";
+  STARTUPINFOW inicio{};
+  inicio.cb = sizeof(inicio);
+  PROCESS_INFORMATION hijo{};
+  REQUIRE(CreateProcessAsUserW(bajo.get(), cmd.c_str(), &linea[0], nullptr, nullptr, FALSE,
+                               CREATE_SUSPENDED | CREATE_NO_WINDOW, nullptr, nullptr, &inicio, &hijo) != 0);
+  const prueba::Manija proceso(hijo.hProcess, &CloseHandle);
+  const prueba::Manija hilo(hijo.hThread, &CloseHandle);
+  CHECK_FALSE(tiene_igual_o_mas_integridad(hijo.dwProcessId));
+  TerminateProcess(proceso.get(), 0);
+  WaitForSingleObject(proceso.get(), 5000);
+}
+
+TEST_CASE("Al volver a entrar a un servidor guardado, ventrik.exe conserva sus caminos" * doctest::timeout(120)) {
+  const std::wstring programa = ventrik::antivirus::falso::carpeta_del_exe() + L"\\ventrik.exe";
+  const std::wstring servidor_exe = ventrik::cliente::exe_del_servidor();
+  REQUIRE(ventrik::antivirus::falso::existe(programa));
+  REQUIRE_FALSE(servidor_exe.empty());
+  if (ventrik::ui::ser_el_unico() == nullptr) {
+    MESSAGE("Hay otro Ventrik abierto: se saltea");
+    return;
+  }
+  const ventrik::antivirus::falso::CarpetaTemporal carpeta(L"caminos");
+  const std::wstring datos = carpeta.ruta + L"\\programa";
+  REQUIRE(ventrik::crear_carpetas(carpeta.ruta + L"\\servidor"));
+  REQUIRE(ventrik::crear_carpetas(datos));
+  const prueba::ServidorExterno servidor(servidor_exe, carpeta.ruta + L"\\servidor");
+  ventrik::cliente::ServidorGuardado guardado;
+  guardado.direccion = servidor.direccion();
+  guardado.huella = servidor.huella().bytes();
+  guardado.nombre = "Ventana";
+  guardado.ultima_vez_ms = 1;
+  ventrik::protocolo::Camino directo;
+  directo.tipo = ventrik::protocolo::TipoDeCamino::ipv4;
+  directo.direccion = {0x0A000002, 7701};
+  guardado.caminos.directos = {directo};
+  ventrik::cliente::Guardados guardados;
+  guardados.nombre = "Ventana";
+  guardados.servidores = {guardado};
+  REQUIRE(ventrik::cliente::guardar_guardados(guardados, datos));
+  const prueba::Proceso abierto(programa, {L"--carpeta", datos, L"--entrar",
+                                           ventrik::a_utf16(ventrik::red::a_texto(servidor.direccion())),
+                                           ventrik::a_utf16(servidor.huella().a_texto()), L"Ventana"});
+  ventrik::cliente::Guardados leidos;
+  REQUIRE(prueba::esperar_que(
+      [&] {
+        leidos = ventrik::cliente::Guardados{};
+        return ventrik::cliente::cargar_guardados(leidos, datos) == ventrik::cliente::LecturaGuardados::leidos &&
+               leidos.servidores.size() == 1 && leidos.servidores[0].ultima_vez_ms > 1;
+      },
+      30s));
+  const auto& caminos = leidos.servidores[0].caminos.directos;
+  REQUIRE(caminos.size() == 1);
+  CHECK(caminos[0].tipo == ventrik::protocolo::TipoDeCamino::ipv4);
+  CHECK(caminos[0].direccion == ventrik::red::Direccion{0x0A000002, 7701});
 }

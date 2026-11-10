@@ -2529,6 +2529,7 @@ class Programa {
       pendiente_.avisos = guardado->avisos;
       pendiente_.dia_de_bajadas = guardado->dia_de_bajadas;
       pendiente_.bajado_solo_hoy = guardado->bajado_solo_hoy;
+      pendiente_.caminos = guardado->caminos;
     }
     if (canal_del_aviso_ != 0) {
       pendiente_.texto = std::exchange(canal_del_aviso_, 0);
@@ -2926,6 +2927,7 @@ int abrir_programa(Idioma idioma, const std::wstring& titulo, int como_mostrar, 
   ventana.al_terminar_la_sesion([&programa] { programa.cerrar(); });
   ventana.antes_de_salir([&programa] { return programa.puede_salir(); });
   const int salida = ventana.correr([&programa] { return programa.atender(); }, [&programa] { programa.cuadro(); });
+  ventana.al_recibir_enlace({});
   cliente::vaciar_temporales_de_comprimidos(temporales);
   return salida;
 }

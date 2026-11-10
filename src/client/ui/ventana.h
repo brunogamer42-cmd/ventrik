@@ -56,6 +56,7 @@ DWORD espera_entre_cuadros(double ultimo_ms);
 bool tapa_el_monitor(const RECT& ventana, const RECT& monitor, LONG estilo, LONG extendido);
 std::unique_ptr<std::remove_pointer_t<HANDLE>, decltype(&CloseHandle)> ser_el_unico();
 void mostrar_el_otro(const std::string& enlace);
+bool tiene_igual_o_mas_integridad(DWORD proceso);
 std::optional<std::string> enlace_copiado(const COPYDATASTRUCT& copia);
 
 class Ventana {
