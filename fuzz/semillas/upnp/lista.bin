@@ -1,0 +1,1 @@
+<p:PortMappingList><p:PortMappingEntry><p:NewRemoteHost></p:NewRemoteHost><p:NewExternalPort>40000</p:NewExternalPort><p:NewProtocol>TCP</p:NewProtocol></p:PortMappingEntry></p:PortMappingList>

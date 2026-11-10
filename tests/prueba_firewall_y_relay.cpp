@@ -98,7 +98,7 @@ void firewall_con_puerto_invalido_sale_con_uso(const std::wstring& exe) {
 }
 
 TEST_CASE("firewall: la función del firewall tiene la firma del contrato") {
-  static_assert(std::is_same<decltype(&ventrik::servidor::abrir_en_el_firewall), int (*)(std::uint16_t)>::value,
+  static_assert(std::is_same<decltype(ventrik::servidor::abrir_en_el_firewall(std::uint16_t{}, false, false)), int>::value,
                 "abrir_en_el_firewall");
   CHECK(std::wstring(ventrik::kOpcionSinAdministrador) == L"--sin-administrador");
 }
@@ -149,5 +149,90 @@ TEST_CASE("ventrik_relay.exe muestra cómo se usa y sale con uso") {
     REQUIRE(corrida.codigo);
     CHECK(*corrida.codigo == kUso);
     CHECK(corrida.salida.find(texto_de(ventrik::Clave::relay_uso)) != std::string::npos);
+  }
+}
+
+TEST_CASE("ventrik_servidor.exe y las opciones del firewall con algo raro no piden permiso") {
+  const std::wstring exe = ventrik::cliente::exe_del_servidor();
+  REQUIRE_FALSE(exe.empty());
+  CarpetaTemporal temporal(L"firewall_nuevas");
+  for (const std::vector<std::wstring>& argumentos :
+       {std::vector<std::wstring>{L"--firewall-publicas", L"80"}, std::vector<std::wstring>{L"--firewall-publicas", L"abc"},
+        std::vector<std::wstring>{L"--firewall", L"7701"},
+        std::vector<std::wstring>{L"--firewall-con-permiso", L"40000", L"2"},
+        std::vector<std::wstring>{L"--firewall-con-permiso", L"1023", L"0"}}) {
+    INFO(ventrik::a_utf8(argumentos[0] + L" " + argumentos[1]));
+    const Corrida corrida = correr(exe, argumentos, temporal.ruta);
+    REQUIRE(corrida.codigo);
+    CHECK(*corrida.codigo == kUso);
+    CHECK(corrida.salida.empty());
+  }
+  for (const std::vector<std::wstring>& argumentos :
+       {std::vector<std::wstring>{L"--firewall-publicas"}, std::vector<std::wstring>{L"--firewall-con-permiso", L"40000"},
+        std::vector<std::wstring>{L"--firewall-con-permiso", L"40000", L"0", L"--local"}}) {
+    const Corrida corrida = correr(exe, argumentos, temporal.ruta);
+    REQUIRE(corrida.codigo);
+    CHECK(*corrida.codigo == kUso);
+    CHECK(corrida.salida.find(texto_de(ventrik::Clave::servidor_uso)) != std::string::npos);
+  }
+  if (!ventrik::es_administrador()) {
+    const Corrida corrida = correr(exe, {L"--firewall-con-permiso", L"40000", L"0"}, temporal.ruta);
+    REQUIRE(corrida.codigo);
+    CHECK(*corrida.codigo == static_cast<DWORD>(SalidaServidor::error));
+    CHECK(corrida.salida.empty());
+  }
+}
+
+TEST_CASE("ventrik_relay.exe y las opciones del firewall con algo raro no piden permiso") {
+  const std::wstring exe = exe_del_relay();
+  REQUIRE_FALSE(exe.empty());
+  CarpetaTemporal temporal(L"relay_firewall");
+  for (const std::vector<std::wstring>& argumentos :
+       {std::vector<std::wstring>{L"--firewall", L"7701"}, std::vector<std::wstring>{L"--firewall-con-permiso", L"40000", L"2"}}) {
+    const Corrida corrida = correr(exe, argumentos, temporal.ruta);
+    REQUIRE(corrida.codigo);
+    CHECK(*corrida.codigo == kUso);
+    CHECK(corrida.salida.empty());
+  }
+  const Corrida publicas = correr(exe, {L"--firewall-publicas", L"40000"}, temporal.ruta);
+  REQUIRE(publicas.codigo);
+  CHECK(*publicas.codigo == kUso);
+  CHECK(publicas.salida.find(texto_de(ventrik::Clave::relay_uso)) != std::string::npos);
+  if (!ventrik::es_administrador()) {
+    const Corrida corrida = correr(exe, {L"--firewall-con-permiso", L"40000", L"1"}, temporal.ruta);
+    REQUIRE(corrida.codigo);
+    CHECK(*corrida.codigo == static_cast<DWORD>(SalidaServidor::error));
+    CHECK(corrida.salida.empty());
+  }
+}
+
+TEST_CASE("ventrik_servidor.exe --upnp sin pedido sale con uso y sin escribir nada") {
+  const std::wstring exe = ventrik::cliente::exe_del_servidor();
+  REQUIRE_FALSE(exe.empty());
+  CarpetaTemporal temporal(L"upnp_exe");
+  const Corrida corrida = correr(exe, {L"--upnp"}, temporal.ruta);
+  REQUIRE(corrida.codigo);
+  CHECK(*corrida.codigo == kUso);
+  CHECK(corrida.salida.empty());
+  const Corrida con_mas = correr(exe, {L"--upnp", L"--local"}, temporal.ruta);
+  REQUIRE(con_mas.codigo);
+  CHECK(*con_mas.codigo == kUso);
+  CHECK(con_mas.salida.find(texto_de(ventrik::Clave::servidor_uso)) != std::string::npos);
+}
+
+TEST_CASE("ventrik_servidor.exe --probar-puerto sin pedido sale con uso") {
+  const std::wstring exe = ventrik::cliente::exe_del_servidor();
+  REQUIRE_FALSE(exe.empty());
+  CarpetaTemporal temporal(L"probar_exe");
+  const Corrida corrida = correr(exe, {L"--probar-puerto", temporal.ruta}, temporal.ruta);
+  REQUIRE(corrida.codigo);
+  CHECK(*corrida.codigo == kUso);
+  CHECK(corrida.salida.empty());
+  for (const std::vector<std::wstring>& argumentos :
+       {std::vector<std::wstring>{L"--probar-puerto"}, std::vector<std::wstring>{L"--probar-puerto", L""}}) {
+    const Corrida rara = correr(exe, argumentos, temporal.ruta);
+    REQUIRE(rara.codigo);
+    CHECK(*rara.codigo == kUso);
+    CHECK(rara.salida.find(texto_de(ventrik::Clave::servidor_uso)) != std::string::npos);
   }
 }

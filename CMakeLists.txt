@@ -201,6 +201,8 @@ if(VENTRIK_VERSION STREQUAL "fuzzing")
   target_link_libraries(fuzz_base PRIVATE sqlite)
   target_link_libraries(fuzz_respaldo PRIVATE sqlite)
   target_sources(fuzz_voz_servidor PRIVATE src/server/proteccion.cpp src/server/voz.cpp)
+  target_sources(fuzz_upnp PRIVATE src/server/upnp.cpp)
+  target_link_libraries(fuzz_upnp PRIVATE miniupnpc)
   target_sources(fuzz_voz PRIVATE src/client/buffer_voz.cpp src/client/canal_voz.cpp src/client/limpieza.cpp
                  src/client/motor_voz.cpp src/client/voz_primero.cpp)
   target_link_libraries(fuzz_voz PRIVATE opus rnnoise speexdsp)
@@ -217,8 +219,8 @@ add_library(ventrik_servidor_base STATIC
   src/server/almacen.cpp src/server/base.cpp src/server/base_red.cpp src/server/base_upnp.cpp src/server/base_invitaciones.cpp src/server/base_invitaciones_uso.cpp src/server/comprobador.cpp src/server/contrasena.cpp src/server/crear.cpp src/server/invitaciones.cpp src/server/permisos.cpp
   src/server/mudanza.cpp src/server/proteccion.cpp src/server/registro.cpp src/server/respaldo.cpp
   src/server/servidor.cpp src/server/servidor_red.cpp src/server/voz.cpp src/server/archivos.cpp src/server/puesto_base.cpp
-  src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp)
-target_link_libraries(ventrik_servidor_base PUBLIC ventrik_comun sqlite miniupnpc)
+  src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp src/server/upnp.cpp src/server/prueba_de_puerto.cpp src/server/firewall.cpp)
+target_link_libraries(ventrik_servidor_base PUBLIC ventrik_comun sqlite miniupnpc ole32 oleaut32)
 target_compile_definitions(ventrik_servidor_base PRIVATE FD_SETSIZE=1024)
 
 if(VENTRIK_VERSION STREQUAL "asan")
@@ -318,6 +320,9 @@ add_executable(ventrik_pruebas
   tests/prueba_miniaudio.cpp
   tests/prueba_miniupnpc.cpp
   tests/prueba_modem_de_prueba.cpp
+  tests/prueba_upnp.cpp
+  tests/prueba_de_puerto.cpp
+  tests/prueba_firewall.cpp
   tests/prueba_carga_diferida.cpp
   tests/prueba_sin_administrador.cpp
   tests/prueba_firewall_y_relay.cpp

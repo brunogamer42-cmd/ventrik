@@ -78,6 +78,17 @@ class ModemDePrueba {
     return reenvios_.size();
   }
 
+  void solo_permanentes(bool valor) { solo_permanentes_ = valor; }
+  void sin_fin(bool valor) { sin_fin_ = valor; }
+  void fallar_agregar_udp(int codigo) { falla_udp_ = codigo; }
+  void fallar_consulta(int codigo) { falla_consulta_ = codigo; }
+  std::size_t cantidad_de_soap() const { return soap_; }
+
+  void control_en(const std::string& host) {
+    const std::lock_guard<std::mutex> cerrojo(mutex_);
+    host_de_control_ = host;
+  }
+
   std::optional<Reenvio> reenvio(std::uint16_t puerto, const std::string& protocolo) const {
     const std::lock_guard<std::mutex> cerrojo(mutex_);
     const auto encontrado = reenvios_.find(Clave(puerto, protocolo));
@@ -138,6 +149,7 @@ class ModemDePrueba {
     std::string salida;
     std::size_t enviado = 0;
     std::chrono::steady_clock::time_point hasta;
+    bool sin_fin = false;
   };
 
   static bool enlazar(const Enchufe& enchufe, std::uint16_t pedido, std::uint16_t& elegido) {
@@ -280,6 +292,7 @@ class ModemDePrueba {
       case 714: return "NoSuchEntryInArray";
       case 716: return "WildCardNotPermittedInExtPort";
       case 718: return "ConflictInMappingEntry";
+      case 725: return "OnlyPermanentLeasesSupported";
       default: return "Action Failed";
     }
   }
@@ -313,7 +326,14 @@ class ModemDePrueba {
                            "</errorDescription></UPnPError></detail></s:Fault>"));
   }
 
-  static std::string descripcion() {
+  std::string descripcion() const {
+    std::string control = kRutaControl;
+    {
+      const std::lock_guard<std::mutex> cerrojo(mutex_);
+      if (!host_de_control_.empty()) {
+        control = "http://" + host_de_control_ + ":" + std::to_string(puerto_http_) + kRutaControl;
+      }
+    }
     return std::string("<?xml version=\"1.0\"?>\r\n<root xmlns=\"urn:schemas-upnp-org:device-1-0\">"
                        "<specVersion><major>1</major><minor>0</minor></specVersion><device>"
                        "<deviceType>") +
@@ -330,7 +350,7 @@ class ModemDePrueba {
                    "<deviceType>urn:schemas-upnp-org:device:WANConnectionDevice:1</deviceType>"
                    "<friendlyName>WANConnectionDevice</friendlyName><UDN>" +
            kUuid + "-2</UDN><serviceList><service><serviceType>" + kServicio +
-           "</serviceType><serviceId>urn:upnp-org:serviceId:WANIPConn1</serviceId><controlURL>" + kRutaControl +
+           "</serviceType><serviceId>urn:upnp-org:serviceId:WANIPConn1</serviceId><controlURL>" + control +
            "</controlURL><eventSubURL>/evt/IPConn</eventSubURL><SCPDURL>/WANIPCn.xml</SCPDURL>"
            "</service></serviceList></device></deviceList></device></deviceList></device></root>\r\n";
   }
@@ -362,6 +382,12 @@ class ModemDePrueba {
     if (!clave || !interno || *interno == 0 || !es_ipv4(cliente) || !duracion) {
       return error_upnp(402);
     }
+    if (falla_udp_ != 0 && clave->second == "UDP") {
+      return error_upnp(falla_udp_);
+    }
+    if (solo_permanentes_ && *duracion != 0) {
+      return error_upnp(725);
+    }
     const std::string texto(valor_de(cuerpo, "NewPortMappingDescription").value_or(std::string_view()));
     const std::lock_guard<std::mutex> cerrojo(mutex_);
     const auto existente = reenvios_.find(*clave);
@@ -373,6 +399,7 @@ class ModemDePrueba {
   }
 
   std::string atender_soap(std::string_view accion_completa, std::string_view cuerpo) {
+    ++soap_;
     if (accion_completa.size() >= 2 && accion_completa.front() == '"' && accion_completa.back() == '"') {
       accion_completa = accion_completa.substr(1, accion_completa.size() - 2);
     }
@@ -405,6 +432,9 @@ class ModemDePrueba {
       return respuesta_soap(accion, campo("NewRemoteHost", "") +
                                         campo("NewExternalPort", std::to_string(elegido->first.first)) +
                                         campo("NewProtocol", elegido->first.second) + datos_de(elegido->second));
+    }
+    if (accion == "GetSpecificPortMappingEntry" && falla_consulta_ != 0) {
+      return error_upnp(falla_consulta_);
     }
     if (accion != "GetSpecificPortMappingEntry" && accion != "DeletePortMapping") {
       return error_upnp(401);
@@ -464,6 +494,9 @@ class ModemDePrueba {
       return std::nullopt;
     }
     if (metodo == "GET") {
+      if (ruta == kRutaDescripcion && sin_fin_) {
+        return std::string("HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nConnection: close\r\n\r\n<?xml version=\"1.0\"?><root>");
+      }
       return ruta == kRutaDescripcion ? http(200, descripcion()) : http(404, "");
     }
     if (metodo != "POST") {
@@ -547,6 +580,10 @@ class ModemDePrueba {
     conexion.entrada.append(trozo.data(), static_cast<std::size_t>(leidos));
     auto respuesta = responder(conexion.entrada);
     if (respuesta) {
+      conexion.sin_fin = sin_fin_ && conexion.entrada.rfind("GET ", 0) == 0;
+      if (conexion.sin_fin) {
+        conexion.hasta = std::chrono::steady_clock::time_point::max();
+      }
       conexion.salida = std::move(*respuesta);
       conexion.estado = Estado::respondiendo;
       std::string().swap(conexion.entrada);
@@ -564,7 +601,10 @@ class ModemDePrueba {
       return;
     }
     conexion.enviado += static_cast<std::size_t>(enviados);
-    if (conexion.enviado == conexion.salida.size()) {
+    if (conexion.enviado == conexion.salida.size() && conexion.sin_fin && seguir_) {
+      conexion.salida.assign(16 * 1024, ' ');
+      conexion.enviado = 0;
+    } else if (conexion.enviado == conexion.salida.size()) {
       shutdown(conexion.enchufe.get(), SD_SEND);
       conexion.estado = Estado::cerrando;
     }
@@ -615,6 +655,12 @@ class ModemDePrueba {
   }
 
   std::atomic<bool> seguir_{true};
+  std::atomic<bool> solo_permanentes_{false};
+  std::atomic<bool> sin_fin_{false};
+  std::atomic<int> falla_udp_{0};
+  std::atomic<int> falla_consulta_{0};
+  std::atomic<std::size_t> soap_{0};
+  std::string host_de_control_;
   bool ok_ = false;
   std::string ip_externa_;
   Enchufe udp_;

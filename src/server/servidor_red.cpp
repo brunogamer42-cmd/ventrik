@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <functional>
 
 #include <winsock2.h>
 
 #include "common/protocol/relay.h"
+#include "server/consulta.h"
 
 namespace ventrik::servidor {
 namespace {
@@ -69,6 +71,8 @@ Servidor::PrimerByte Servidor::mirar_primer_byte(const red::Socket& socket, cons
     auto respuesta = prueba_.atender_tcp(*saludo, origen, std::chrono::steady_clock::now());
     if (respuesta) {
       send(s, reinterpret_cast<const char*>(respuesta->data()), static_cast<int>(respuesta->size()), 0);
+    } else {
+      falla(origen);
     }
   } else {
     avisar(Evento::rechazo_saludo, origen);
@@ -207,6 +211,79 @@ void Servidor::atender_red(Instante ahora) {
   }
   puente_.atender(ahora);
   prueba_.revisar(ahora);
+  atender_upnp(ahora);
+}
+
+protocolo::PedidoUpnp Servidor::pedido_upnp(protocolo::AccionUpnp accion) const {
+  protocolo::PedidoUpnp pedido;
+  pedido.accion = accion;
+  pedido.puerto = puerto_;
+  pedido.descripcion_url = opciones_.upnp_descripcion_url;
+  auto limite = std::min(reenvios_upnp_.size(), protocolo::kMaximoReenviosUpnp);
+  for (std::size_t i = 0; i < limite; ++i) {
+    pedido.viejos.push_back(protocolo::ReenvioDeUpnp{reenvios_upnp_[i].puerto_externo, reenvios_upnp_[i].udp,
+                                                     reenvios_upnp_[i].ip_interna});
+  }
+  return pedido;
+}
+
+void Servidor::pedir_upnp() {
+  renovar_upnp_ = Instante::max();
+  if (!upnp_) {
+    return;
+  }
+  auto accion = config_red_.upnp ? protocolo::AccionUpnp::poner : protocolo::AccionUpnp::quitar;
+  if (upnp_->empezar(pedido_upnp(accion)) && config_red_.upnp && estado_upnp_ != protocolo::EstadoUpnp::abierto) {
+    estado_upnp_ = protocolo::EstadoUpnp::abriendo;
+  }
+}
+
+void Servidor::atender_upnp(Instante ahora) {
+  if (!upnp_) {
+    return;
+  }
+  auto respuesta = upnp_->tomar();
+  if (respuesta) {
+    guardar_upnp(*respuesta);
+    estado_upnp_ = config_red_.upnp ? respuesta->estado : protocolo::EstadoUpnp::apagado;
+    ip_del_modem_ = respuesta->ip_externa;
+    renovar_upnp_ = config_red_.upnp ? ahora + kRenovarUpnp : Instante::max();
+  } else if (ahora >= renovar_upnp_) {
+    pedir_upnp();
+  }
+}
+
+void Servidor::guardar_upnp(const protocolo::RespuestaUpnp& respuesta) {
+  for (const auto& quitado : respuesta.quitados) {
+    auto fin = std::remove_if(reenvios_upnp_.begin(), reenvios_upnp_.end(),
+                              [&quitado](const ReenvioUpnp& reenvio) {
+                                return reenvio.puerto_externo == quitado.puerto && reenvio.udp == quitado.udp;
+                              });
+    reenvios_upnp_.erase(fin, reenvios_upnp_.end());
+  }
+  std::vector<ReenvioUpnp> puestos;
+  for (const auto& puesto : respuesta.puestos) {
+    std::uint64_t vence = puesto.segundos == 0 ? 0 : ahora_ms() + puesto.segundos * 1000ull;
+    ReenvioUpnp nuevo{puesto.puerto, puesto.udp, respuesta.ip_interna, puesto.puerto, vence};
+    auto fin = std::remove_if(reenvios_upnp_.begin(), reenvios_upnp_.end(),
+                              [&puesto](const ReenvioUpnp& reenvio) {
+                                return reenvio.puerto_externo == puesto.puerto && reenvio.udp == puesto.udp;
+                              });
+    reenvios_upnp_.erase(fin, reenvios_upnp_.end());
+    reenvios_upnp_.push_back(nuevo);
+    puestos.push_back(nuevo);
+  }
+  if (!respuesta.quitados.empty() || !puestos.empty()) {
+    base_.pedir([quitados = respuesta.quitados, puestos = std::move(puestos)](Base& base) {
+      for (const auto& quitado : quitados) {
+        base.quitar_reenvio_upnp(quitado.puerto, quitado.udp);
+      }
+      for (const auto& puesto : puestos) {
+        base.anotar_reenvio_upnp(puesto);
+      }
+      return std::function<void()>();
+    });
+  }
 }
 
 std::vector<red::Direccion> Servidor::direcciones_de_relays() const {

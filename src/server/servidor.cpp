@@ -345,6 +345,7 @@ bool Servidor::escuchar() {
     std::vector<ArchivoGuardado> archivos;
     std::string carpeta_archivos;
     std::optional<protocolo::ConfigDeRed> config_red;
+    std::vector<ReenvioUpnp> reenvios;
   };
   std::promise<Cargado> cargado;
   auto futuro = cargado.get_future();
@@ -399,19 +400,21 @@ bool Servidor::escuchar() {
                            base.texto_guardado("contrasena"), base.historial_cifrado(), seguridad,
                            base.segundos_pasos(), base.llaves(), base.generaciones_sueltas(), quitado, permitido,
                            base.texto_guardado("rehacer_contrasena") == "1", bien, config_archivos,
-                           std::move(archivos), base.texto_guardado("carpeta_archivos"), base.leer_config_de_red()});
+                           std::move(archivos), base.texto_guardado("carpeta_archivos"), base.leer_config_de_red(),
+                           base.reenvios_upnp()});
         return {};
       }, true)) {
     return false;
   }
   auto [canales, retencion, usuarios, nombre, contrasena, cifra, seguridad, segundos, llaves, sueltas, quitado, permitido,
-        rehacer, bien, config_archivos, archivos, carpeta_archivos, config_red] = futuro.get();
+        rehacer, bien, config_archivos, archivos, carpeta_archivos, config_red, reenvios] = futuro.get();
   config_archivos_ = config_archivos;
   contrasena_ = contrasena.empty() ? std::nullopt : leer_contrasena(contrasena);
   if (!bien || !usuarios || !segundos || !llaves || !sueltas || !config_red || (!contrasena.empty() && !contrasena_)) {
     return false;
   }
   config_red_ = std::move(*config_red);
+  reenvios_upnp_ = std::move(reenvios);
   for (const auto& suelta : *sueltas) {
     generaciones_sueltas_[suelta.clave] = suelta.generacion;
   }
@@ -461,6 +464,12 @@ bool Servidor::escuchar() {
   }
   red_local_.abrir(config_red_);
   puente_.iniciar(config_red_);
+  if (!opciones_.programa_upnp.empty()) {
+    upnp_ = std::make_unique<TrabajoUpnp>(opciones_.programa_upnp, opciones_.carpeta_upnp);
+    if (config_red_.upnp || !reenvios_upnp_.empty()) {
+      pedir_upnp();
+    }
+  }
   aplicar_seguridad(seguridad_);
   if (!opciones_.archivo_publico.empty()) {
     escribir_archivo_completo(opciones_.archivo_publico, datos_publicos());
@@ -632,6 +641,11 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
     }
   }
   conexiones_.clear();
+  if (upnp_ && (config_red_.upnp || !reenvios_upnp_.empty())) {
+    if (const auto respuesta = upnp_->hacer_ya(pedido_upnp(protocolo::AccionUpnp::quitar))) {
+      guardar_upnp(*respuesta);
+    }
+  }
 }
 
 void Servidor::quitar_terminadas() {
@@ -3158,6 +3172,8 @@ void Servidor::pedir_config_de_red(Conexion& conexion, const protocolo::Marco& m
   protocolo::ConfigDeRedDelServidor respuesta;
   respuesta.config = config_red_;
   respuesta.estado.relay = puente_.estado();
+  respuesta.estado.upnp = estado_upnp_;
+  respuesta.estado.ip_del_modem = ip_del_modem_;
   encolar(conexion, respuesta);
 }
 

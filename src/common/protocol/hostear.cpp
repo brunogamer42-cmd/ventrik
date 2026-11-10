@@ -17,6 +17,33 @@ namespace {
 constexpr std::uint8_t kVersionServidorNuevo = 3;
 constexpr std::uint8_t kVersionEntrada = 1;
 constexpr std::uint8_t kVersionPublicos = 1;
+constexpr std::uint8_t kVersionUpnp = 1;
+constexpr std::uint8_t kVersionRespuestaUpnp = 1;
+constexpr std::uint8_t kVersionProbarPuerto = 1;
+
+void escribir_reenvios(Escritor& escritor, const std::vector<ReenvioDeUpnp>& reenvios) {
+  if (reenvios.size() > kMaximoReenviosUpnp) { escritor.marcar_error(); return; }
+  escritor.escribir_u8(static_cast<std::uint8_t>(reenvios.size()));
+  for (const ReenvioDeUpnp& reenvio : reenvios) {
+    if (reenvio.puerto == 0) { escritor.marcar_error(); return; }
+    escritor.escribir_u16(reenvio.puerto); escritor.escribir_booleano(reenvio.udp); escritor.escribir_texto(reenvio.ip_interna, kMaximoBytesIpUpnp);
+  }
+}
+
+std::vector<ReenvioDeUpnp> leer_reenvios(Lector& lector) {
+  const std::uint8_t cantidad = lector.leer_u8();
+  if (static_cast<std::size_t>(cantidad) > kMaximoReenviosUpnp) { lector.marcar_error(); return {}; }
+  std::vector<ReenvioDeUpnp> reenvios;
+  reenvios.reserve(static_cast<std::size_t>(cantidad));
+  for (std::size_t i = 0; i < static_cast<std::size_t>(cantidad); ++i) {
+    ReenvioDeUpnp reenvio;
+    reenvio.puerto = lector.leer_u16(); reenvio.udp = lector.leer_booleano(); reenvio.ip_interna = lector.leer_texto(kMaximoBytesIpUpnp);
+    if (!lector.ok()) break;
+    if (reenvio.puerto == 0) { lector.marcar_error(); break; }
+    reenvios.push_back(reenvio);
+  }
+  return reenvios;
+}
 
 void escribir_secreto(Escritor& escritor, const cifrado::Secreto& secreto, std::size_t maximo) {
   if (!es_contrasena_valida(cifrado::texto_de(secreto), maximo)) {
@@ -240,6 +267,100 @@ std::optional<DatosPublicos> leer_datos_publicos(gsl::span<const std::uint8_t> d
   }
   std::copy(huella.begin(), huella.end(), publicos.huella.begin());
   return publicos;
+}
+
+std::vector<std::uint8_t> armar_pedido_upnp(const PedidoUpnp& pedido) {
+  if ((pedido.accion != AccionUpnp::poner && pedido.accion != AccionUpnp::quitar) || pedido.puerto == 0 || pedido.segundos > kMaximoSegundosUpnp) return {};
+  Escritor escritor;
+  escritor.escribir_u8(kVersionUpnp); escritor.escribir_u8(static_cast<std::uint8_t>(pedido.accion)); escritor.escribir_u16(pedido.puerto); escritor.escribir_u32(pedido.segundos);
+  escritor.escribir_texto(pedido.ip_interna, kMaximoBytesIpUpnp);
+  escribir_reenvios(escritor, pedido.viejos);
+  escritor.escribir_texto(pedido.descripcion_url, kMaximoBytesUrlUpnp);
+  return escritor.ok() ? std::move(escritor).soltar() : std::vector<std::uint8_t>();
+}
+
+std::optional<PedidoUpnp> leer_pedido_upnp(gsl::span<const std::uint8_t> datos) {
+  Lector lector(datos);
+  PedidoUpnp pedido;
+  const std::uint8_t version = lector.leer_u8();
+  pedido.accion = static_cast<AccionUpnp>(lector.leer_u8());
+  pedido.puerto = lector.leer_u16();
+  pedido.segundos = lector.leer_u32();
+  pedido.ip_interna = lector.leer_texto(kMaximoBytesIpUpnp);
+  pedido.viejos = leer_reenvios(lector);
+  pedido.descripcion_url = lector.leer_texto(kMaximoBytesUrlUpnp);
+  if (!lector.terminado() || version != kVersionUpnp || (pedido.accion != AccionUpnp::poner && pedido.accion != AccionUpnp::quitar) || pedido.puerto == 0 || pedido.segundos > kMaximoSegundosUpnp) return std::nullopt;
+  return pedido;
+}
+
+std::vector<std::uint8_t> armar_respuesta_upnp(const RespuestaUpnp& respuesta) {
+  if (static_cast<std::uint8_t>(respuesta.estado) > static_cast<std::uint8_t>(kUltimoEstadoUpnp) || respuesta.puestos.size() > kMaximoPuestosUpnp) return {};
+  Escritor escritor;
+  escritor.escribir_u8(kVersionRespuestaUpnp); escritor.escribir_u8(static_cast<std::uint8_t>(respuesta.estado));
+  escritor.escribir_booleano(respuesta.ip_externa.has_value());
+  if (respuesta.ip_externa.has_value()) escribir_direccion(escritor, *respuesta.ip_externa);
+  escritor.escribir_texto(respuesta.ip_interna, kMaximoBytesIpUpnp);
+  escritor.escribir_u8(static_cast<std::uint8_t>(respuesta.puestos.size()));
+  for (const PuestoDeUpnp& puesto : respuesta.puestos) {
+    if (puesto.puerto == 0 || puesto.segundos > kMaximoSegundosUpnp) { escritor.marcar_error(); return {}; }
+    escritor.escribir_u16(puesto.puerto); escritor.escribir_booleano(puesto.udp); escritor.escribir_u32(puesto.segundos);
+  }
+  escribir_reenvios(escritor, respuesta.quitados);
+  return escritor.ok() ? std::move(escritor).soltar() : std::vector<std::uint8_t>();
+}
+
+std::optional<RespuestaUpnp> leer_respuesta_upnp(gsl::span<const std::uint8_t> datos) {
+  Lector lector(datos);
+  RespuestaUpnp respuesta;
+  const std::uint8_t version = lector.leer_u8();
+  respuesta.estado = static_cast<EstadoUpnp>(lector.leer_u8());
+  const bool hay_externa = lector.leer_booleano();
+  if (hay_externa) { red::Direccion direccion; leer_direccion(lector, direccion); respuesta.ip_externa = direccion; }
+  respuesta.ip_interna = lector.leer_texto(kMaximoBytesIpUpnp);
+  const std::uint8_t cantidad = lector.leer_u8();
+  if (static_cast<std::size_t>(cantidad) > kMaximoPuestosUpnp) { lector.marcar_error(); return std::nullopt; }
+  for (std::size_t i = 0; i < static_cast<std::size_t>(cantidad); ++i) {
+    PuestoDeUpnp puesto;
+    puesto.puerto = lector.leer_u16(); puesto.udp = lector.leer_booleano(); puesto.segundos = lector.leer_u32();
+    if (!lector.ok()) break;
+    if (puesto.puerto == 0 || puesto.segundos > kMaximoSegundosUpnp) { lector.marcar_error(); break; }
+    respuesta.puestos.push_back(puesto);
+  }
+  respuesta.quitados = leer_reenvios(lector);
+  if (!lector.terminado() || version != kVersionRespuestaUpnp || static_cast<std::uint8_t>(respuesta.estado) > static_cast<std::uint8_t>(kUltimoEstadoUpnp)) return std::nullopt;
+  return respuesta;
+}
+
+std::vector<std::uint8_t> armar_probar_puerto(const PedidoProbarPuerto& pedido) {
+  if (pedido.puerto == 0 || pedido.relays.empty() || pedido.relays.size() > kMaximoRelaysAProbar) return {};
+  Escritor escritor;
+  escritor.escribir_u8(kVersionProbarPuerto); escritor.escribir_u16(pedido.puerto); escritor.escribir_booleano(pedido.upnp);
+  escritor.escribir_bytes(pedido.numero);
+  escritor.escribir_u8(static_cast<std::uint8_t>(pedido.relays.size()));
+  for (const red::Direccion& relay : pedido.relays) escribir_direccion(escritor, relay);
+  escritor.escribir_texto(pedido.descripcion_url, kMaximoBytesUrlUpnp);
+  return escritor.ok() ? std::move(escritor).soltar() : std::vector<std::uint8_t>();
+}
+
+std::optional<PedidoProbarPuerto> leer_probar_puerto(gsl::span<const std::uint8_t> datos) {
+  Lector lector(datos);
+  PedidoProbarPuerto pedido;
+  const std::uint8_t version = lector.leer_u8();
+  pedido.puerto = lector.leer_u16();
+  pedido.upnp = lector.leer_booleano();
+  const auto numero = lector.leer_bytes(pedido.numero.size());
+  const std::uint8_t cantidad = lector.leer_u8();
+  if (cantidad == 0 || static_cast<std::size_t>(cantidad) > kMaximoRelaysAProbar) { lector.marcar_error(); return std::nullopt; }
+  for (std::size_t i = 0; i < static_cast<std::size_t>(cantidad); ++i) {
+    red::Direccion relay;
+    leer_direccion(lector, relay);
+    if (!lector.ok()) break;
+    pedido.relays.push_back(relay);
+  }
+  pedido.descripcion_url = lector.leer_texto(kMaximoBytesUrlUpnp);
+  if (!lector.terminado() || version != kVersionProbarPuerto || pedido.puerto == 0) return std::nullopt;
+  std::copy(numero.begin(), numero.end(), pedido.numero.begin());
+  return pedido;
 }
 
 std::wstring evento_de(const std::wstring& carpeta) { return por_carpeta(carpeta, L"Local\\VentrikServidor-"); }

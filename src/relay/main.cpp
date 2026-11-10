@@ -1,4 +1,3 @@
-#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -14,24 +13,6 @@
 namespace {
 
 using ventrik::protocolo::SalidaServidor;
-
-bool leer_puerto(std::wstring_view texto, std::uint16_t& puerto) {
-  std::uint32_t valor = 0;
-  if (texto.empty() || texto.size() > 5 || texto.front() == L'0') {
-    return false;
-  }
-  for (const wchar_t letra : texto) {
-    if (letra < L'0' || letra > L'9') {
-      return false;
-    }
-    valor = valor * 10 + static_cast<std::uint32_t>(letra - L'0');
-  }
-  if (valor > 65535) {
-    return false;
-  }
-  puerto = static_cast<std::uint16_t>(valor);
-  return true;
-}
 
 void escribir_linea(std::string_view texto) {
   const HANDLE salida = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -53,12 +34,8 @@ int wmain(int cantidad, wchar_t** argumentos) {
   ventrik::activar_dep();
   ventrik::proteger_el_monton();
 
-  if (cantidad == 3 && std::wstring_view(argumentos[1]) == L"--firewall") {
-    std::uint16_t puerto_del_firewall = 0;
-    if (!leer_puerto(argumentos[2], puerto_del_firewall) || puerto_del_firewall < 1024) {
-      return static_cast<int>(SalidaServidor::uso);
-    }
-    return ventrik::servidor::abrir_en_el_firewall(puerto_del_firewall);
+  if (const auto firewall = ventrik::servidor::atender_opciones_de_firewall(cantidad, argumentos, true)) {
+    return *firewall;
   }
 
   unsigned long salida_sin_administrador = 0;

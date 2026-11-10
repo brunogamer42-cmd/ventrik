@@ -12,7 +12,9 @@
 #include <gsl/gsl>
 #include <sqlite3.h>
 
+#include "antivirus_falso.h"
 #include "caminos_de_prueba.h"
+#include "client/mis_servidores.h"
 #include "common/cifrado/clave.h"
 #include "common/cifrado/codigo_dueno.h"
 #include "common/cifrado/tls.h"
@@ -23,6 +25,8 @@
 #include "common/utf.h"
 #include "common/version.h"
 #include "identidad_de_prueba.h"
+#include "modem_de_prueba.h"
+#include "puerto_de_prueba.h"
 #include "server/base.h"
 #include "server/consulta.h"
 #include "servidor_de_prueba.h"
@@ -379,7 +383,7 @@ TEST_CASE("Usar una invitación antes de presentarse se guarda sin contestar, y 
   CHECK(despues.presentarse("Carla"));
 }
 
-TEST_CASE("Una conexión con el byte de la prueba de puerto junta sus 34 bytes: la buena se cierra sin contar falla y la de otra versión es un saludo roto") {
+TEST_CASE("Una conexión con el byte de la prueba de puerto junta sus 34 bytes: la bien formada se cierra sin ser un saludo roto y la de otra versión sí lo es") {
   ServidorDePrueba servidor(opciones_de_prueba());
   const auto saludo = saludo_de_prueba();
   {
@@ -405,18 +409,22 @@ TEST_CASE("Una conexión con el byte de la prueba de puerto junta sus 34 bytes: 
   CHECK(normal.presentarse("Ana"));
 }
 
-TEST_CASE("Cortar sin mandar nada, o con un saludo de prueba roto o a medias, cuenta una falla y lleva al bloqueo de la IP") {
+TEST_CASE("Cortar sin mandar nada, o con un saludo de prueba roto, a medias o que nadie espera, cuenta una falla y lleva al bloqueo de la IP") {
   auto opciones = opciones_de_prueba();
   opciones.proteccion.fallas_para_bloquear = 2;
   {
     ServidorDePrueba servidor(opciones);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 2; ++i) {
       const auto canal = ventrik::red::conectar(servidor.direccion(), 2s);
       REQUIRE(canal.valido());
       REQUIRE(enviar_bytes(canal, saludo_de_prueba()));
       CHECK(se_cierra(canal, 5s));
     }
-    CHECK_FALSE(esperar_que([&] { return servidor.cuantos(Evento::bloqueada) != 0; }, 300ms));
+    CHECK(esperar_que([&] { return servidor.cuantos(Evento::bloqueada) == 1; }));
+    CHECK(servidor.cuantos(Evento::rechazo_saludo) == 0);
+  }
+  {
+    ServidorDePrueba servidor(opciones);
     for (int i = 0; i < 2; ++i) {
       auto canal = ventrik::red::conectar(servidor.direccion(), 2s);
       REQUIRE(canal.valido());
@@ -642,6 +650,140 @@ TEST_CASE("Una placa que no existe da un error claro y el servidor no abre nada"
     CHECK(servidor.falta_la_placa());
     CHECK(servidor.base_abierta());
     CHECK(servidor.tipo_de_placa() == ventrik::red::TipoDePlaca::comun);
+  }
+  for (const auto* final : {L"", L"-wal", L"-shm"}) {
+    DeleteFileW((archivo + final).c_str());
+  }
+}
+
+TEST_CASE("Una prueba de puerto que el dueño espera, desde un relay, se contesta con los mismos bytes por TCP y por UDP sin contar falla") {
+  ConfigDeRed config;
+  ventrik::protocolo::RelayConocido relay;
+  relay.nombre = "Relay local";
+  relay.camino = caminos_de_prueba::camino_ip("127.0.0.1:7703");
+  relay.huella = caminos_de_prueba::huella_de(7);
+  config.relays = {relay};
+  const std::wstring archivo = base_de_prueba();
+  {
+    auto base = ventrik::servidor::Base::abrir(archivo, "General");
+    REQUIRE(base);
+    REQUIRE(base->guardar_config_de_red(config));
+  }
+  {
+    auto opciones = opciones_de_prueba();
+    opciones.archivo_base = archivo;
+    opciones.proteccion.fallas_para_bloquear = 2;
+    ServidorDePrueba servidor(opciones);
+    Manual duena(servidor);
+    REQUIRE(duena.presentarse("Ana", opciones.codigo_dueno));
+    const auto numero = numero_de_prueba(40);
+    EsperarPruebaDePuerto pedido;
+    pedido.numero = numero;
+    duena.mandar(pedido);
+    CHECK_FALSE(duena.esperar<Negado>(300ms));
+    const auto origen = caminos_de_prueba::ip("127.0.0.1:1");
+    auto desde = origen;
+    desde.puerto = 0;
+    const auto saludo = bytes_de_saludo(saludo_con(numero));
+    CHECK(pedir_tcp(servidor.direccion(), desde, saludo) == saludo);
+    const auto control = armar_control_udp(control_con(numero));
+    CHECK(pedir_udp(servidor.direccion(), desde, control, 3s) == control);
+    CHECK(servidor.cuantos(Evento::rechazo_saludo) == 0);
+    CHECK(servidor.cuantos(Evento::bloqueada) == 0);
+    Manual despues(servidor);
+    CHECK(despues.presentarse("Beto"));
+  }
+  for (const auto* final : {L"", L"-wal", L"-shm"}) {
+    DeleteFileW((archivo + final).c_str());
+  }
+}
+
+TEST_CASE("Con UPnP marcado el servidor abre su puerto en el modem al arrancar, lo anota y lo quita al detenerse") {
+  ModemDePrueba modem;
+  REQUIRE(modem.ok());
+  ventrik::antivirus::falso::CarpetaTemporal carpeta(L"servidor_upnp");
+  ConfigDeRed config;
+  config.upnp = true;
+  const std::wstring archivo = base_de_prueba();
+  {
+    auto base = ventrik::servidor::Base::abrir(archivo, "General");
+    REQUIRE(base);
+    REQUIRE(base->guardar_config_de_red(config));
+  }
+  std::uint16_t puerto = 0;
+  {
+    auto opciones = opciones_de_prueba();
+    opciones.archivo_base = archivo;
+    opciones.programa_upnp = ventrik::cliente::exe_del_servidor();
+    REQUIRE_FALSE(opciones.programa_upnp.empty());
+    opciones.carpeta_upnp = carpeta.ruta;
+    opciones.upnp_descripcion_url = modem.url_de_descripcion();
+    ServidorDePrueba servidor(opciones);
+    puerto = servidor.direccion().puerto;
+    CHECK(esperar_que([&] { return modem.reenvio(puerto, "TCP").has_value() && modem.reenvio(puerto, "UDP").has_value(); },
+                      20s));
+    Manual duena(servidor);
+    REQUIRE(duena.presentarse("Ana", opciones.codigo_dueno));
+    std::optional<ConfigDeRedDelServidor> leida;
+    CHECK(esperar_que(
+        [&] {
+          duena.mandar(PedirConfigDeRed{});
+          leida = duena.esperar<ConfigDeRedDelServidor>();
+          return leida && leida->estado.upnp == EstadoUpnp::abierto;
+        },
+        20s));
+    REQUIRE(leida);
+    REQUIRE(leida->estado.ip_del_modem.has_value());
+    CHECK(ventrik::red::a_texto(*leida->estado.ip_del_modem) == "203.0.113.7:" + std::to_string(puerto));
+  }
+  CHECK(modem.cantidad_de_reenvios() == 0);
+  {
+    auto base = ventrik::servidor::Base::abrir(archivo, "General");
+    REQUIRE(base);
+    CHECK(base->reenvios_upnp().empty());
+  }
+  for (const auto* final : {L"", L"-wal", L"-shm"}) {
+    DeleteFileW((archivo + final).c_str());
+  }
+}
+
+TEST_CASE("Sin UPnP marcado el servidor quita al arrancar lo que dejó abierto una caída y lo borra de la base") {
+  ModemDePrueba modem;
+  REQUIRE(modem.ok());
+  ventrik::antivirus::falso::CarpetaTemporal carpeta(L"servidor_upnp_caida");
+  ventrik::protocolo::PedidoUpnp abrir;
+  abrir.puerto = 40150;
+  abrir.descripcion_url = modem.url_de_descripcion();
+  REQUIRE(ventrik::servidor::trabajar_upnp(abrir).estado == EstadoUpnp::abierto);
+  REQUIRE(modem.cantidad_de_reenvios() == 2);
+  const std::wstring archivo = base_de_prueba();
+  {
+    auto base = ventrik::servidor::Base::abrir(archivo, "General");
+    REQUIRE(base);
+    REQUIRE(base->anotar_reenvio_upnp({40150, false, "127.0.0.1", 40150, 0}));
+    REQUIRE(base->anotar_reenvio_upnp({40150, true, "127.0.0.1", 40150, 0}));
+  }
+  {
+    auto opciones = opciones_de_prueba();
+    opciones.archivo_base = archivo;
+    opciones.programa_upnp = ventrik::cliente::exe_del_servidor();
+    REQUIRE_FALSE(opciones.programa_upnp.empty());
+    opciones.carpeta_upnp = carpeta.ruta;
+    opciones.upnp_descripcion_url = modem.url_de_descripcion();
+    ServidorDePrueba servidor(opciones);
+    CHECK(esperar_que([&] { return modem.cantidad_de_reenvios() == 0; }, 20s));
+    Manual duena(servidor);
+    REQUIRE(duena.presentarse("Ana", opciones.codigo_dueno));
+    duena.mandar(PedirConfigDeRed{});
+    const auto leida = duena.esperar<ConfigDeRedDelServidor>();
+    REQUIRE(leida);
+    CHECK(leida->estado.upnp == EstadoUpnp::apagado);
+  }
+  CHECK(modem.cantidad_de_reenvios() == 0);
+  {
+    auto base = ventrik::servidor::Base::abrir(archivo, "General");
+    REQUIRE(base);
+    CHECK(base->reenvios_upnp().empty());
   }
   for (const auto* final : {L"", L"-wal", L"-shm"}) {
     DeleteFileW((archivo + final).c_str());

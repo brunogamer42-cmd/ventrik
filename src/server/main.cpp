@@ -27,8 +27,10 @@
 #include "server/crear.h"
 #include "server/firewall.h"
 #include "server/mudanza.h"
+#include "server/prueba_de_puerto.h"
 #include "server/registro.h"
 #include "server/servidor.h"
+#include "server/upnp.h"
 
 namespace {
 
@@ -262,24 +264,6 @@ ventrik::cifrado::Secreto leer_cano() {
   return total < leido.size() ? ventrik::cifrado::copiar(leido.bytes().first(total)) : ventrik::cifrado::Secreto();
 }
 
-bool leer_puerto(std::wstring_view texto, std::uint16_t& puerto) {
-  std::uint32_t valor = 0;
-  if (texto.empty() || texto.size() > 5 || texto.front() == L'0') {
-    return false;
-  }
-  for (const wchar_t letra : texto) {
-    if (letra < L'0' || letra > L'9') {
-      return false;
-    }
-    valor = valor * 10 + static_cast<std::uint32_t>(letra - L'0');
-  }
-  if (valor > 65535) {
-    return false;
-  }
-  puerto = static_cast<std::uint16_t>(valor);
-  return true;
-}
-
 }
 
 int wmain(int cantidad, wchar_t** argumentos) {
@@ -287,12 +271,11 @@ int wmain(int cantidad, wchar_t** argumentos) {
   ventrik::activar_dep();
   ventrik::proteger_el_monton();
 
-  if (cantidad == 3 && std::wstring_view(argumentos[1]) == L"--firewall") {
-    std::uint16_t puerto_del_firewall = 0;
-    if (!leer_puerto(argumentos[2], puerto_del_firewall) || puerto_del_firewall < 1024) {
-      return salir(SalidaServidor::uso);
-    }
-    return ventrik::servidor::abrir_en_el_firewall(puerto_del_firewall);
+  if (const auto firewall = ventrik::servidor::atender_opciones_de_firewall(cantidad, argumentos, false)) {
+    return *firewall;
+  }
+  if (cantidad == 2 && std::wstring_view(argumentos[1]) == L"--upnp") {
+    return ventrik::servidor::atender_pedido_upnp(leer_cano().bytes());
   }
   unsigned long salida_sin_administrador = 0;
   switch (ventrik::volver_a_abrir_sin_administrador(GetCommandLineW(), salida_sin_administrador)) {
@@ -302,6 +285,13 @@ int wmain(int cantidad, wchar_t** argumentos) {
       return salir(SalidaServidor::error);
     case ventrik::Reapertura::no_hace_falta:
       break;
+  }
+
+  if (cantidad == 3 && std::wstring_view(argumentos[1]) == L"--probar-puerto" &&
+      !std::wstring_view(argumentos[2]).empty()) {
+    const auto pedido = ventrik::protocolo::leer_probar_puerto(leer_cano().bytes());
+    return pedido ? ventrik::servidor::probar_puerto(*pedido, ventrik::servidor::este_programa(), argumentos[2])
+                  : salir(SalidaServidor::uso);
   }
 
   const ventrik::Idioma idioma = ventrik::idioma_de_windows();
@@ -399,7 +389,7 @@ int wmain(int cantidad, wchar_t** argumentos) {
       permitir_segundo_paso = ventrik::a_utf8(argumentos[++i]);
       continue;
     }
-    if (opcion == L"--puerto" && hay_valor && leer_puerto(argumentos[i + 1], puerto)) {
+    if (opcion == L"--puerto" && hay_valor && ventrik::servidor::leer_puerto(argumentos[i + 1], puerto)) {
       ++i;
       continue;
     }
@@ -717,6 +707,9 @@ int wmain(int cantidad, wchar_t** argumentos) {
   opciones.proteccion = ventrik::servidor::proteccion_para(sistema.dwNumberOfProcessors);
   if (local) {
     opciones.identidades_nuevas_por_ip = opciones.identidades_nuevas_por_hora = INT_MAX;
+  } else {
+    opciones.programa_upnp = ventrik::servidor::este_programa();
+    opciones.carpeta_upnp = carpeta;
   }
   if (nuevo_codigo && !DeleteFileW(archivo_codigo.c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND) {
     escribir_linea(texto(ventrik::Clave::servidor_error_codigo) + " " + ventrik::a_utf8(archivo_codigo));

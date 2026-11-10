@@ -29,6 +29,7 @@
 #include "server/prueba_de_puerto.h"
 #include "server/puente_relay.h"
 #include "server/red_local.h"
+#include "server/upnp.h"
 #include "server/voz.h"
 
 namespace ventrik::servidor {
@@ -90,6 +91,9 @@ struct Opciones {
   std::uint32_t techo_demora_ms = 1000;
   std::uint32_t pings_sin_respuesta = 3;
   std::uint32_t percentil_demora = 50;
+  std::wstring programa_upnp;
+  std::wstring carpeta_upnp;
+  std::string upnp_descripcion_url;
 };
 
 enum class Evento {
@@ -309,6 +313,10 @@ class Servidor {
                                std::vector<std::uint8_t>& juntado);
   bool atender_control_udp(gsl::span<const std::uint8_t> datagrama, const red::Direccion& origen);
   void atender_red(Instante ahora);
+  protocolo::PedidoUpnp pedido_upnp(protocolo::AccionUpnp accion) const;
+  void pedir_upnp();
+  void atender_upnp(Instante ahora);
+  void guardar_upnp(const protocolo::RespuestaUpnp& respuesta);
   DatosParaRedLocal datos_para_red_local() const;
   std::vector<red::Direccion> direcciones_de_relays() const;
   bool abrir_sockets();
@@ -386,6 +394,11 @@ class Servidor {
   AnuncioEnRedLocal red_local_;
   PruebaDePuerto prueba_;
   PuenteRelay puente_;
+  std::unique_ptr<TrabajoUpnp> upnp_;
+  std::vector<ReenvioUpnp> reenvios_upnp_;
+  protocolo::EstadoUpnp estado_upnp_ = protocolo::EstadoUpnp::apagado;
+  std::optional<red::Direccion> ip_del_modem_;
+  Instante renovar_upnp_ = Instante::max();
 };
 
 }
