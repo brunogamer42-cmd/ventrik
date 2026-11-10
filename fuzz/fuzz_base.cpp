@@ -238,16 +238,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
     base->guardar_seguridad(*seguridad);
   }
   constexpr std::uint64_t kAhora = 1800000000000ull;
-  const auto red = base->leer_config_de_red();
-  exigir(ventrik::protocolo::es_config_de_red_valida(red));
-  base->guardar_config_de_red(red);
+  if (const auto red = base->leer_config_de_red()) {
+    exigir(ventrik::protocolo::es_config_de_red_valida(*red));
+    base->guardar_config_de_red(*red);
+  }
   const auto invitaciones = base->invitaciones(kAhora);
   exigir(invitaciones.size() <= ventrik::protocolo::kMaximoInvitaciones);
   for (const auto& invitacion : invitaciones) {
     exigir(invitacion.id > 0);
-    base->anular_invitacion(invitacion.id);
+    base->anular_invitacion(invitacion.id, kAhora);
   }
-  exigir(base->invitaciones_activas(kAhora) <= ventrik::protocolo::kMaximoInvitaciones);
+  const auto activas = base->invitaciones_activas(kAhora);
+  exigir(!activas || *activas <= ventrik::protocolo::kMaximoInvitaciones);
   ventrik::servidor::InvitacionNueva invitacion;
   invitacion.secreto.fill(1);
   invitacion.codigo = std::array<std::uint8_t, 32>{};

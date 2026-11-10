@@ -126,7 +126,9 @@ TEST_CASE("Crear guarda la red del asistente y la primera invitación, con el du
   REQUIRE(ventrik::servidor::crear_servidor(carpeta, nuevo, "General") == Creado::hecho);
   const std::uint64_t despues = ventrik::servidor::ahora_ms();
   auto abierta = abrir(carpeta);
-  CHECK(bytes_de(abierta.base->leer_config_de_red()) == bytes_de(nuevo.red));
+  const std::optional<ConfigDeRed> red = abierta.base->leer_config_de_red();
+  REQUIRE(red);
+  CHECK(bytes_de(*red) == bytes_de(nuevo.red));
   const auto invitacion = primera_invitacion();
   const auto del_secreto = ventrik::servidor::hmac_del_secreto(abierta.clave_invitaciones, invitacion.secreto);
   const auto del_codigo = ventrik::servidor::hmac_del_codigo(abierta.clave_invitaciones, invitacion.codigo);
@@ -162,7 +164,9 @@ TEST_CASE("Crear sin invitación no guarda ninguna, y con la red o las opciones 
     auto abierta = abrir(carpeta);
     CHECK(abierta.base->invitaciones_activas(ventrik::servidor::ahora_ms()) == 0);
     CHECK(abierta.base->invitaciones(ventrik::servidor::ahora_ms()).empty());
-    CHECK(bytes_de(abierta.base->leer_config_de_red()) == bytes_de(ConfigDeRed{}));
+    const std::optional<ConfigDeRed> red = abierta.base->leer_config_de_red();
+    REQUIRE(red);
+    CHECK(bytes_de(*red) == bytes_de(ConfigDeRed{}));
   }
   {
     auto rota = servidor_nuevo();

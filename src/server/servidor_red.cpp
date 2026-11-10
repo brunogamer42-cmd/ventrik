@@ -24,6 +24,8 @@ Servidor::PrimerByte Servidor::mirar_primer_byte(const red::Socket& socket, cons
       return PrimerByte::esperar;
     }
     if (leido != 1) {
+      avisar(Evento::rechazo_cifrado, origen);
+      falla(origen);
       return PrimerByte::cerrar;
     }
     auto clase = protocolo::clase_de_saludo(static_cast<std::uint8_t>(static_cast<unsigned char>(mira[0])));
@@ -43,6 +45,10 @@ Servidor::PrimerByte Servidor::mirar_primer_byte(const red::Socket& socket, cons
     return PrimerByte::esperar;
   }
   if (leido <= 0) {
+    avisar(Evento::rechazo_saludo, origen);
+    falla(origen);
+    cifrado::borrar(juntado);
+    juntado.clear();
     return PrimerByte::cerrar;
   }
   for (int i = 0; i < leido; ++i) {
@@ -58,6 +64,9 @@ Servidor::PrimerByte Servidor::mirar_primer_byte(const red::Socket& socket, cons
     if (respuesta) {
       send(s, reinterpret_cast<const char*>(respuesta->data()), static_cast<int>(respuesta->size()), 0);
     }
+  } else {
+    avisar(Evento::rechazo_saludo, origen);
+    falla(origen);
   }
   cifrado::borrar(juntado);
   juntado.clear();

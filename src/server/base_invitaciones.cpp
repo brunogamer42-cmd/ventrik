@@ -100,18 +100,21 @@ std::vector<InvitacionGuardada> Base::invitaciones(std::uint64_t ahora_ms) {
   return resultado;
 }
 
-std::size_t Base::invitaciones_activas(std::uint64_t ahora_ms) {
+CuentaDeInvitaciones Base::invitaciones_activas(std::uint64_t ahora_ms) {
   if (!es_su_hilo()) {
-    return 0;
+    return CuentaDeInvitaciones{};
   }
   const std::uint64_t a = std::min(ahora_ms, kMaximoMs);
   Consulta consulta(base_, kSelectActivas.c_str());
   consulta.entero(1, static_cast<std::int64_t>(a));
   if (consulta.paso() != SQLITE_ROW) {
-    return 0;
+    return CuentaDeInvitaciones{};
   }
   const std::int64_t total = consulta.columna_entero(0);
-  return total < 0 ? 0 : static_cast<std::size_t>(total);
+  if (total < 0) {
+    return CuentaDeInvitaciones{};
+  }
+  return static_cast<std::size_t>(total);
 }
 
 std::optional<InvitacionGuardada> Base::buscar_invitacion(const std::array<std::uint8_t, 32>& hmac, bool es_codigo,

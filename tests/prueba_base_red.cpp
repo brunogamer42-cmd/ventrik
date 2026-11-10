@@ -29,14 +29,14 @@ using ventrik::protocolo::ConfigDeRed;
 static_assert(std::is_same_v<decltype(&Base::crear_invitacion),
                              std::optional<std::uint32_t> (Base::*)(const InvitacionNueva&, std::uint64_t)>);
 static_assert(std::is_same_v<decltype(&Base::invitaciones), std::vector<InvitacionGuardada> (Base::*)(std::uint64_t)>);
-static_assert(std::is_same_v<decltype(&Base::invitaciones_activas), std::size_t (Base::*)(std::uint64_t)>);
-static_assert(std::is_same_v<decltype(&Base::anular_invitacion), bool (Base::*)(std::uint32_t)>);
+static_assert(std::is_same_v<decltype(&Base::invitaciones_activas), std::optional<std::size_t> (Base::*)(std::uint64_t)>);
+static_assert(std::is_same_v<decltype(&Base::anular_invitacion), bool (Base::*)(std::uint32_t, std::uint64_t)>);
 static_assert(std::is_same_v<decltype(&Base::buscar_invitacion),
                              std::optional<InvitacionGuardada> (Base::*)(const Hmac&, bool, std::uint64_t)>);
 static_assert(std::is_same_v<decltype(&Base::usar_invitacion),
                              ResultadoDeUso (Base::*)(const Hmac&, bool, const ClaveDeUsuario&, std::uint64_t)>);
 static_assert(std::is_same_v<decltype(&Base::borrar_invitaciones_vencidas), std::size_t (Base::*)(std::uint64_t)>);
-static_assert(std::is_same_v<decltype(&Base::leer_config_de_red), ConfigDeRed (Base::*)()>);
+static_assert(std::is_same_v<decltype(&Base::leer_config_de_red), std::optional<ConfigDeRed> (Base::*)()>);
 static_assert(std::is_same_v<decltype(&Base::guardar_config_de_red), bool (Base::*)(const ConfigDeRed&)>);
 static_assert(std::is_same_v<decltype(&Base::reenvios_upnp), std::vector<ReenvioUpnp> (Base::*)()>);
 static_assert(std::is_same_v<decltype(&Base::anotar_reenvio_upnp), bool (Base::*)(const ReenvioUpnp&)>);
@@ -257,6 +257,11 @@ std::vector<std::uint8_t> bytes_de(const ConfigDeRed& config) {
   return caminos_de_prueba::escrito(ventrik::protocolo::escribir_config_de_red, config);
 }
 
+std::vector<std::uint8_t> bytes_de(const std::optional<ConfigDeRed>& config) {
+  REQUIRE(config);
+  return bytes_de(*config);
+}
+
 ConfigDeRed config_completa() {
   ConfigDeRed config;
   config.puerto = 7800;
@@ -298,11 +303,11 @@ TEST_CASE("La configuración de red sale de fábrica, va y vuelve entera, y una 
   CHECK(bytes_de(base->leer_config_de_red()) == bytes_de(menos));
   ConfigDeRed sin_relays;
   REQUIRE(base->guardar_config_de_red(sin_relays));
-  CHECK(base->leer_config_de_red().relays.empty());
+  CHECK(bytes_de(base->leer_config_de_red()) == bytes_de(sin_relays));
 }
 
-TEST_CASE("Una configuración de red rota en la base no se lee: el valor raro queda de fábrica y el relay roto se saltea") {
-  const std::wstring archivo = archivo_de_prueba(L"red_rota");
+TEST_CASE("Un valor raro de la configuración de red en la base queda de fábrica, y un puerto válido guardado a mano se lee") {
+  const std::wstring archivo = archivo_de_prueba(L"red_rara");
   borrar_base_de_prueba(archivo);
   const ConfigDeRed completa = config_completa();
   {
@@ -315,8 +320,7 @@ TEST_CASE("Una configuración de red rota en la base no se lee: el valor raro qu
                         " 'red_ocultar_ip', 'red_aparecer', 'red_publicas', 'solo_con_invitacion')") == 7);
   correr_sql(archivo,
              "UPDATE config SET valor = 80 WHERE clave = 'red_puerto';"
-             "UPDATE config SET valor = 7 WHERE clave = 'red_upnp';"
-             "INSERT INTO relays(orden, relay) VALUES (5, X'0102030405');");
+             "UPDATE config SET valor = 7 WHERE clave = 'red_upnp';");
   {
     auto base = Base::abrir(archivo, "General");
     REQUIRE(base);
@@ -329,8 +333,43 @@ TEST_CASE("Una configuración de red rota en la base no se lee: el valor raro qu
   {
     auto base = Base::abrir(archivo, "General");
     REQUIRE(base);
-    CHECK(base->leer_config_de_red().puerto == 7801);
+    const std::optional<ConfigDeRed> leida = base->leer_config_de_red();
+    REQUIRE(leida);
+    CHECK(leida->puerto == 7801);
   }
+  borrar_base_de_prueba(archivo);
+}
+
+TEST_CASE("Una configuración de red que no se puede leer entera no se lee: no vuelve la de fábrica") {
+  const std::wstring archivo = archivo_de_prueba(L"red_rota");
+  borrar_base_de_prueba(archivo);
+  ConfigDeRed oculta;
+  oculta.usar_relay = true;
+  oculta.ocultar_ip = true;
+  oculta.aparecer_en_red_local = false;
+  oculta.solo_con_invitacion = true;
+  oculta.relays = {caminos_de_prueba::relay_de_prueba()};
+  const auto guardar = [&] {
+    auto base = Base::abrir(archivo, "General");
+    REQUIRE(base);
+    REQUIRE(base->guardar_config_de_red(oculta));
+  };
+  const auto leer = [&] {
+    auto base = Base::abrir(archivo, "General");
+    REQUIRE(base);
+    return std::optional<ConfigDeRed>(base->leer_config_de_red());
+  };
+  guardar();
+  CHECK(bytes_de(leer()) == bytes_de(oculta));
+  correr_sql(archivo, "UPDATE relays SET relay = X'0102030405';");
+  CHECK_FALSE(leer());
+  guardar();
+  correr_sql(archivo, "INSERT INTO relays(orden, relay) VALUES (5, X'0102030405');");
+  CHECK_FALSE(leer());
+  guardar();
+  CHECK(bytes_de(leer()) == bytes_de(oculta));
+  correr_sql(archivo, "DROP TABLE relays; CREATE TABLE relays(orden INTEGER PRIMARY KEY, otra BLOB);");
+  CHECK_FALSE(leer());
   borrar_base_de_prueba(archivo);
 }
 
@@ -338,14 +377,14 @@ TEST_CASE("La configuración de red de la base no se lee ni se guarda desde otro
   auto base = en_memoria();
   REQUIRE(base->guardar_config_de_red(config_completa()));
   bool guardo = true;
-  std::vector<std::uint8_t> leida;
+  std::optional<ConfigDeRed> leida = ConfigDeRed{};
   std::thread otro([&] {
     guardo = base->guardar_config_de_red(ConfigDeRed{});
-    leida = bytes_de(base->leer_config_de_red());
+    leida = base->leer_config_de_red();
   });
   otro.join();
   CHECK_FALSE(guardo);
-  CHECK(leida == bytes_de(ConfigDeRed{}));
+  CHECK_FALSE(leida);
   CHECK(bytes_de(base->leer_config_de_red()) == bytes_de(config_completa()));
 }
 
@@ -511,7 +550,7 @@ TEST_CASE("Las invitaciones guardadas se leen: la lista de 24 horas, buscar solo
   std::vector<bool> anduvo;
   std::thread otro([&] {
     anduvo.push_back(!base->invitaciones(kA).empty());
-    anduvo.push_back(base->invitaciones_activas(kA) != 0);
+    anduvo.push_back(base->invitaciones_activas(kA).has_value());
     anduvo.push_back(base->buscar_invitacion(hmac_texto(1), false, kA).has_value());
   });
   otro.join();
@@ -587,9 +626,9 @@ TEST_CASE("Crear invitaciones: tope de activas, vencida o repetida no entra, y l
     REQUIRE(base->crear_invitacion(invitacion_de(i, ahora), ahora));
   }
   CHECK_FALSE(base->crear_invitacion(invitacion_de(120, ahora), ahora));
-  CHECK_FALSE(base->anular_invitacion(9999));
-  CHECK(base->anular_invitacion(*primera));
-  CHECK_FALSE(base->anular_invitacion(*primera));
+  CHECK_FALSE(base->anular_invitacion(9999, ahora));
+  CHECK(base->anular_invitacion(*primera, ahora));
+  CHECK_FALSE(base->anular_invitacion(*primera, ahora));
   CHECK(base->crear_invitacion(invitacion_de(120, ahora), ahora));
   CHECK_FALSE(base->crear_invitacion(invitacion_de(121, ahora), ahora));
   CHECK(base->invitaciones_activas(ahora) == kMaximoInvitaciones);
@@ -645,7 +684,7 @@ TEST_CASE("Usar una invitación: no existe, anulada, vencida, gastada, por códi
 
   const auto cuarta = base->crear_invitacion(invitacion_de(4, ahora), ahora);
   REQUIRE(cuarta);
-  CHECK(base->anular_invitacion(*cuarta));
+  CHECK(base->anular_invitacion(*cuarta, ahora));
   uso = base->usar_invitacion(hmac_de(4), false, clave_de(1), ahora);
   CHECK(uso.uso == UsoDeInvitacion::no_existe);
   CHECK(uso.id == 0);
@@ -657,7 +696,7 @@ TEST_CASE("Usar una invitación: no existe, anulada, vencida, gastada, por códi
   REQUIRE(id_unica);
   CHECK(base->usar_invitacion(hmac_de(133), true, clave_de(7), ahora).uso == UsoDeInvitacion::usada);
   CHECK(base->usar_invitacion(hmac_de(5), false, clave_de(8), ahora).uso == UsoDeInvitacion::no_existe);
-  CHECK_FALSE(base->anular_invitacion(*id_unica));
+  CHECK_FALSE(base->anular_invitacion(*id_unica, ahora));
   lista = base->invitaciones(ahora);
   const auto unica_en_lista =
       std::find_if(lista.begin(), lista.end(), [&](const InvitacionGuardada& cual) { return cual.id == *id_unica; });
@@ -755,7 +794,7 @@ TEST_CASE("La lista muestra las activas y las anuladas o gastadas de las última
     const auto vencida = base->crear_invitacion(invitacion_de(4, ahora - 3, ahora + 1000), ahora);
     const auto nueva = base->crear_invitacion(invitacion_de(5, ahora - 1), ahora);
     REQUIRE((vieja && anulada && gastada && vencida && nueva));
-    REQUIRE(base->anular_invitacion(*anulada));
+    REQUIRE(base->anular_invitacion(*anulada, ahora));
     REQUIRE(base->usar_invitacion(hmac_de(3), false, clave_de(1), ahora).uso == UsoDeInvitacion::usada);
     const auto ids = [&](std::uint64_t cuando) {
       std::vector<std::uint32_t> lista;
@@ -795,12 +834,12 @@ TEST_CASE("Las invitaciones, la red y los reenvíos de la base no andan desde ot
   REQUIRE(base->guardar_config_de_red(config_completa()));
   REQUIRE(base->anotar_reenvio_upnp({7700, false, "192.168.1.20", 7700, ahora}));
   std::vector<bool> anduvo;
-  std::vector<std::uint8_t> config_leida;
+  std::optional<ConfigDeRed> config_leida = ConfigDeRed{};
   std::thread otro([&] {
     anduvo.push_back(base->crear_invitacion(invitacion_de(2, ahora), ahora).has_value());
     anduvo.push_back(!base->invitaciones(ahora).empty());
-    anduvo.push_back(base->invitaciones_activas(ahora) != 0);
-    anduvo.push_back(base->anular_invitacion(*id));
+    anduvo.push_back(base->invitaciones_activas(ahora).has_value());
+    anduvo.push_back(base->anular_invitacion(*id, ahora));
     anduvo.push_back(base->buscar_invitacion(hmac_de(1), false, ahora).has_value());
     anduvo.push_back(base->usar_invitacion(hmac_de(1), false, clave_de(1), ahora).uso != UsoDeInvitacion::error);
     anduvo.push_back(base->borrar_invitaciones_vencidas(ahora + 3 * kMsPorDia) != 0);
@@ -808,12 +847,98 @@ TEST_CASE("Las invitaciones, la red y los reenvíos de la base no andan desde ot
     anduvo.push_back(!base->reenvios_upnp().empty());
     anduvo.push_back(base->anotar_reenvio_upnp({7701, false, "192.168.1.20", 7701, ahora}));
     anduvo.push_back(base->quitar_reenvio_upnp(7700, false));
-    config_leida = bytes_de(base->leer_config_de_red());
+    config_leida = base->leer_config_de_red();
   });
   otro.join();
   CHECK(anduvo == std::vector<bool>(11, false));
-  CHECK(config_leida == bytes_de(ConfigDeRed{}));
+  CHECK_FALSE(config_leida);
   CHECK(base->invitaciones_activas(ahora) == 1);
   CHECK(bytes_de(base->leer_config_de_red()) == bytes_de(config_completa()));
   CHECK(base->reenvios_upnp().size() == 1);
+}
+
+TEST_CASE("Anular una invitación guarda la hora que recibe, no la del reloj") {
+  auto base = en_memoria();
+  const auto id = base->crear_invitacion(invitacion_de(1, kA), kA);
+  REQUIRE(id);
+  CHECK(base->anular_invitacion(*id, kA + 1000));
+  CHECK_FALSE(base->anular_invitacion(*id, kA + 2000));
+  const auto lista = base->invitaciones(kA + kMsPorDia);
+  REQUIRE(lista.size() == 1);
+  CHECK(lista[0].anulada);
+  CHECK(base->borrar_invitaciones_vencidas(kA + kMsPorDia) == 0);
+  CHECK(base->invitaciones(kA + kMsPorDia + 1000).empty());
+  CHECK(base->borrar_invitaciones_vencidas(kA + kMsPorDia + 1000) == 1);
+}
+
+TEST_CASE("Una invitación con una fila que la lista descarta no se usa, y crear con un id fuera de rango no guarda nada") {
+  const std::wstring archivo = archivo_de_prueba(L"filas_raras");
+  borrar_base_de_prueba(archivo);
+  {
+    auto base = Base::abrir(archivo, "General");
+    REQUIRE(base);
+  }
+  const std::string sql = fila(5, "NULL", "zeroblob(65)", kA - 4, 0, 0, 0, 0, 0) +
+                          fila(8, "NULL", "zeroblob(65)", kA - 3, 0, 70000, 0, 0, 0) +
+                          fila(9, "NULL", "zeroblob(65)", kA - 2, 0, 2, -1, 0, 0) +
+                          "INSERT INTO invitaciones VALUES (4294967301, CAST(printf('%032d', 55) AS BLOB), NULL,"
+                          " zeroblob(65), " + std::to_string(kA - 1) + ", 0, 0, 0, 0, 0, 0, 0);";
+  correr_sql(archivo, sql.c_str());
+  {
+    auto base = Base::abrir(archivo, "General");
+    REQUIRE(base);
+    for (const int rara : {8, 9, 55}) {
+      CAPTURE(rara);
+      CHECK(base->usar_invitacion(hmac_texto(rara), false, clave_de(1), kA).uso == UsoDeInvitacion::no_existe);
+    }
+    CHECK(base->usar_invitacion(hmac_texto(5), false, clave_de(1), kA).uso == UsoDeInvitacion::usada);
+    CHECK_FALSE(base->crear_invitacion(invitacion_de(1, kA), kA));
+  }
+  CHECK(numero(archivo, "SELECT COUNT(*) FROM invitaciones") == 4);
+  CHECK(numero(archivo, "SELECT usos FROM invitaciones WHERE id = 5") == 1);
+  CHECK(numero(archivo, "SELECT SUM(usos) FROM invitaciones") == 0);
+  CHECK(numero(archivo, "SELECT COUNT(*) FROM usos_de_invitaciones") == 1);
+  borrar_base_de_prueba(archivo);
+}
+
+namespace {
+std::wstring base_con_invitaciones_rotas(const wchar_t* nombre) {
+  const std::wstring archivo = archivo_de_prueba(nombre);
+  borrar_base_de_prueba(archivo);
+  {
+    auto base = Base::abrir(archivo, "General");
+    REQUIRE(base);
+  }
+  correr_sql(archivo,
+             "DROP TABLE invitaciones; CREATE TABLE invitaciones(id INTEGER PRIMARY KEY, secreto BLOB NOT NULL UNIQUE,"
+             " codigo BLOB UNIQUE, creador BLOB NOT NULL, creada INTEGER NOT NULL, vence INTEGER NOT NULL,"
+             " usos_maximos INTEGER NOT NULL, sin_contrasena INTEGER NOT NULL, temporal INTEGER NOT NULL,"
+             " un_solo_uso INTEGER NOT NULL);");
+  return archivo;
+}
+}
+
+TEST_CASE("Un error de la base al buscar la invitación que se usa da error, no 'no existe'") {
+  const std::wstring archivo = base_con_invitaciones_rotas(L"uso_con_error");
+  {
+    auto base = Base::abrir(archivo, "General");
+    REQUIRE(base);
+    CHECK(base->usar_invitacion(hmac_de(1), false, clave_de(1), kA).uso == UsoDeInvitacion::error);
+    CHECK(base->usar_invitacion(hmac_de(1), true, clave_de(1), kA).uso == UsoDeInvitacion::error);
+  }
+  CHECK(numero(archivo, "SELECT COUNT(*) FROM usos_de_invitaciones") == 0);
+  borrar_base_de_prueba(archivo);
+}
+
+TEST_CASE("Si no se pueden contar las invitaciones activas, no se crea ninguna") {
+  const std::wstring archivo = base_con_invitaciones_rotas(L"cuenta_con_error");
+  {
+    auto base = Base::abrir(archivo, "General");
+    REQUIRE(base);
+    const std::optional<std::size_t> activas = base->invitaciones_activas(kA);
+    CHECK_FALSE(activas);
+    CHECK_FALSE(base->crear_invitacion(invitacion_de(1, kA), kA));
+  }
+  CHECK(numero(archivo, "SELECT COUNT(*) FROM invitaciones") == 0);
+  borrar_base_de_prueba(archivo);
 }

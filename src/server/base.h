@@ -37,6 +37,8 @@ constexpr std::size_t kMaximoPedidosEnCola = 4096;
 constexpr std::size_t kMaximoGeneracionesSueltas = 10000;
 using ClaveDeUsuario = std::array<std::uint8_t, protocolo::kBytesClavePublica>;
 using Equipo = std::array<std::uint8_t, protocolo::kBytesEquipo>;
+using LecturaDeRed = std::optional<protocolo::ConfigDeRed>;
+using CuentaDeInvitaciones = std::optional<std::size_t>;
 
 struct UsuarioGuardado {
   ClaveDeUsuario clave{};
@@ -211,14 +213,14 @@ class Base {
 
   std::optional<std::uint32_t> crear_invitacion(const InvitacionNueva& nueva, std::uint64_t ahora_ms);
   std::vector<InvitacionGuardada> invitaciones(std::uint64_t ahora_ms);
-  std::size_t invitaciones_activas(std::uint64_t ahora_ms);
-  bool anular_invitacion(std::uint32_t id);
+  CuentaDeInvitaciones invitaciones_activas(std::uint64_t ahora_ms);
+  bool anular_invitacion(std::uint32_t id, std::uint64_t ahora_ms);
   std::optional<InvitacionGuardada> buscar_invitacion(const std::array<std::uint8_t, 32>& hmac, bool es_codigo,
                                                       std::uint64_t ahora_ms);
   ResultadoDeUso usar_invitacion(const std::array<std::uint8_t, 32>& hmac, bool es_codigo,
                                  const ClaveDeUsuario& quien, std::uint64_t ahora_ms);
   std::size_t borrar_invitaciones_vencidas(std::uint64_t ahora_ms);
-  protocolo::ConfigDeRed leer_config_de_red();
+  LecturaDeRed leer_config_de_red();
   bool guardar_config_de_red(const protocolo::ConfigDeRed& config);
   std::vector<ReenvioUpnp> reenvios_upnp();
   bool anotar_reenvio_upnp(const ReenvioUpnp& reenvio);

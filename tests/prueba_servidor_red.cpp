@@ -10,6 +10,7 @@
 #include <windows.h>
 
 #include <gsl/gsl>
+#include <sqlite3.h>
 
 #include "caminos_de_prueba.h"
 #include "common/cifrado/clave.h"
@@ -19,9 +20,11 @@
 #include "common/protocol/pedidos.h"
 #include "common/protocol/relay.h"
 #include "common/red/red.h"
+#include "common/utf.h"
 #include "common/version.h"
 #include "identidad_de_prueba.h"
 #include "server/base.h"
+#include "server/consulta.h"
 #include "servidor_de_prueba.h"
 #include <doctest/doctest.h>
 
@@ -375,7 +378,7 @@ TEST_CASE("Usar una invitación antes de presentarse se guarda sin contestar, y 
   CHECK(despues.presentarse("Carla"));
 }
 
-TEST_CASE("Una conexión con el byte de la prueba de puerto junta sus 34 bytes y se cierra sin contar falla") {
+TEST_CASE("Una conexión con el byte de la prueba de puerto junta sus 34 bytes: la buena se cierra sin contar falla y la de otra versión es un saludo roto") {
   ServidorDePrueba servidor(opciones_de_prueba());
   const auto saludo = saludo_de_prueba();
   {
@@ -386,6 +389,7 @@ TEST_CASE("Una conexión con el byte de la prueba de puerto junta sus 34 bytes y
     REQUIRE(enviar_bytes(canal, gsl::make_span(saludo).subspan(10)));
     CHECK(se_cierra(canal, 5s));
   }
+  CHECK(servidor.cuantos(Evento::rechazo_saludo) == 0);
   {
     auto otra_version = saludo;
     otra_version[1] = 2;
@@ -394,10 +398,114 @@ TEST_CASE("Una conexión con el byte de la prueba de puerto junta sus 34 bytes y
     REQUIRE(enviar_bytes(canal, otra_version));
     CHECK(se_cierra(canal, 5s));
   }
+  CHECK(esperar_que([&] { return servidor.cuantos(Evento::rechazo_saludo) == 1; }));
   CHECK(servidor.cuantos(Evento::rechazo_cifrado) == 0);
-  CHECK(servidor.cuantos(Evento::rechazo_saludo) == 0);
   Manual normal(servidor);
   CHECK(normal.presentarse("Ana"));
+}
+
+TEST_CASE("Cortar sin mandar nada, o con un saludo de prueba roto o a medias, cuenta una falla y lleva al bloqueo de la IP") {
+  auto opciones = opciones_de_prueba();
+  opciones.proteccion.fallas_para_bloquear = 2;
+  {
+    ServidorDePrueba servidor(opciones);
+    for (int i = 0; i < 3; ++i) {
+      const auto canal = ventrik::red::conectar(servidor.direccion(), 2s);
+      REQUIRE(canal.valido());
+      REQUIRE(enviar_bytes(canal, saludo_de_prueba()));
+      CHECK(se_cierra(canal, 5s));
+    }
+    CHECK_FALSE(esperar_que([&] { return servidor.cuantos(Evento::bloqueada) != 0; }, 300ms));
+    for (int i = 0; i < 2; ++i) {
+      auto canal = ventrik::red::conectar(servidor.direccion(), 2s);
+      REQUIRE(canal.valido());
+      canal = ventrik::red::Socket();
+      CHECK(esperar_que([&] { return servidor.cuantos(Evento::rechazo_cifrado) == i + 1; }));
+    }
+    CHECK(esperar_que([&] { return servidor.cuantos(Evento::bloqueada) == 1; }));
+  }
+  {
+    ServidorDePrueba servidor(opciones);
+    auto otra_version = saludo_de_prueba();
+    otra_version[1] = 2;
+    {
+      const auto canal = ventrik::red::conectar(servidor.direccion(), 2s);
+      REQUIRE(canal.valido());
+      REQUIRE(enviar_bytes(canal, otra_version));
+      CHECK(se_cierra(canal, 5s));
+    }
+    {
+      auto canal = ventrik::red::conectar(servidor.direccion(), 2s);
+      REQUIRE(canal.valido());
+      REQUIRE(enviar_bytes(canal, gsl::make_span(saludo_de_prueba()).first(10)));
+      CHECK_FALSE(se_cierra(canal, 300ms));
+      canal = ventrik::red::Socket();
+    }
+    CHECK(esperar_que([&] { return servidor.cuantos(Evento::rechazo_saludo) == 2; }));
+    CHECK(esperar_que([&] { return servidor.cuantos(Evento::bloqueada) == 1; }));
+    CHECK(servidor.cuantos(Evento::rechazo_cifrado) == 0);
+  }
+}
+
+TEST_CASE("Una conexión que no manda el primer byte a tiempo se vence y cuenta una falla") {
+  auto opciones = opciones_de_prueba();
+  opciones.proteccion.fallas_para_bloquear = 2;
+  opciones.tiempo_para_saludar = 300ms;
+  ServidorDePrueba servidor(opciones);
+  const auto una = ventrik::red::conectar(servidor.direccion(), 2s);
+  const auto otra = ventrik::red::conectar(servidor.direccion(), 2s);
+  REQUIRE(una.valido());
+  REQUIRE(otra.valido());
+  CHECK(se_cierra(una, 5s));
+  CHECK(se_cierra(otra, 5s));
+  CHECK(esperar_que([&] { return servidor.cuantos(Evento::tiempo_vencido) == 2; }));
+  CHECK(esperar_que([&] { return servidor.cuantos(Evento::bloqueada) == 1; }));
+}
+
+TEST_CASE("Con la configuración de red rota en la base el servidor no arranca, y arreglada sí") {
+  ConfigDeRed guardada;
+  guardada.solo_con_invitacion = true;
+  guardada.relays = {caminos_de_prueba::relay_de_prueba()};
+  const std::wstring archivo = base_de_prueba();
+  const auto guardar = [&] {
+    auto base = ventrik::servidor::Base::abrir(archivo, "General");
+    REQUIRE(base);
+    REQUIRE(base->guardar_config_de_red(guardada));
+  };
+  auto opciones = opciones_de_prueba();
+  opciones.archivo_base = archivo;
+  guardar();
+  { ServidorDePrueba bien(opciones); }
+  {
+    sqlite3* crudo = nullptr;
+    REQUIRE(sqlite3_open_v2(ventrik::a_utf8(archivo).c_str(), &crudo, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK);
+    const auto cerrar = gsl::finally([crudo] { sqlite3_close(crudo); });
+    REQUIRE(ventrik::servidor::ejecutar(crudo, "UPDATE relays SET relay = X'0102030405';"));
+  }
+  {
+    auto identidad = identidad_nueva();
+    opciones.escuchar = ventrik::red::Direccion{kLocal, 0};
+    opciones.nombre_general = "General";
+    ventrik::servidor::Servidor roto(identidad, opciones, [](Evento, const ventrik::red::Direccion&, const std::string&) {});
+    roto.clave_del_historial(ventrik::cifrado::copiar(clave_de_segundo_paso().bytes()));
+    roto.clave_del_segundo_paso(ventrik::cifrado::copiar(clave_de_segundo_paso().bytes()));
+    roto.clave_de_archivos(ventrik::cifrado::copiar(clave_de_segundo_paso().bytes()));
+    CHECK_FALSE(roto.escuchar());
+    CHECK_FALSE(roto.base_abierta());
+  }
+  guardar();
+  {
+    ServidorDePrueba bien(opciones);
+    Manual duena(bien);
+    REQUIRE(duena.presentarse("Ana", opciones.codigo_dueno));
+    duena.mandar(PedirConfigDeRed{});
+    const auto config = duena.esperar<ConfigDeRedDelServidor>();
+    REQUIRE(config);
+    CHECK(bytes_de(config->config) == bytes_de(guardada));
+  }
+  for (const auto* final : {L"", L"-wal", L"-shm"}) {
+    DeleteFileW((archivo + final).c_str());
+  }
 }
 
 TEST_CASE("Una conexión que empieza con otro byte binario se corta como un saludo roto") {

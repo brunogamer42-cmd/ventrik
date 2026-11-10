@@ -344,7 +344,7 @@ bool Servidor::escuchar() {
     protocolo::ConfigDeArchivos config_archivos;
     std::vector<ArchivoGuardado> archivos;
     std::string carpeta_archivos;
-    protocolo::ConfigDeRed config_red;
+    std::optional<protocolo::ConfigDeRed> config_red;
   };
   std::promise<Cargado> cargado;
   auto futuro = cargado.get_future();
@@ -407,11 +407,11 @@ bool Servidor::escuchar() {
   auto [canales, retencion, usuarios, nombre, contrasena, cifra, seguridad, segundos, llaves, sueltas, quitado, permitido,
         rehacer, bien, config_archivos, archivos, carpeta_archivos, config_red] = futuro.get();
   config_archivos_ = config_archivos;
-  config_red_ = std::move(config_red);
   contrasena_ = contrasena.empty() ? std::nullopt : leer_contrasena(contrasena);
-  if (!bien || !usuarios || !segundos || !llaves || !sueltas || (!contrasena.empty() && !contrasena_)) {
+  if (!bien || !usuarios || !segundos || !llaves || !sueltas || !config_red || (!contrasena.empty() && !contrasena_)) {
     return false;
   }
+  config_red_ = std::move(*config_red);
   for (const auto& suelta : *sueltas) {
     generaciones_sueltas_[suelta.clave] = suelta.generacion;
   }

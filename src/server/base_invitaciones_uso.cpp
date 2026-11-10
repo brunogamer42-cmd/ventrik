@@ -12,39 +12,46 @@ std::optional<std::uint32_t> Base::crear_invitacion(const InvitacionNueva& nueva
     return std::nullopt;
   }
   const std::uint64_t a = std::min(ahora_ms, kMaximoMs);
-  if ((nueva.vence_ms != 0 && nueva.vence_ms <= a) || nueva.creada_ms > kMaximoMs || nueva.vence_ms > kMaximoMs ||
-      invitaciones_activas(a) >= protocolo::kMaximoInvitaciones) {
+  const std::optional<std::size_t> activas = invitaciones_activas(a);
+  if (!activas || *activas >= protocolo::kMaximoInvitaciones || (nueva.vence_ms != 0 && nueva.vence_ms <= a) ||
+      nueva.creada_ms > kMaximoMs || nueva.vence_ms > kMaximoMs) {
     return std::nullopt;
   }
-  Consulta c(base_,
-             "INSERT INTO invitaciones(secreto, codigo, creador, creada, vence, usos_maximos, sin_contrasena, temporal,"
-             " un_solo_uso) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)");
-  c.bytes(1, nueva.secreto);
-  if (nueva.codigo) {
-    c.bytes(2, *nueva.codigo);
-  }
-  c.bytes(3, nueva.creador)
-      .entero(4, static_cast<std::int64_t>(nueva.creada_ms))
-      .entero(5, static_cast<std::int64_t>(nueva.vence_ms))
-      .entero(6, nueva.un_solo_uso ? 1 : static_cast<std::int64_t>(nueva.usos_maximos))
-      .entero(7, nueva.sin_contrasena ? 1 : 0)
-      .entero(8, nueva.temporal ? 1 : 0)
-      .entero(9, nueva.un_solo_uso ? 1 : 0);
-  if (c.paso() != SQLITE_DONE) {
+  if (!correr(Sentencia::marcar)) {
     return std::nullopt;
+  }
+  bool insertado = false;
+  {
+    Consulta c(base_,
+               "INSERT INTO invitaciones(secreto, codigo, creador, creada, vence, usos_maximos, sin_contrasena, temporal,"
+               " un_solo_uso) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)");
+    c.bytes(1, nueva.secreto);
+    if (nueva.codigo) {
+      c.bytes(2, *nueva.codigo);
+    }
+    c.bytes(3, nueva.creador)
+        .entero(4, static_cast<std::int64_t>(nueva.creada_ms))
+        .entero(5, static_cast<std::int64_t>(nueva.vence_ms))
+        .entero(6, nueva.un_solo_uso ? 1 : static_cast<std::int64_t>(nueva.usos_maximos))
+        .entero(7, nueva.sin_contrasena ? 1 : 0)
+        .entero(8, nueva.temporal ? 1 : 0)
+        .entero(9, nueva.un_solo_uso ? 1 : 0);
+    insertado = c.paso() == SQLITE_DONE;
   }
   const sqlite3_int64 id = sqlite3_last_insert_rowid(base_);
-  if (id < 1 || id > 4294967295ll) {
+  if (!insertado || id < 1 || id > 4294967295ll || !correr(Sentencia::soltar)) {
+    correr(Sentencia::volver);
+    correr(Sentencia::soltar);
     return std::nullopt;
   }
   return static_cast<std::uint32_t>(id);
 }
 
-bool Base::anular_invitacion(std::uint32_t id) {
+bool Base::anular_invitacion(std::uint32_t id, std::uint64_t ahora_ms) {
   if (!es_su_hilo()) {
     return false;
   }
-  const std::uint64_t cuando = std::max<std::uint64_t>(std::min(ahora_ms(), kMaximoMs), 1);
+  const std::uint64_t cuando = std::max<std::uint64_t>(std::min(ahora_ms, kMaximoMs), 1);
   Consulta c(base_, "UPDATE invitaciones SET anulada = ?2 WHERE id = ?1 AND anulada = 0");
   c.entero(1, static_cast<std::int64_t>(id)).entero(2, static_cast<std::int64_t>(cuando));
   return c.paso() == SQLITE_DONE && sqlite3_changes(base_) == 1;
@@ -64,19 +71,28 @@ ResultadoDeUso Base::usar_invitacion(const std::array<std::uint8_t, 32>& hmac, b
   std::int64_t vence = 0;
   std::int64_t usos_max = 0;
   std::int64_t usos = 0;
+  int paso = SQLITE_DONE;
   {
     Consulta c(base_, es_codigo ? "SELECT id, vence, usos_maximos, usos, anulada, sin_contrasena, temporal, un_solo_uso"
                                   " FROM invitaciones WHERE codigo = ?1"
                                 : "SELECT id, vence, usos_maximos, usos, anulada, sin_contrasena, temporal, un_solo_uso"
                                   " FROM invitaciones WHERE secreto = ?1");
     c.bytes(1, hmac);
-    if (c.paso() == SQLITE_ROW && c.columna_entero(4) == 0) {
-      leido = ResultadoDeUso{UsoDeInvitacion::usada, static_cast<std::uint32_t>(c.columna_entero(0)),
-                             c.columna_entero(5) != 0, c.columna_entero(6) != 0};
-      vence = c.columna_entero(1);
+    paso = c.paso();
+    if (paso == SQLITE_ROW && c.columna_entero(4) == 0) {
+      const std::int64_t id = c.columna_entero(0);
       usos_max = c.columna_entero(2);
       usos = c.columna_entero(3);
+      if (id >= 1 && id <= 4294967295ll && usos_max >= 0 && usos_max <= 65535 && usos >= 0) {
+        leido = ResultadoDeUso{UsoDeInvitacion::usada, static_cast<std::uint32_t>(id),
+                               c.columna_entero(5) != 0, c.columna_entero(6) != 0};
+        vence = c.columna_entero(1);
+      }
     }
+  }
+  if (paso != SQLITE_ROW && paso != SQLITE_DONE) {
+    deshacer();
+    return ResultadoDeUso{};
   }
   if (leido.uso == UsoDeInvitacion::usada && vence != 0 && vence <= static_cast<std::int64_t>(a)) {
     leido.uso = UsoDeInvitacion::vencida;

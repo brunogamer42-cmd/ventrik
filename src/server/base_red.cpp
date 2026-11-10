@@ -19,16 +19,17 @@ constexpr std::pair<const char*, bool protocolo::ConfigDeRed::*> kBooleanasDeRed
     {"solo_con_invitacion", &protocolo::ConfigDeRed::solo_con_invitacion}};
 }
 
-protocolo::ConfigDeRed Base::leer_config_de_red() {
+LecturaDeRed Base::leer_config_de_red() {
   if (!es_su_hilo()) {
-    return protocolo::ConfigDeRed{};
+    return LecturaDeRed{};
   }
   protocolo::ConfigDeRed leida;
+  int paso = 0;
   {
     Consulta consulta(base_,
                       "SELECT clave, valor FROM config WHERE clave IN ('red_puerto', 'red_upnp', 'red_usar_relay',"
                       " 'red_ocultar_ip', 'red_aparecer', 'red_publicas', 'solo_con_invitacion')");
-    while (consulta.paso() == SQLITE_ROW) {
+    while ((paso = consulta.paso()) == SQLITE_ROW) {
       const std::string clave = consulta.columna_texto(0);
       const std::int64_t valor = consulta.columna_entero(1);
       if (clave == "red_puerto" && valor >= 1024 && valor <= 65535) {
@@ -41,21 +42,39 @@ protocolo::ConfigDeRed Base::leer_config_de_red() {
         }
       }
     }
+    if (paso != SQLITE_DONE) {
+      return LecturaDeRed{};
+    }
   }
-  leida.placa = texto_guardado("red_placa");
+  {
+    Consulta consulta(base_, "SELECT valor FROM textos WHERE clave = 'red_placa'");
+    paso = consulta.paso();
+    if (paso == SQLITE_ROW) {
+      leida.placa = consulta.columna_texto(0);
+    } else if (paso != SQLITE_DONE) {
+      return LecturaDeRed{};
+    }
+  }
   {
     Consulta consulta(base_, "SELECT relay FROM relays ORDER BY orden LIMIT ?1");
     consulta.entero(1, static_cast<std::int64_t>(protocolo::kMaximoRelays));
-    while (consulta.paso() == SQLITE_ROW) {
+    while ((paso = consulta.paso()) == SQLITE_ROW) {
       protocolo::Lector lector(consulta.columna_blob(0));
       protocolo::RelayConocido relay;
       protocolo::leer_relay(lector, relay);
-      if (lector.ok() && lector.terminado()) {
-        leida.relays.push_back(std::move(relay));
+      if (!lector.ok() || !lector.terminado()) {
+        return LecturaDeRed{};
       }
+      leida.relays.push_back(std::move(relay));
+    }
+    if (paso != SQLITE_DONE) {
+      return LecturaDeRed{};
     }
   }
-  return protocolo::es_config_de_red_valida(leida) ? leida : protocolo::ConfigDeRed{};
+  if (!protocolo::es_config_de_red_valida(leida)) {
+    return LecturaDeRed{};
+  }
+  return leida;
 }
 
 bool Base::guardar_config_de_red(const protocolo::ConfigDeRed& config) {
