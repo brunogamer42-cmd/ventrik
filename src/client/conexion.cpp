@@ -115,6 +115,24 @@ bool interpretar_saludo(const protocolo::Marco& marco, const protocolo::Hola& ho
   return false;
 }
 
+bool tocar_llaves(protocolo::Presentarse& presentarse, const Presentacion& quien, std::uint16_t version,
+                  gsl::span<const std::uint8_t> huella, gsl::span<const std::uint8_t> valor) {
+  for (const LlaveRegistrada& llave : quien.llaves->llaves) {
+    presentarse.llave = protocolo::EntradaConLlave{llave.publica, llave.permiso, {}, {}};
+    const auto desafio = protocolo::desafio_de_llave(presentarse, version, huella, valor);
+    const auto tocada = desafio ? quien.tocar_llave(llave.id, *desafio) : std::nullopt;
+    if (tocada && tocada->datos.size() == protocolo::kBytesDatosDeLlave &&
+        cifrado::firma_de_llave_valida(llave.publica.algoritmo, tocada->firma.size())) {
+      std::copy(tocada->datos.begin(), tocada->datos.end(), presentarse.llave->datos.begin());
+      presentarse.llave->firma = tocada->firma;
+      return true;
+    }
+  }
+  return false;
+}
+
+}
+
 void interpretar_presentacion(const protocolo::Marco& marco, ResultadoConexion& resultado) {
   resultado.estado = EstadoConexion::rechazo_ilegible;
   if (marco.tipo == static_cast<std::uint16_t>(protocolo::TipoMensaje::presentado)) {
@@ -184,25 +202,19 @@ void interpretar_presentacion(const protocolo::Marco& marco, ResultadoConexion& 
     case protocolo::MotivoPresentacion::llave_clonada:
       resultado.estado = EstadoConexion::llave_clonada;
       break;
+    case protocolo::MotivoPresentacion::invitacion_invalida:
+      resultado.estado = EstadoConexion::invitacion_invalida;
+      break;
+    case protocolo::MotivoPresentacion::invitacion_vencida:
+      resultado.estado = EstadoConexion::invitacion_vencida;
+      break;
+    case protocolo::MotivoPresentacion::invitacion_gastada:
+      resultado.estado = EstadoConexion::invitacion_gastada;
+      break;
+    case protocolo::MotivoPresentacion::solo_con_invitacion:
+      resultado.estado = EstadoConexion::solo_con_invitacion;
+      break;
   }
-}
-
-bool tocar_llaves(protocolo::Presentarse& presentarse, const Presentacion& quien, std::uint16_t version,
-                  gsl::span<const std::uint8_t> huella, gsl::span<const std::uint8_t> valor) {
-  for (const LlaveRegistrada& llave : quien.llaves->llaves) {
-    presentarse.llave = protocolo::EntradaConLlave{llave.publica, llave.permiso, {}, {}};
-    const auto desafio = protocolo::desafio_de_llave(presentarse, version, huella, valor);
-    const auto tocada = desafio ? quien.tocar_llave(llave.id, *desafio) : std::nullopt;
-    if (tocada && tocada->datos.size() == protocolo::kBytesDatosDeLlave &&
-        cifrado::firma_de_llave_valida(llave.publica.algoritmo, tocada->firma.size())) {
-      std::copy(tocada->datos.begin(), tocada->datos.end(), presentarse.llave->datos.begin());
-      presentarse.llave->firma = tocada->firma;
-      return true;
-    }
-  }
-  return false;
-}
-
 }
 
 ResultadoConexion conectar(const red::Direccion& destino, const cifrado::Huella& huella,
@@ -440,5 +452,4 @@ ConexionAbierta::ConexionAbierta(std::unique_ptr<cifrado::ConfigTls> config, red
 ConexionAbierta::~ConexionAbierta() {
   tls_->cerrar();
 }
-
 }

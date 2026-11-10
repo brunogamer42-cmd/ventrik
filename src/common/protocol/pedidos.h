@@ -411,7 +411,7 @@ enum class MotivoNegado : std::uint8_t {
   demasiadas_invitaciones = 26,
   relay_lleno = 27,
 };
-constexpr MotivoNegado kUltimoMotivoNegado = MotivoNegado::demasiado_lento;
+constexpr MotivoNegado kUltimoMotivoNegado = MotivoNegado::relay_lleno;
 
 struct Negado {
   static constexpr TipoMensaje kTipo = TipoMensaje::negado;

@@ -80,6 +80,10 @@ enum class EstadoConexion {
   sin_llave,
   sin_equipo,
   error_interno,
+  invitacion_invalida,
+  invitacion_vencida,
+  invitacion_gastada,
+  solo_con_invitacion,
 };
 
 class ConexionAbierta {
@@ -125,5 +129,7 @@ std::unique_ptr<ConexionAbierta> abrir_conexion_de_archivos(const red::Direccion
                                                             const protocolo::Pase32& pase,
                                                             const OpcionesConexion& opciones,
                                                             std::uint8_t& pedazos_en_vuelo);
+
+void interpretar_presentacion(const protocolo::Marco& marco, ResultadoConexion& resultado);
 
 }

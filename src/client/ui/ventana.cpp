@@ -5,6 +5,8 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -18,7 +20,9 @@ struct IUnknown;
 #include "client/ui/dibujante.h"
 #include "client/ui/piezas.h"
 #include "client/ui/theme.h"
+#include "common/protocol/caminos.h"
 #include "common/sistema.h"
+#include "common/utf.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND ventana, UINT mensaje, WPARAM wparam,
                                                              LPARAM lparam);
@@ -554,13 +558,34 @@ std::unique_ptr<std::remove_pointer_t<HANDLE>, decltype(&CloseHandle)> ser_el_un
   return unico;
 }
 
-void mostrar_el_otro() {
+void mostrar_el_otro(const std::string& enlace) {
   const HWND otro = FindWindowW(kClase, nullptr);
   DWORD proceso = 0;
   if (otro != nullptr && GetWindowThreadProcessId(otro, &proceso) != 0) {
+    if (!enlace.empty()) {
+      COPYDATASTRUCT copia{};
+      copia.dwData = kCopiaEnlace;
+      copia.cbData = static_cast<DWORD>(enlace.size());
+      copia.lpData = const_cast<char*>(enlace.data());
+      DWORD_PTR respuesta = 0;
+      SendMessageTimeoutW(otro, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&copia), SMTO_ABORTIFHUNG, 2000, &respuesta);
+    }
     AllowSetForegroundWindow(proceso);
     PostMessageW(otro, WM_COMMAND, kOrdenAbrir, 0);
   }
+}
+
+std::optional<std::string> enlace_copiado(const COPYDATASTRUCT& copia) {
+  if (copia.dwData != kCopiaEnlace || copia.lpData == nullptr || copia.cbData == 0 ||
+      copia.cbData > static_cast<DWORD>(protocolo::kMaximoLargoDeEnlace)) {
+    return std::nullopt;
+  }
+  const char* desde = static_cast<const char*>(copia.lpData);
+  const std::string texto(desde, desde + copia.cbData);
+  if (texto.find('\0') != std::string::npos || !es_utf8_valido(texto)) {
+    return std::nullopt;
+  }
+  return texto;
 }
 
 void Ventana::ocultar() {
@@ -768,6 +793,24 @@ LRESULT CALLBACK Ventana::procesar(HWND ventana, UINT mensaje, WPARAM wparam, LP
         return 0;
       }
       break;
+    case WM_COPYDATA: {
+      if (yo == nullptr || lparam == 0) {
+        return FALSE;
+      }
+      std::optional<std::string> enlace = enlace_copiado(*reinterpret_cast<const COPYDATASTRUCT*>(lparam));
+      if (!enlace) {
+        return FALSE;
+      }
+      const DWORD ahora = GetTickCount();
+      if (!yo->ultimo_enlace_ms_ || ahora - *yo->ultimo_enlace_ms_ >= 1000) {
+        yo->ultimo_enlace_ms_ = ahora;
+        if (yo->al_recibir_enlace_) {
+          yo->al_recibir_enlace_(std::move(*enlace));
+        }
+        return TRUE;
+      }
+      return FALSE;
+    }
     case WM_GETMINMAXINFO:
       if (yo != nullptr) {
         RECT minimo = {0, 0, static_cast<LONG>(kAnchoMinimo * yo->escala_), static_cast<LONG>(kAltoMinimo * yo->escala_)};

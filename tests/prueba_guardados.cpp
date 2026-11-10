@@ -9,6 +9,7 @@
 
 #include "client/guardados.h"
 #include "common/protocol/bytes.h"
+#include "guardados_de_prueba.h"
 
 using ventrik::cifrado::Huella;
 using ventrik::cliente::armar_guardados;
@@ -46,6 +47,7 @@ Guardados ejemplo() {
 }
 
 std::vector<std::uint8_t> a_la_10(std::vector<std::uint8_t> bytes) {
+  bytes = prueba::a_la_11(bytes);
   bytes[4] = 10;
   bytes.resize(bytes.size() - 2);
   return bytes;
@@ -110,12 +112,12 @@ TEST_CASE("el archivo de servidores rechaza lo que no armó Ventrik") {
   marca[0] ^= 1;
   CHECK(leer_sin_tocar(marca) == LecturaGuardados::danados);
   auto version = bien;
-  version[4] = 12;
+  version[4] = 13;
   CHECK(leer_sin_tocar(version) == LecturaGuardados::version_nueva);
   version[4] = 0;
   CHECK(leer_sin_tocar(version) == LecturaGuardados::danados);
   auto puerto = bien;
-  puerto[23] = puerto[24] = 0;
+  puerto[24] = puerto[25] = 0;
   CHECK(leer_sin_tocar(puerto) == LecturaGuardados::danados);
   auto cantidad = bien;
   cantidad[18] = 3;
@@ -169,8 +171,8 @@ TEST_CASE("una lista de la versión 3 se lee sin silencio y con los volúmenes a
   CHECK(leidos.volumen_microfono == ventrik::cliente::kVolumenPorDefecto);
   CHECK(leidos.volumen_salida == ventrik::cliente::kVolumenPorDefecto);
   const auto nuevo = armar_guardados(leidos);
-  REQUIRE(nuevo.size() == escritor.datos().size() + 8);
-  CHECK(nuevo[4] == 11);
+  REQUIRE(nuevo.size() == escritor.datos().size() + 9);
+  CHECK(nuevo[4] == 12);
   CHECK(nuevo[9] == 0);
   CHECK(nuevo[10] == 100);
   CHECK(nuevo[11] == 100);
@@ -189,8 +191,8 @@ TEST_CASE("una lista de la versión 2 se lee con la tecla para hablar y la sensi
   CHECK_FALSE(leidos.por_voz);
   CHECK(leidos.sensibilidad == ventrik::cliente::kSensibilidadPorDefecto);
   const auto nuevo = armar_guardados(leidos);
-  REQUIRE(nuevo.size() == escritor.datos().size() + 10);
-  CHECK(nuevo[4] == 11);
+  REQUIRE(nuevo.size() == escritor.datos().size() + 11);
+  CHECK(nuevo[4] == 12);
   CHECK(nuevo[7] == 0);
   CHECK(nuevo[8] == ventrik::cliente::kSensibilidadPorDefecto);
 }
@@ -289,9 +291,9 @@ TEST_CASE("una lista de la versión 1 se lee con sus servidores y sin lo leído"
   CHECK(leidos.servidores[0].nombre == "Tano");
   CHECK(leidos.servidores[0].leidos.empty());
   const auto nuevo = armar_guardados(leidos);
-  REQUIRE(nuevo.size() == escritor.datos().size() + 38 + Huella::kBytes);
+  REQUIRE(nuevo.size() == escritor.datos().size() + 42 + Huella::kBytes);
   CHECK(leidos.servidores[0].original == viejo.huella);
-  CHECK(nuevo[4] == 11);
+  CHECK(nuevo[4] == 12);
   auto con_leidos = escritor.datos();
   con_leidos.push_back(0);
   CHECK(leer_sin_tocar(con_leidos) == LecturaGuardados::danados);
@@ -356,7 +358,7 @@ TEST_CASE("el volumen de cada persona se guarda por servidor y por nombre, hasta
   CHECK(leidos.servidores[1].personas[1].volumen == 150);
   CHECK(armar_guardados(leidos) == bytes);
   auto silenciada_mal = bytes;
-  silenciada_mal[silenciada_mal.size() - 2 - 17 - Huella::kBytes] = 2;
+  silenciada_mal[silenciada_mal.size() - 2 - 17 - Huella::kBytes - 3] = 2;
   CHECK(leer_sin_tocar(silenciada_mal) == LecturaGuardados::danados);
 
   std::vector<PersonaGuardada> personas;
@@ -567,7 +569,7 @@ TEST_CASE("los ajustes van por clave: se guardan en orden, se conservan los que 
   guardados.ajustes[900] = {1, 2, 3};
   const auto bytes = armar_guardados(guardados);
   REQUIRE_FALSE(bytes.empty());
-  CHECK(bytes[4] == 11);
+  CHECK(bytes[4] == 12);
   Guardados leidos;
   REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
   CHECK(leidos.ajustes == guardados.ajustes);
@@ -593,7 +595,7 @@ TEST_CASE("los ajustes van por clave: se guardan en orden, se conservan los que 
   CHECK(armar_guardados(fuera).empty());
 
   auto desordenado = bytes;
-  const std::size_t bloque = bytes.size() - (2 + 3 * 4 + 1 + 1 + 3 + 1 + 2);
+  const std::size_t bloque = bytes.size() - (2 + 3 * 4 + 1 + 1 + 3 + 1 + 2 + 1);
   REQUIRE(desordenado[bloque] == 3);
   std::swap(desordenado[bloque + 2], desordenado[bloque + 2 + 5]);
   CHECK(leer_sin_tocar(desordenado) == LecturaGuardados::danados);
@@ -723,7 +725,7 @@ TEST_CASE("programa.dat versión 10 guarda las transferencias a medias, hasta 8 
   guardados.a_medias = originales;
   const auto bytes = armar_guardados(guardados);
   REQUIRE_FALSE(bytes.empty());
-  CHECK(bytes[4] == 11);
+  CHECK(bytes[4] == 12);
   Guardados leidos;
   REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
   CHECK(armar_guardados(leidos) == bytes);
@@ -871,4 +873,219 @@ TEST_CASE("Las transferencias a medias se retoman solo con el mismo servidor, no
   REQUIRE(vacio.a_medias.size() == 1u);
   REQUIRE(vacio.a_medias[0].huella_servidor == otro_sin_atras.huella);
   REQUIRE(a_medias_de(vacio, mismo).empty());
+}
+
+namespace {
+using ventrik::protocolo::Camino;
+using ventrik::protocolo::RelayConocido;
+using ventrik::protocolo::TipoDeCamino;
+
+ventrik::cifrado::Huella::Bytes huella_llena(std::uint8_t valor) {
+  ventrik::cifrado::Huella::Bytes bytes{};
+  bytes.fill(valor);
+  return bytes;
+}
+
+RelayConocido relay(std::string nombre, std::uint32_t ip, std::uint8_t huella) {
+  RelayConocido conocido;
+  conocido.nombre = std::move(nombre);
+  conocido.camino.tipo = TipoDeCamino::ipv4;
+  conocido.camino.direccion = {ip, 7703};
+  conocido.huella = huella_llena(huella);
+  return conocido;
+}
+
+ventrik::red::Direccion direccion_v6(std::uint8_t ultimo, std::uint16_t puerto) {
+  ventrik::red::Direccion direccion;
+  direccion.familia = ventrik::red::Familia::ipv6;
+  direccion.ipv6 = {0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ultimo};
+  direccion.puerto = puerto;
+  return direccion;
+}
+
+Guardados con_red() {
+  Guardados guardados = ejemplo();
+  auto& caminos = guardados.servidores[0].caminos;
+  Camino directo;
+  directo.tipo = TipoDeCamino::ipv4;
+  directo.direccion = {0x0A000002, 7701};
+  Camino por_nombre;
+  por_nombre.tipo = TipoDeCamino::nombre;
+  por_nombre.direccion.puerto = 7700;
+  por_nombre.nombre = "casa.ejemplo.com";
+  Camino v6;
+  v6.tipo = TipoDeCamino::ipv6;
+  v6.direccion = direccion_v6(9, 7702);
+  caminos.directos = {directo, por_nombre, v6};
+  caminos.relay = relay("Relay de Tano", 0xC0A80001, 0x11);
+  guardados.servidores[1].direccion = direccion_v6(1, 7700);
+  guardados.relays = {relay("Relay de Tano", 0xC0A80001, 0x11), relay("", 0x08080808, 0x22)};
+  return guardados;
+}
+
+ventrik::cliente::BajadaRecordada bajada_de_prueba(const ServidorGuardado& servidor) {
+  ventrik::cliente::BajadaRecordada bajada;
+  bajada.servidor = servidor.direccion;
+  bajada.huella_servidor = servidor.huella;
+  bajada.archivo.fill(7);
+  bajada.tamano = 1000;
+  bajada.huella.fill(8);
+  bajada.ruta = "C:\\Descargas\\Ventrik\\foto.jpg";
+  return bajada;
+}
+
+ventrik::cliente::TransferenciaGuardada a_medias_de_prueba(const ServidorGuardado& servidor) {
+  ventrik::cliente::TransferenciaGuardada transferencia;
+  transferencia.servidor = servidor.direccion;
+  transferencia.subida = true;
+  transferencia.canal = 3;
+  transferencia.archivo.fill(4);
+  transferencia.numero.fill(5);
+  transferencia.nombre = "archivo.bin";
+  transferencia.tamano = 2000;
+  transferencia.ruta = "C:\\Descargas\\Ventrik\\archivo.bin";
+  transferencia.huella_servidor = servidor.huella;
+  return transferencia;
+}
+}
+
+TEST_CASE("programa.dat 12 guarda los caminos de cada servidor, las direcciones IPv6 y los relays conocidos") {
+  Guardados guardados = con_red();
+  guardados.a_medias = {a_medias_de_prueba(guardados.servidores[1])};
+  guardados.bajadas = {bajada_de_prueba(guardados.servidores[1])};
+  const auto bytes = armar_guardados(guardados);
+  REQUIRE_FALSE(bytes.empty());
+  CHECK(bytes[4] == 12);
+  Guardados leidos;
+  REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
+  CHECK(armar_guardados(leidos) == bytes);
+  REQUIRE(leidos.servidores.size() == 2);
+  const auto& caminos = leidos.servidores[0].caminos;
+  REQUIRE(caminos.directos.size() == 3);
+  CHECK(caminos.directos[0].tipo == TipoDeCamino::ipv4);
+  CHECK(caminos.directos[0].direccion == guardados.servidores[0].caminos.directos[0].direccion);
+  CHECK(caminos.directos[1].tipo == TipoDeCamino::nombre);
+  CHECK(caminos.directos[1].nombre == "casa.ejemplo.com");
+  CHECK(caminos.directos[1].direccion.puerto == 7700);
+  CHECK(caminos.directos[2].direccion == direccion_v6(9, 7702));
+  REQUIRE(caminos.relay);
+  CHECK(caminos.relay->nombre == "Relay de Tano");
+  CHECK(caminos.relay->huella == huella_llena(0x11));
+  CHECK(leidos.servidores[1].direccion == direccion_v6(1, 7700));
+  CHECK(leidos.servidores[1].caminos.directos.empty());
+  CHECK_FALSE(leidos.servidores[1].caminos.relay);
+  REQUIRE(leidos.a_medias.size() == 1);
+  CHECK(leidos.a_medias[0].servidor == direccion_v6(1, 7700));
+  REQUIRE(leidos.bajadas.size() == 1);
+  CHECK(leidos.bajadas[0].servidor == direccion_v6(1, 7700));
+  REQUIRE(leidos.relays.size() == 2);
+  CHECK(leidos.relays[0].nombre == "Relay de Tano");
+  CHECK(leidos.relays[0].camino.direccion == ventrik::red::Direccion{0xC0A80001, 7703});
+  CHECK(leidos.relays[1].nombre.empty());
+  CHECK(leidos.relays[1].huella == huella_llena(0x22));
+}
+
+TEST_CASE("Un programa.dat 11 se lee igual, sin caminos ni relays, y al guardar se escribe el 12") {
+  Guardados guardados = ejemplo();
+  guardados.a_medias = {a_medias_de_prueba(guardados.servidores[0])};
+  guardados.bajadas = {bajada_de_prueba(guardados.servidores[0])};
+  const auto actual = armar_guardados(guardados);
+  REQUIRE_FALSE(actual.empty());
+  const auto de_la_11 = prueba::a_la_11(actual);
+  CHECK(de_la_11.size() == actual.size() - (2 * 3 + 1 + 1 + 1));
+  Guardados leidos;
+  REQUIRE(leer_guardados(de_la_11, leidos) == LecturaGuardados::leidos);
+  CHECK(leidos.relays.empty());
+  for (const auto& servidor : leidos.servidores) {
+    CHECK(servidor.caminos.directos.empty());
+    CHECK_FALSE(servidor.caminos.relay);
+  }
+  REQUIRE(leidos.a_medias.size() == 1);
+  CHECK(leidos.a_medias[0].servidor == guardados.servidores[0].direccion);
+  REQUIRE(leidos.bajadas.size() == 1);
+  CHECK(leidos.bajadas[0].servidor == guardados.servidores[0].direccion);
+  CHECK(armar_guardados(leidos) == actual);
+  auto con_cola = de_la_11;
+  con_cola.push_back(0);
+  CHECK(leer_sin_tocar(con_cola) == LecturaGuardados::danados);
+}
+
+TEST_CASE("Los relays guardados son hasta 8, con nombre válido y sin huellas repetidas, y la red de cada servidor se valida") {
+  const auto armado = [](auto cambiar) {
+    Guardados guardados = con_red();
+    cambiar(guardados);
+    return !armar_guardados(guardados).empty();
+  };
+  CHECK(armado([](Guardados&) {}));
+  CHECK(armado([](Guardados& g) {
+    g.relays.clear();
+    for (std::uint8_t i = 1; i <= ventrik::protocolo::kMaximoRelays; ++i) {
+      g.relays.push_back(relay("R" + std::to_string(i), 0x08080800u + i, i));
+    }
+  }));
+  CHECK_FALSE(armado([](Guardados& g) {
+    g.relays.clear();
+    for (std::uint8_t i = 1; i <= ventrik::protocolo::kMaximoRelays + 1; ++i) {
+      g.relays.push_back(relay("R" + std::to_string(i), 0x08080800u + i, i));
+    }
+  }));
+  CHECK_FALSE(armado([](Guardados& g) { g.relays[1].huella = g.relays[0].huella; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.relays[0].nombre = " Relay"; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.relays[0].nombre = "a\nb"; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[1].direccion.zona = 3; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[1].direccion.ipv6 = {}; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[1].direccion.puerto = 0; }));
+  CHECK_FALSE(armado([](Guardados& g) {
+    g.servidores[0].caminos.directos.resize(ventrik::protocolo::kMaximoCaminosDirectos + 1,
+                                            g.servidores[0].caminos.directos[0]);
+  }));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[0].caminos.directos[1].nombre = "localhost"; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[0].caminos.relay->nombre = " Relay"; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.a_medias = {a_medias_de_prueba(g.servidores[1])}; g.a_medias[0].servidor.zona = 2; }));
+
+  Guardados sin_relays = con_red();
+  sin_relays.relays.clear();
+  auto bytes = armar_guardados(sin_relays);
+  REQUIRE_FALSE(bytes.empty());
+  REQUIRE(bytes.back() == 0);
+  const auto con = [&](const std::vector<std::uint8_t>& huellas) {
+    auto copia = bytes;
+    copia.back() = static_cast<std::uint8_t>(huellas.size());
+    std::uint32_t ip = 0x08080800u;
+    for (const std::uint8_t huella : huellas) {
+      ventrik::protocolo::Escritor escritor;
+      ventrik::protocolo::escribir_relay(escritor, relay("Relay", ++ip, huella));
+      REQUIRE(escritor.ok());
+      copia.insert(copia.end(), escritor.datos().begin(), escritor.datos().end());
+    }
+    return copia;
+  };
+  Guardados ocho;
+  CHECK(leer_guardados(con({1, 2, 3, 4, 5, 6, 7, 8}), ocho) == LecturaGuardados::leidos);
+  CHECK(ocho.relays.size() == ventrik::protocolo::kMaximoRelays);
+  CHECK(leer_sin_tocar(con({1, 2, 3, 4, 5, 6, 7, 8, 9})) == LecturaGuardados::danados);
+  CHECK(leer_sin_tocar(con({1, 1})) == LecturaGuardados::danados);
+}
+
+TEST_CASE("Los ajustes de red: usar el relay viene prendido y buscar en la red local al abrir, apagado; solo valen 0 o 1") {
+  using ventrik::cliente::Ajuste;
+  CHECK(static_cast<int>(Ajuste::usar_relay) == 94);
+  CHECK(static_cast<int>(Ajuste::buscar_red_local_al_abrir) == 95);
+  CHECK(ventrik::cliente::kUsarRelayDeFabrica == 1);
+  CHECK(ventrik::cliente::kBuscarRedLocalDeFabrica == 0);
+  Guardados guardados = ejemplo();
+  CHECK(ventrik::cliente::ajuste_o(guardados, Ajuste::usar_relay, ventrik::cliente::kUsarRelayDeFabrica) == 1);
+  CHECK(ventrik::cliente::ajuste_o(guardados, Ajuste::buscar_red_local_al_abrir,
+                                   ventrik::cliente::kBuscarRedLocalDeFabrica) == 0);
+  for (const Ajuste ajuste : {Ajuste::usar_relay, Ajuste::buscar_red_local_al_abrir}) {
+    Guardados copia = guardados;
+    ventrik::cliente::poner_ajuste(copia, ajuste, 1);
+    const auto bytes = armar_guardados(copia);
+    REQUIRE_FALSE(bytes.empty());
+    Guardados leidos;
+    REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
+    CHECK(ventrik::cliente::ajuste_u8(leidos, ajuste) == std::optional<std::uint8_t>(1));
+    ventrik::cliente::poner_ajuste(copia, ajuste, 2);
+    CHECK(armar_guardados(copia).empty());
+  }
 }

@@ -7,6 +7,7 @@
 #include <doctest/doctest.h>
 
 #include "client/guardados.h"
+#include "guardados_de_prueba.h"
 
 using ventrik::cifrado::Huella;
 using ventrik::cliente::armar_guardados;
@@ -68,7 +69,7 @@ TEST_CASE("programa.dat versión 11 recuerda los archivos bajados, y uno de la 1
   REQUIRE(guardados.bajadas.size() == 3u);
   const auto bytes = armar_guardados(guardados);
   REQUIRE_FALSE(bytes.empty());
-  CHECK(bytes[4] == 11);
+  CHECK(bytes[4] == 12);
   Guardados leidos;
   REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
   CHECK(armar_guardados(leidos) == bytes);
@@ -90,17 +91,21 @@ TEST_CASE("programa.dat versión 11 recuerda los archivos bajados, y uno de la 1
   Guardados sin;
   sin.servidores = {primero};
   const auto actual = armar_guardados(sin);
-  REQUIRE(actual.size() > 2);
-  CHECK(actual[actual.size() - 2] == 0);
-  CHECK(actual.back() == 0);
-  auto de_la_10 = actual;
+  const auto de_la_11 = prueba::a_la_11(actual);
+  REQUIRE(de_la_11.size() > 2);
+  CHECK(de_la_11[de_la_11.size() - 2] == 0);
+  CHECK(de_la_11.back() == 0);
+  Guardados de_la_11_leido;
+  REQUIRE(leer_guardados(de_la_11, de_la_11_leido) == LecturaGuardados::leidos);
+  CHECK(armar_guardados(de_la_11_leido) == actual);
+  auto de_la_10 = de_la_11;
   de_la_10[4] = 10;
   de_la_10.resize(de_la_10.size() - 2);
   Guardados viejo;
   REQUIRE(leer_guardados(de_la_10, viejo) == LecturaGuardados::leidos);
   CHECK(viejo.bajadas.empty());
   CHECK(armar_guardados(viejo) == actual);
-  auto de_la_10_con_cola = actual;
+  auto de_la_10_con_cola = de_la_11;
   de_la_10_con_cola[4] = 10;
   CHECK(leer(de_la_10_con_cola) == LecturaGuardados::danados);
 }

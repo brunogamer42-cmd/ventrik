@@ -109,7 +109,7 @@ TEST_CASE("Los mensajes de archivos con valores fuera de rango no se escriben ni
   CHECK_FALSE(se_escribe(ConexionDeArchivos{0}));
   CHECK_FALSE(se_escribe(ConexionDeArchivos{9}));
   CHECK_FALSE(se_escribe(Rechazada{0, static_cast<MotivoNegado>(0)}));
-  CHECK_FALSE(se_escribe(Rechazada{0, static_cast<MotivoNegado>(22)}));
+  CHECK_FALSE(se_escribe(Rechazada{0, static_cast<MotivoNegado>(28)}));
   CHECK_FALSE(se_escribe(PedirBaseDeVirus{0, static_cast<BaseDeVirus>(3), 0}));
   CHECK_FALSE(se_escribe(BajadaAceptada{0, 10, {}, kBytesPedazo}));
   CHECK_FALSE(se_escribe(BajadaAceptada{0, 0, {}, 0}));
@@ -122,7 +122,7 @@ TEST_CASE("Los mensajes de archivos con valores fuera de rango no se escriben ni
   pedazo[13] = 0;
   CHECK_FALSE(leer_mensaje<Pedazo>(pedazo));
   auto rechazada = en_bytes(Rechazada{0, MotivoNegado::sin_permiso});
-  rechazada.back() = 22;
+  rechazada.back() = 28;
   CHECK_FALSE(leer_mensaje<Rechazada>(rechazada));
   auto base = en_bytes(PedirBaseDeVirus{0, BaseDeVirus::principal, 0});
   base[4] = 3;
@@ -227,8 +227,8 @@ TEST_CASE("Los mensajes de control de archivos van y vuelven y rechazan lo fuera
   for (const std::uint16_t tipo : std::initializer_list<std::uint16_t>{65, 70, 73, 80, 91}) {
     CHECK_FALSE(es_pedido(tipo));
   }
-  CHECK(leer_mensaje<Negado>(Bytes{14, 0, 21}));
-  CHECK_FALSE(leer_mensaje<Negado>(Bytes{14, 0, 22}));
+  CHECK(leer_mensaje<Negado>(Bytes{14, 0, 27}));
+  CHECK_FALSE(leer_mensaje<Negado>(Bytes{14, 0, 28}));
   CHECK(leer_mensaje<Negado>(Bytes{62, 0, 4}));
   CHECK_FALSE(leer_mensaje<Negado>(Bytes{70, 0, 1}));
 }

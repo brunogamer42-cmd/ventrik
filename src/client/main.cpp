@@ -1,6 +1,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <windows.h>
@@ -9,6 +10,7 @@
 #include "client/ui/programa.h"
 #include "common/archivos.h"
 #include "common/proceso.h"
+#include "common/protocol/caminos.h"
 #include "common/textos.h"
 #include "common/utf.h"
 
@@ -42,12 +44,25 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int como_mostrar) {
   std::wstring registro;
   std::wstring carpeta;
   std::vector<std::wstring_view> resto;
+  std::string enlace;
   for (int i = 1; argumentos && i < cantidad; ++i) {
     const std::wstring_view opcion = argumentos.get()[i];
     if (opcion == L"--registro" && i + 1 < cantidad) {
       registro = argumentos.get()[++i];
     } else if (opcion == L"--carpeta" && i + 1 < cantidad) {
       carpeta = argumentos.get()[++i];
+    } else if (opcion == L"--enlace") {
+      std::string juntado;
+      for (int j = i + 1; j < cantidad; ++j) {
+        if (j > i + 1) {
+          juntado.push_back(' ');
+        }
+        juntado += ventrik::a_utf8(argumentos.get()[j]);
+      }
+      if (juntado.size() <= static_cast<std::size_t>(ventrik::protocolo::kMaximoLargoDeEnlace)) {
+        enlace = std::move(juntado);
+      }
+      break;
     } else {
       resto.emplace_back(opcion);
     }
@@ -63,5 +78,5 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int como_mostrar) {
       }
     }
   }
-  return ventrik::ui::abrir_programa(idioma, titulo, como_mostrar, carpeta, entrar, registro);
+  return ventrik::ui::abrir_programa(idioma, titulo, como_mostrar, carpeta, entrar, registro, std::move(enlace));
 }

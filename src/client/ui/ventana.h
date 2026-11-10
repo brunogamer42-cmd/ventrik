@@ -19,6 +19,7 @@ constexpr UINT kMensajeNovedades = WM_APP + 1;
 constexpr UINT kMensajeBandeja = WM_APP + 2;
 constexpr UINT_PTR kOrdenAbrir = 1001;
 constexpr UINT_PTR kOrdenSalir = 1002;
+constexpr ULONG_PTR kCopiaEnlace = 0x564B454E;
 
 struct UsoVentana {
   std::map<UINT, std::uint32_t> mensajes;
@@ -54,7 +55,8 @@ bool pide_cuadros(UINT mensaje, WPARAM tecla, LPARAM datos, bool escribiendo, st
 DWORD espera_entre_cuadros(double ultimo_ms);
 bool tapa_el_monitor(const RECT& ventana, const RECT& monitor, LONG estilo, LONG extendido);
 std::unique_ptr<std::remove_pointer_t<HANDLE>, decltype(&CloseHandle)> ser_el_unico();
-void mostrar_el_otro();
+void mostrar_el_otro(const std::string& enlace);
+std::optional<std::string> enlace_copiado(const COPYDATASTRUCT& copia);
 
 class Ventana {
  public:
@@ -78,6 +80,7 @@ class Ventana {
   int correr(const std::function<bool()>& atender, const std::function<void()>& dibujar);
   void al_terminar_la_sesion(std::function<void()> terminar) { al_terminar_ = std::move(terminar); }
   void antes_de_salir(std::function<bool()> preguntar) { antes_de_salir_ = std::move(preguntar); }
+  void al_recibir_enlace(std::function<void(std::string)> recibir) { al_recibir_enlace_ = std::move(recibir); }
   void bandeja(bool al_cerrar, bool al_minimizar, std::wstring abrir, std::wstring salir);
   void ocultar();
 
@@ -113,6 +116,8 @@ class Ventana {
   UINT alto_nuevo_ = 0;
   std::function<void()> al_terminar_;
   std::function<bool()> antes_de_salir_;
+  std::function<void(std::string)> al_recibir_enlace_;
+  std::optional<DWORD> ultimo_enlace_ms_;
   bool preguntando_ = false;
   bool cerrar_a_bandeja_ = false;
   bool minimizar_a_bandeja_ = false;
