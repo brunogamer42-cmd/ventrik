@@ -158,7 +158,7 @@ void ping_contestado(MedidaDePing& medida, std::uint64_t marca, Instante ahora, 
 std::optional<std::uint32_t> demora_de_la_vuelta(MedidaDePing& medida, Instante ahora, std::uint32_t techo_ms,
                                                  std::uint32_t sin_respuesta_maximo);
 std::uint32_t percentil_de(std::vector<std::uint32_t> valores, std::uint32_t por_ciento);
-std::uint32_t demora_por_ip(std::vector<std::pair<std::uint32_t, std::uint32_t>> demoras, std::uint32_t por_ciento);
+std::uint32_t demora_por_ip(std::vector<std::pair<IpDeTope, std::uint32_t>> demoras, std::uint32_t por_ciento);
 
 class Servidor {
  public:
@@ -169,6 +169,8 @@ class Servidor {
 
   bool escuchar();
   std::uint16_t puerto() const { return puerto_; }
+  bool falta_la_placa() const { return falta_la_placa_; }
+  red::TipoDePlaca tipo_de_placa() const { return tipo_de_placa_; }
   bool base_abierta() const { return !canales_.empty(); }
   bool tiene_dueno() const;
   void codigo_para_reclamar(std::optional<cifrado::CodigoDueno> codigo) { opciones_.codigo_dueno = codigo; }
@@ -203,7 +205,7 @@ class Servidor {
   };
   enum class PrimerByte { esperar, tls, cerrar };
 
-  void aceptar_nuevas();
+  void aceptar_nuevas(const red::Socket& escucha);
   void avanzar(Conexion& conexion);
   void atender(Conexion& conexion, const protocolo::Marco& marco);
   void atender_hola(Conexion& conexion, const protocolo::Marco& marco);
@@ -262,8 +264,8 @@ class Servidor {
                                std::optional<cifrado::Secreto> contrasena);
   void comprobar_contrasena(Conexion& conexion, protocolo::Presentarse presentacion, cifrado::Secreto contrasena);
   void terminar_comprobaciones();
-  std::uint16_t segundos_de_espera(std::uint32_t ip, const ClaveDeUsuario& clave) const;
-  std::uint16_t anotar_fallo(std::uint32_t ip, const ClaveDeUsuario& clave);
+  std::uint16_t segundos_de_espera(IpDeTope ip, const ClaveDeUsuario& clave) const;
+  std::uint16_t anotar_fallo(IpDeTope ip, const ClaveDeUsuario& clave);
   bool admitir_identidad(Conexion& conexion, const protocolo::Presentarse& presentacion,
                          std::vector<Registrado>::iterator& yo, bool reclama, bool& nueva);
   bool desalojar_una();
@@ -278,7 +280,7 @@ class Servidor {
   void difundir_chat(const protocolo::MensajeChat& mensaje);
   void avisar_novedades();
   void quitar_terminadas();
-  void atender_udp();
+  void atender_udp(const red::Socket& udp);
   void renovar_claves();
   bool enviar_pendiente(Conexion& conexion);
   void revisar_lo_recibido(Conexion& conexion);
@@ -309,6 +311,8 @@ class Servidor {
   void atender_red(Instante ahora);
   DatosParaRedLocal datos_para_red_local() const;
   std::vector<red::Direccion> direcciones_de_relays() const;
+  bool abrir_sockets();
+  const red::Socket& udp_para(const red::Direccion& destino) const;
   void crear_invitacion(Conexion& conexion, const protocolo::Marco& marco);
   void pedir_invitaciones(Conexion& conexion, const protocolo::Marco& marco);
   void anular_invitacion(Conexion& conexion, const protocolo::Marco& marco);
@@ -330,9 +334,14 @@ class Servidor {
   VersionPrograma programa_minimo_fijo_;
   red::Socket escucha_;
   red::Socket udp_;
+  red::Socket escucha_otra_;
+  red::Socket udp_otra_;
   red::Despertador despertador_;
   std::unique_ptr<Voz> voz_;
   std::uint16_t puerto_ = 0;
+  red::Familia familia_principal_ = red::Familia::ipv4;
+  bool falta_la_placa_ = false;
+  red::TipoDePlaca tipo_de_placa_ = red::TipoDePlaca::comun;
   std::vector<std::unique_ptr<Conexion>> conexiones_;
   std::chrono::steady_clock::time_point aceptar_desde_{};
   std::chrono::steady_clock::time_point revisar_voz_en_{};
@@ -343,7 +352,7 @@ class Servidor {
   std::uint32_t proximo_id_ = 1;
   std::vector<Registrado> registrados_;
   std::map<ClaveDeUsuario, std::uint32_t> generaciones_sueltas_;
-  std::map<std::uint32_t, std::pair<std::chrono::steady_clock::time_point, int>> nuevas_por_ip_;
+  std::map<IpDeTope, std::pair<std::chrono::steady_clock::time_point, int>> nuevas_por_ip_;
   std::pair<std::chrono::steady_clock::time_point, int> nuevas_en_total_{};
   std::chrono::steady_clock::time_point proxima_limpieza_{};
   std::optional<ContrasenaGuardada> contrasena_;
@@ -357,7 +366,7 @@ class Servidor {
   std::uint64_t version_contrasena_ = 0;
   std::uint64_t version_config_ = 0;
   std::uint64_t proxima_marca_ = 0;
-  std::map<std::uint32_t, Espera> esperas_por_ip_;
+  std::map<IpDeTope, Espera> esperas_por_ip_;
   std::map<ClaveDeUsuario, Espera> esperas_por_clave_;
   std::string nombre_;
   std::uint64_t proximo_mensaje_sin_guardar_ = 1;

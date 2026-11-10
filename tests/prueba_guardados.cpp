@@ -1117,3 +1117,66 @@ TEST_CASE("Una IPv4 metida en IPv6 no se guarda así: recordar y buscar_guardado
   mapeada.ipv6[15] = 0x98;
   CHECK(ventrik::cliente::buscar_guardado(guardados, mapeada) == nullptr);
 }
+
+TEST_CASE("Los caminos y los relays se revisan como al escribir, y al recordar se sacan los que no se pueden guardar") {
+  const auto armado = [](auto cambiar) {
+    Guardados guardados = con_red();
+    cambiar(guardados);
+    return !armar_guardados(guardados).empty();
+  };
+  CHECK(armado([](Guardados&) {}));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[0].caminos.directos[0].direccion.ipv4 = 0; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[0].caminos.directos[0].direccion.ipv4 = 0xFFFFFFFF; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[0].caminos.directos[0].direccion.ipv4 = 0xE0000001; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[0].caminos.directos[0].direccion.puerto = 0; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[0].caminos.directos[1].direccion.puerto = 0; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[0].caminos.directos[2].direccion.ipv6 = {}; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[0].caminos.directos[2].direccion.ipv6[0] = 0xFF; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[0].caminos.directos[2].tipo = TipoDeCamino::ipv4; }));
+  CHECK_FALSE(armado([](Guardados& g) {
+    g.servidores[0].caminos.directos[2].direccion.ipv6 = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 8, 8, 8, 8};
+  }));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[0].caminos.directos[1] = g.servidores[0].caminos.directos[0]; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[0].caminos.relay->huella = {}; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.servidores[0].caminos.relay->camino.direccion.ipv4 = 0; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.relays[1].huella = {}; }));
+  CHECK_FALSE(armado([](Guardados& g) { g.relays[1].camino.direccion.ipv4 = 0xE0000001; }));
+
+  Guardados sin_relays = con_red();
+  sin_relays.relays.clear();
+  const auto bytes = armar_guardados(sin_relays);
+  REQUIRE_FALSE(bytes.empty());
+  REQUIRE(bytes.back() == 0);
+  const auto con_relay = [&](const RelayConocido& uno) {
+    auto copia = bytes;
+    copia.back() = 1;
+    ventrik::protocolo::Escritor escritor;
+    ventrik::protocolo::escribir_relay(escritor, uno);
+    REQUIRE(escritor.ok());
+    copia.insert(copia.end(), escritor.datos().begin(), escritor.datos().end());
+    return copia;
+  };
+  Guardados bueno;
+  CHECK(leer_guardados(con_relay(relay("Relay", 0x08080808, 1)), bueno) == LecturaGuardados::leidos);
+  CHECK(leer_sin_tocar(con_relay(relay("Relay", 0x08080808, 0))) == LecturaGuardados::danados);
+  CHECK(leer_sin_tocar(con_relay(relay("Relay", 0, 1))) == LecturaGuardados::danados);
+  CHECK(leer_sin_tocar(con_relay(relay("Relay", 0xFFFFFFFF, 1))) == LecturaGuardados::danados);
+  CHECK(leer_sin_tocar(con_relay(relay("Relay", 0xE0000001, 1))) == LecturaGuardados::danados);
+
+  Guardados guardados = con_red();
+  ServidorGuardado servidor = guardados.servidores[0];
+  const auto buenos = servidor.caminos.directos;
+  Camino malo;
+  malo.tipo = TipoDeCamino::ipv4;
+  malo.direccion = {0, 7700};
+  servidor.caminos.directos = {malo, buenos[0], buenos[0], buenos[1], buenos[2]};
+  servidor.caminos.relay->huella = {};
+  REQUIRE(ventrik::cliente::recordar(guardados, servidor));
+  const auto& recordado = guardados.servidores[0];
+  REQUIRE(recordado.caminos.directos.size() == 3);
+  CHECK(recordado.caminos.directos[0].direccion == buenos[0].direccion);
+  CHECK(recordado.caminos.directos[1].nombre == "casa.ejemplo.com");
+  CHECK(recordado.caminos.directos[2].direccion == direccion_v6(9, 7702));
+  CHECK_FALSE(recordado.caminos.relay);
+  CHECK_FALSE(armar_guardados(guardados).empty());
+}

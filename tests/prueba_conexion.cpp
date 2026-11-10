@@ -602,3 +602,27 @@ TEST_CASE("El bit de pantalla queda reservado: ni el programa ni el servidor lo 
   CHECK((ventrik::cliente::OpcionesConexion{}.hola.funciones & ventrik::protocolo::kFuncionPantalla) == 0);
   CHECK((ventrik::servidor::Opciones{}.protocolo.funciones & ventrik::protocolo::kFuncionPantalla) == 0);
 }
+
+TEST_CASE("Si la primera direccion no contesta, el programa entra por otra y dice por cual") {
+  ServidorDePrueba servidor;
+  ventrik::red::Direccion cerrada;
+  {
+    const auto ocupado = ventrik::red::escuchar(ventrik::red::Direccion{kLocal, 0});
+    REQUIRE(ocupado.valido());
+    const auto donde = ventrik::red::direccion_local(ocupado);
+    REQUIRE(donde);
+    cerrada = *donde;
+  }
+  ventrik::cliente::OpcionesConexion opciones;
+  opciones.otras = {servidor.direccion()};
+  const auto por_la_otra = entrar(cerrada, servidor.huella(), opciones);
+  REQUIRE(por_la_otra.estado == EstadoConexion::conectado);
+  CHECK(por_la_otra.destino == servidor.direccion());
+  opciones.otras = {cerrada};
+  const auto por_la_primera = entrar(servidor.direccion(), servidor.huella(), opciones);
+  REQUIRE(por_la_primera.estado == EstadoConexion::conectado);
+  CHECK(por_la_primera.destino == servidor.direccion());
+  opciones.otras = {};
+  const auto sin_ninguna = entrar(cerrada, servidor.huella(), opciones);
+  CHECK(sin_ninguna.estado == EstadoConexion::sin_respuesta);
+}

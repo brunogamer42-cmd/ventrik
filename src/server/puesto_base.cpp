@@ -487,7 +487,7 @@ void Puesto::marcar_por_borrar(const std::vector<protocolo::IdArchivo>& ids) {
   }
 }
 
-bool Puesto::abrir(std::uint32_t conexion, std::uint32_t control, const ClaveDeUsuario& clave, std::uint32_t ip,
+bool Puesto::abrir(std::uint32_t conexion, std::uint32_t control, const ClaveDeUsuario& clave, IpDeTope ip,
                    PermisoDeArchivos permiso, Instante ahora) {
   const auto misma_ip = static_cast<std::size_t>(std::count_if(
       conexiones_.begin(), conexiones_.end(), [ip](const auto& otra) { return otra.second.ip == ip; }));
@@ -708,7 +708,7 @@ Puesto::Transferencia* Puesto::buscar(Conexion& conexion, std::uint32_t numero) 
   return encontrada == conexion.transferencias.end() ? nullptr : &*encontrada;
 }
 
-std::size_t Puesto::contar(bool subidas, const ClaveDeUsuario* clave, const std::uint32_t* ip) const {
+std::size_t Puesto::contar(bool subidas, const ClaveDeUsuario* clave, const IpDeTope* ip) const {
   std::size_t cuantas = 0;
   for (const auto& [id, conexion] : conexiones_) {
     if ((clave != nullptr && conexion.clave != *clave) || (ip != nullptr && conexion.ip != *ip)) {

@@ -43,8 +43,9 @@ ventrik::servidor::Opciones opciones_de_prueba() {
 
 class Manual {
  public:
-  explicit Manual(const ServidorDePrueba& servidor)
-      : config_(ventrik::cifrado::ConfigTls::para_programa()), canal_(ventrik::red::conectar(servidor.direccion(), 2s)) {
+  explicit Manual(const ServidorDePrueba& servidor) : Manual(servidor, servidor.direccion()) {}
+  Manual(const ServidorDePrueba& servidor, const ventrik::red::Direccion& destino)
+      : config_(ventrik::cifrado::ConfigTls::para_programa()), canal_(ventrik::red::conectar(destino, 2s)) {
     REQUIRE(config_);
     REQUIRE(canal_.valido());
     tls_ = std::make_unique<ventrik::cifrado::SesionTls>(*config_, canal_.get());
@@ -561,4 +562,88 @@ TEST_CASE("Los datagramas que empiezan con 8 ceros no llegan a la voz ni rompen 
   ana.mandar(PedirConfigDeRed{});
   CHECK(ana.negado_de(TipoMensaje::pedir_config_de_red));
   CHECK(servidor.cuantos(Evento::voz_conectada) == 0);
+}
+
+TEST_CASE("Un corte abrupto antes del primer byte no cuenta como falla") {
+  auto opciones = opciones_de_prueba();
+  opciones.proteccion.fallas_para_bloquear = 2;
+  ServidorDePrueba servidor(opciones);
+  for (int i = 0; i < 4; ++i) {
+    auto canal = ventrik::red::conectar(servidor.direccion(), 2s);
+    REQUIRE(canal.valido());
+    const linger corte{1, 0};
+    REQUIRE(setsockopt(static_cast<SOCKET>(canal.get()), SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&corte),
+                       sizeof(corte)) == 0);
+    canal = ventrik::red::Socket();
+  }
+  CHECK_FALSE(esperar_que([&] {
+    return servidor.cuantos(Evento::bloqueada) != 0 || servidor.cuantos(Evento::rechazo_cifrado) != 0;
+  }, 500ms));
+  Manual normal(servidor);
+  CHECK(normal.presentarse("Ana"));
+}
+
+TEST_CASE("En modo local el servidor atiende por 127.0.0.1 y por ::1 en el mismo puerto") {
+  for (const auto& donde : {ventrik::red::Direccion{kLocal, 0}, local_ipv6(0)}) {
+    CAPTURE(static_cast<int>(donde.familia));
+    ServidorDePrueba servidor(opciones_de_prueba(), nullptr, donde);
+    const std::uint16_t puerto = servidor.direccion().puerto;
+    Manual por_ipv4(servidor, ventrik::red::Direccion{kLocal, puerto});
+    CHECK(por_ipv4.presentarse("Ana"));
+    Manual por_ipv6(servidor, local_ipv6(puerto));
+    CHECK(por_ipv6.presentarse("Beto"));
+  }
+}
+
+TEST_CASE("Con la otra familia ocupada, como en una XP sin IPv6, el servidor arranca solo con la suya") {
+  const auto en = [](std::uint16_t puerto, bool ipv6) {
+    return ipv6 ? local_ipv6(puerto) : ventrik::red::Direccion{kLocal, puerto};
+  };
+  for (const bool principal_ipv6 : {false, true}) {
+    CAPTURE(principal_ipv6);
+    std::uint16_t puerto = 0;
+    ventrik::red::Socket ocupado;
+    for (int intento = 0; intento < 8 && !ocupado.valido(); ++intento) {
+      const auto libre = ventrik::red::escuchar(en(0, principal_ipv6));
+      REQUIRE(libre.valido());
+      const auto local = ventrik::red::direccion_local(libre);
+      REQUIRE(local);
+      puerto = local->puerto;
+      ocupado = ventrik::red::escuchar(en(puerto, !principal_ipv6));
+    }
+    REQUIRE(ocupado.valido());
+    ServidorDePrueba servidor(opciones_de_prueba(), nullptr, en(puerto, principal_ipv6));
+    CHECK(servidor.direccion().puerto == puerto);
+    Manual propia(servidor);
+    CHECK(propia.presentarse("Ana"));
+  }
+}
+
+TEST_CASE("Una placa que no existe da un error claro y el servidor no abre nada") {
+  ConfigDeRed guardada;
+  guardada.placa = "{00000000-0000-0000-0000-000000000000}";
+  const std::wstring archivo = base_de_prueba();
+  {
+    auto base = ventrik::servidor::Base::abrir(archivo, "General");
+    REQUIRE(base);
+    REQUIRE(base->guardar_config_de_red(guardada));
+  }
+  auto opciones = opciones_de_prueba();
+  opciones.archivo_base = archivo;
+  opciones.escuchar = ventrik::red::Direccion{0, 0};
+  opciones.nombre_general = "General";
+  {
+    auto identidad = identidad_nueva();
+    ventrik::servidor::Servidor servidor(identidad, opciones, [](Evento, const ventrik::red::Direccion&, const std::string&) {});
+    servidor.clave_del_historial(ventrik::cifrado::copiar(clave_de_segundo_paso().bytes()));
+    servidor.clave_del_segundo_paso(ventrik::cifrado::copiar(clave_de_segundo_paso().bytes()));
+    servidor.clave_de_archivos(ventrik::cifrado::copiar(clave_de_segundo_paso().bytes()));
+    CHECK_FALSE(servidor.escuchar());
+    CHECK(servidor.falta_la_placa());
+    CHECK(servidor.base_abierta());
+    CHECK(servidor.tipo_de_placa() == ventrik::red::TipoDePlaca::comun);
+  }
+  for (const auto* final : {L"", L"-wal", L"-shm"}) {
+    DeleteFileW((archivo + final).c_str());
+  }
 }

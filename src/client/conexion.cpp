@@ -235,17 +235,20 @@ ResultadoConexion conectar(const red::Direccion& destino, const cifrado::Huella&
   }
   protocolo::Hola hola = opciones.hola;
   hola.funciones |= con_llave ? protocolo::kFuncionLlave : 0;
-  red::Socket nuevo = red::conectar(destino, opciones.tiempo_para_conectar, opciones.cancelar,
-                                    opciones.origen ? &*opciones.origen : nullptr);
-  if (!nuevo.valido()) {
+  std::vector<red::Direccion> destinos{destino};
+  destinos.insert(destinos.end(), opciones.otras.begin(), opciones.otras.end());
+  auto ganado = red::conectar_a_alguna(destinos, opciones.tiempo_para_conectar, opciones.cancelar,
+                                       opciones.origen ? &*opciones.origen : nullptr);
+  if (!ganado) {
     resultado.estado = EstadoConexion::sin_respuesta;
     return resultado;
   }
+  resultado.destino = ganado->destino;
   auto config = cifrado::ConfigTls::para_programa();
   if (!config) {
     return resultado;
   }
-  auto abierta = std::make_unique<ConexionAbierta>(std::move(config), std::move(nuevo));
+  auto abierta = std::make_unique<ConexionAbierta>(std::move(config), std::move(ganado->socket));
   cifrado::SesionTls& tls = abierta->tls();
   if (!tls.ok()) {
     return resultado;

@@ -234,10 +234,11 @@ bool SesionTls::reiniciar(const red::Direccion& otro) {
   canal_.entrada = {};
   a_medias_ = 0;
   marca_ = 0;
-  const std::array<unsigned char, 6> id = {
-      static_cast<unsigned char>(otro.ipv4 >> 24), static_cast<unsigned char>(otro.ipv4 >> 16),
-      static_cast<unsigned char>(otro.ipv4 >> 8),  static_cast<unsigned char>(otro.ipv4),
-      static_cast<unsigned char>(otro.puerto >> 8), static_cast<unsigned char>(otro.puerto)};
+  std::array<unsigned char, 18> id{};
+  const auto clave = red::clave_de_ip(otro);
+  std::copy(clave.begin(), clave.end(), id.begin());
+  id[16] = static_cast<unsigned char>(otro.puerto >> 8);
+  id[17] = static_cast<unsigned char>(otro.puerto);
   const bool servidor = mbedtls_ssl_conf_get_endpoint(mbedtls_ssl_context_get_config(&ssl_)) ==
                         MBEDTLS_SSL_IS_SERVER;
   return mbedtls_ssl_session_reset(&ssl_) == 0 &&

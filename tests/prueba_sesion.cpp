@@ -784,3 +784,51 @@ TEST_CASE("Cerrar una sesión que todavía está saludando no espera el plazo de
   }
   CHECK(std::chrono::steady_clock::now() - antes < 2s);
 }
+
+TEST_CASE("Por ::1 se entra, se chatea y se habla, tambien llegando por la segunda direccion") {
+  using ventrik::cliente::EstadoVoz;
+  using ventrik::cliente::PuenteVoz;
+  ConDueno dueno;
+  ServidorDePrueba servidor(dueno.opciones(), nullptr, local_ipv6(0));
+  const auto donde = servidor.direccion();
+  REQUIRE(donde.familia == ventrik::red::Familia::ipv6);
+  ventrik::red::Direccion cerrada;
+  {
+    const auto ocupado = ventrik::red::escuchar(ventrik::red::Direccion{kLocal, 0});
+    REQUIRE(ocupado.valido());
+    const auto local = ventrik::red::direccion_local(ocupado);
+    REQUIRE(local);
+    cerrada = *local;
+  }
+  Cliente ana(donde, servidor.huella(), "Ana", dueno.codigo);
+  const auto ana_id = ana.entrar_con_voz().tu_id;
+  ventrik::cliente::OpcionesSesion por_otra;
+  por_otra.conexion.otras = {donde};
+  Cliente beto(cerrada, servidor.huella(), "Beto", {}, por_otra);
+  const auto intento = beto.esperar<IntentoDeConexion>();
+  REQUIRE(intento);
+  REQUIRE(intento->estado == EstadoConexion::conectado);
+  REQUIRE(intento->presentado);
+  CHECK(intento->destino == donde);
+  const auto beto_id = intento->presentado->tu_id;
+  beto.ordenar(EntrarACanal{kCanalGeneral});
+  REQUIRE(beto.esperar<UsuarioCambioCanal>([&](const auto& c) { return c.id == beto_id; }));
+  ana.ordenar(EnviarChat{kCanalGeneral, "hola por ipv6"});
+  const auto mensaje = beto.esperar<MensajeChat>();
+  REQUIRE(mensaje);
+  CHECK(mensaje->texto == "hola por ipv6");
+  const auto pa = std::make_shared<PuenteVoz>();
+  const auto pb = std::make_shared<PuenteVoz>();
+  ana.voz(pa);
+  beto.voz(pb);
+  for (const auto* puente : {pa.get(), pb.get()}) {
+    REQUIRE(esperar_que([puente] { return puente->estado == EstadoVoz::lista; }));
+  }
+  bool llego = false;
+  for (int vuelta = 0; vuelta < 50 && !llego; ++vuelta) {
+    hablar(*pa);
+    const auto en_beto = escuchar(*pb, 100ms);
+    llego = en_beto && en_beto->hablante == ana_id;
+  }
+  CHECK(llego);
+}

@@ -28,6 +28,7 @@ struct IntentoDeConexion {
   std::uint16_t espera = 0;
   std::optional<cifrado::CadenaSeguida> cambio;
   std::optional<cifrado::Huella> original;
+  red::Direccion destino;
 };
 
 struct PingMedido {
@@ -99,7 +100,7 @@ class Sesion {
   void cambiar_voz();
   void usar_clave();
 
-  const red::Direccion destino_;
+  red::Direccion destino_;
   cifrado::Huella huella_;
   Presentacion quien_;
   const OpcionesSesion opciones_;

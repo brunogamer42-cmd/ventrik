@@ -363,14 +363,14 @@ bool Archivos::tomar_ordenes() {
   const Instante ahora = Reloj::now();
   for (ConexionEntregada& entregada : entregadas) {
     const std::uint32_t id = proxima_++;
-    if (!entregada.tls || !puesto_->abrir(id, entregada.control, entregada.clave, entregada.origen.ipv4,
+    if (!entregada.tls || !puesto_->abrir(id, entregada.control, entregada.clave, ip_de_tope(entregada.origen),
                                           entregada.permiso, ahora)) {
       continue;
     }
     auto abierta = std::make_unique<Abierta>();
     abierta->id = id;
     abierta->control = entregada.control;
-    abierta->ip = entregada.origen.ipv4;
+    abierta->ip = ip_de_tope(entregada.origen);
     abierta->socket = std::move(entregada.socket);
     abierta->tls = std::move(entregada.tls);
     abierta->ensamblador = std::move(entregada.ensamblador);

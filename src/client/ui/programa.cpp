@@ -63,6 +63,7 @@ struct IUnknown;
 #include "common/archivos.h"
 #include "common/carpeta_de_archivos.h"
 #include "common/proceso.h"
+#include "common/protocol/caminos.h"
 #include "common/protocol/hostear.h"
 #include "common/texto.h"
 #include "common/utf.h"
@@ -2045,7 +2046,7 @@ class Programa {
 
   cliente::OpcionesHilo opciones_de_archivos() {
     cliente::OpcionesHilo opciones;
-    opciones.destino = pendiente_.direccion;
+    opciones.destino = por_donde_;
     opciones.huella = cifrado::Huella(pendiente_.huella);
     opciones.motor.carpeta = carpeta_de_descargas();
     opciones.bajada_por_segundo = cliente::velocidad_de(guardados_, cliente::Ajuste::descargas_velocidad);
@@ -2468,13 +2469,21 @@ class Programa {
     }
     canal_del_aviso_ = 0;
     pantalla_.intento = {direccion, desde_formulario, Fase::conectando, {}};
-    pendiente_ = {direccion, huella.bytes(), quien.nombre, 0, {}, 0};
+    pendiente_ = {red::normalizada(direccion), huella.bytes(), quien.nombre, 0, {}, 0};
+    por_donde_ = pendiente_.direccion;
     cliente::OpcionesSesion opciones;
     if (const auto* guardado = cliente::buscar_guardado(guardados_, direccion);
         guardado != nullptr && cliente::conoce_huella(*guardado, huella.bytes())) {
       pendiente_.huella = guardado->huella;
       pendiente_.atras = guardado->atras;
       opciones.conexion.original = cifrado::Huella(guardado->original);
+      for (const protocolo::Camino& camino : guardado->caminos.directos) {
+        if (camino.tipo != protocolo::TipoDeCamino::nombre &&
+            !(red::normalizada(camino.direccion) == pendiente_.direccion) &&
+            protocolo::es_direccion_aceptable(camino.direccion, protocolo::ReglasDeEnlace{{}, true})) {
+          opciones.conexion.otras.push_back(camino.direccion);
+        }
+      }
     }
     opciones.conexion.atras = cliente::huellas_atras(pendiente_);
     opciones.al_haber_novedades = [this] { avisar(); };
@@ -2520,6 +2529,7 @@ class Programa {
       terminar(cliente::explicar(pantalla_.idioma, intento));
       return;
     }
+    por_donde_ = intento.destino;
     if (const auto* guardado = cliente::buscar_guardado(guardados_, pendiente_.direccion);
         guardado != nullptr && guardado->huella == pendiente_.huella) {
       pendiente_.texto = guardado->texto;
@@ -2848,6 +2858,7 @@ class Programa {
   bool se_puede_guardar_ = false;
   bool sin_guardar_ = false;
   cliente::ServidorGuardado pendiente_;
+  red::Direccion por_donde_;
   std::uint64_t perdidos_ = 0;
   std::uint64_t recibidos_ = 0;
   Reloj::time_point proxima_muestra_{};

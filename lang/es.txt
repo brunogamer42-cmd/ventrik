@@ -1156,3 +1156,6 @@ descargas_carpeta_xp = Descargas de Ventrik
 seguridad_aviso_archivo_bloqueado = El antivirus bloqueó un archivo que subió {1}: {2} ({3}).
 seguridad_aviso_archivo_windows = El antivirus de Windows del servidor bloqueó un archivo que subió {1} ({2}).
 relay_uso = Uso: ventrik_relay. El relay de Ventrik todavía no atiende conexiones: llega en una versión próxima.
+placa_no_existe = No se encontró la placa de red elegida para el servidor: puede estar apagada o sin IP. Encendela o elegí otra placa.
+placa_zerotier = El servidor escucha en la placa de ZeroTier: solo se ve dentro de esa red.
+placa_tailscale = El servidor escucha en la placa de Tailscale: solo se ve dentro de esa red.

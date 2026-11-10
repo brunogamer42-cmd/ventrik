@@ -1339,6 +1339,7 @@ TEST_CASE("El freno de la voz usa la mediana con una demora por IP: con dos en l
     m.pendiente = true;
     ping_contestado(m, marca, enviado + std::chrono::milliseconds(respuesta_ms), olvidar, 1000);
   };
+  const auto ip = [](std::uint32_t n) { return ip_de_tope(ventrik::red::Direccion{n, 0}); };
   const auto simular = [&](const std::vector<std::pair<std::uint32_t, std::uint32_t>>& ip_y_respuesta_ms) {
     ventrik::velocidad::OpcionesFreno opciones;
     opciones.maximo_por_segundo = 4u * 1024u * 1024u;
@@ -1350,10 +1351,10 @@ TEST_CASE("El freno de la voz usa la mediana con una demora por IP: con dos en l
     }
     for (int vuelta = 1; vuelta <= 12; ++vuelta) {
       const Instante ahora = inicio + std::chrono::seconds(vuelta);
-      std::vector<std::pair<std::uint32_t, std::uint32_t>> demoras;
+      std::vector<std::pair<IpDeTope, std::uint32_t>> demoras;
       for (std::size_t i = 0; i < medidas.size(); ++i) {
         if (const auto demora = demora_de_la_vuelta(medidas[i], ahora, 1000, 3)) {
-          demoras.emplace_back(ip_y_respuesta_ms[i].first, *demora);
+          demoras.emplace_back(ip(ip_y_respuesta_ms[i].first), *demora);
         }
       }
       ventrik::velocidad::medir(freno, opciones, demora_por_ip(demoras, Opciones{}.percentil_demora), true,
@@ -1377,8 +1378,8 @@ TEST_CASE("El freno de la voz usa la mediana con una demora por IP: con dos en l
   CHECK(percentil_de(std::vector<std::uint32_t>{0, 900, 900, 0}, 50) == 900u);
   CHECK(percentil_de(std::vector<std::uint32_t>{0, 900, 900}, 50) == 900u);
   CHECK(percentil_de(std::vector<std::uint32_t>{0, 0, 900}, 50) == 0u);
-  CHECK(demora_por_ip({{7, 900}, {7, 0}, {8, 900}}, 50) == 900u);
-  CHECK(demora_por_ip({{7, 900}, {7, 900}, {7, 900}, {8, 0}, {9, 0}}, 50) == 0u);
+  CHECK(demora_por_ip({{ip(7), 900}, {ip(7), 0}, {ip(8), 900}}, 50) == 900u);
+  CHECK(demora_por_ip({{ip(7), 900}, {ip(7), 900}, {ip(7), 900}, {ip(8), 0}, {ip(9), 0}}, 50) == 0u);
 }
 
 TEST_CASE("La marca de contrasena de una subida a medias sobrevive al reinicio, y en Maximo la retoma se rechaza") {

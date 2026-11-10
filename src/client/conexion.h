@@ -47,6 +47,7 @@ struct OpcionesConexion {
   protocolo::Hola hola{kProtocoloMinimo, kProtocoloMaximo, kVersionPrograma, 0};
   const red::Socket* cancelar = nullptr;
   std::optional<red::Direccion> origen;
+  std::vector<red::Direccion> otras;
   std::vector<cifrado::Huella> atras;
   std::optional<cifrado::Huella> original;
 };
@@ -120,6 +121,7 @@ struct ResultadoConexion {
   std::optional<cifrado::CadenaSeguida> cambio;
   std::optional<cifrado::Huella> original;
   std::unique_ptr<ConexionAbierta> abierta;
+  red::Direccion destino;
 };
 
 ResultadoConexion conectar(const red::Direccion& destino, const cifrado::Huella& huella,

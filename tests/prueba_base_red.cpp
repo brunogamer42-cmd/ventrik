@@ -306,37 +306,69 @@ TEST_CASE("La configuración de red sale de fábrica, va y vuelve entera, y una 
   CHECK(bytes_de(base->leer_config_de_red()) == bytes_de(sin_relays));
 }
 
-TEST_CASE("Un valor raro de la configuración de red en la base queda de fábrica, y un puerto válido guardado a mano se lee") {
+TEST_CASE("Un valor fuera de rango en la configuración de red de la base no se lee, y un puerto válido guardado a mano se lee") {
   const std::wstring archivo = archivo_de_prueba(L"red_rara");
   borrar_base_de_prueba(archivo);
   const ConfigDeRed completa = config_completa();
-  {
+  const auto guardar = [&] {
     auto base = Base::abrir(archivo, "General");
     REQUIRE(base);
     REQUIRE(base->guardar_config_de_red(completa));
-  }
+  };
+  const auto leer = [&] {
+    auto base = Base::abrir(archivo, "General");
+    REQUIRE(base);
+    return std::optional<ConfigDeRed>(base->leer_config_de_red());
+  };
+  guardar();
   CHECK(numero(archivo, "SELECT COUNT(*) FROM relays") == 2);
   CHECK(numero(archivo, "SELECT COUNT(*) FROM config WHERE clave IN ('red_puerto', 'red_upnp', 'red_usar_relay',"
                         " 'red_ocultar_ip', 'red_aparecer', 'red_publicas', 'solo_con_invitacion')") == 7);
-  correr_sql(archivo,
-             "UPDATE config SET valor = 80 WHERE clave = 'red_puerto';"
-             "UPDATE config SET valor = 7 WHERE clave = 'red_upnp';");
-  {
-    auto base = Base::abrir(archivo, "General");
-    REQUIRE(base);
-    ConfigDeRed esperada = completa;
-    esperada.puerto = ConfigDeRed{}.puerto;
-    esperada.upnp = false;
-    CHECK(bytes_de(base->leer_config_de_red()) == bytes_de(esperada));
+  CHECK(bytes_de(leer()) == bytes_de(completa));
+  for (const char* sql : {"UPDATE config SET valor = 80 WHERE clave = 'red_puerto';",
+                          "UPDATE config SET valor = 70000 WHERE clave = 'red_puerto';",
+                          "UPDATE config SET valor = 7 WHERE clave = 'red_upnp';",
+                          "UPDATE config SET valor = 7 WHERE clave = 'red_ocultar_ip';",
+                          "UPDATE config SET valor = -1 WHERE clave = 'red_aparecer';",
+                          "UPDATE config SET valor = 2 WHERE clave = 'solo_con_invitacion';"}) {
+    CAPTURE(sql);
+    guardar();
+    correr_sql(archivo, sql);
+    CHECK_FALSE(leer());
   }
+  guardar();
   correr_sql(archivo, "UPDATE config SET valor = 7801 WHERE clave = 'red_puerto';");
+  const std::optional<ConfigDeRed> leida = leer();
+  REQUIRE(leida);
+  CHECK(leida->puerto == 7801);
+  borrar_base_de_prueba(archivo);
+}
+
+TEST_CASE("Con más relays guardados que el tope, la configuración de red no se lee") {
+  const std::wstring archivo = archivo_de_prueba(L"red_de_mas");
+  borrar_base_de_prueba(archivo);
+  ConfigDeRed llena = config_completa();
+  llena.relays.clear();
+  for (std::uint8_t i = 0; i < ventrik::protocolo::kMaximoRelays; ++i) {
+    auto relay = caminos_de_prueba::relay_de_prueba();
+    relay.nombre = "Relay " + std::to_string(i);
+    relay.huella = caminos_de_prueba::huella_de(static_cast<std::uint8_t>(10 * i));
+    llena.relays.push_back(relay);
+  }
+  const auto leer = [&] {
+    auto base = Base::abrir(archivo, "General");
+    REQUIRE(base);
+    return std::optional<ConfigDeRed>(base->leer_config_de_red());
+  };
   {
     auto base = Base::abrir(archivo, "General");
     REQUIRE(base);
-    const std::optional<ConfigDeRed> leida = base->leer_config_de_red();
-    REQUIRE(leida);
-    CHECK(leida->puerto == 7801);
+    REQUIRE(base->guardar_config_de_red(llena));
   }
+  CHECK(bytes_de(leer()) == bytes_de(llena));
+  correr_sql(archivo, "INSERT INTO relays(orden, relay) SELECT 100, relay FROM relays WHERE orden = 0;");
+  CHECK(numero(archivo, "SELECT COUNT(*) FROM relays") == 9);
+  CHECK_FALSE(leer());
   borrar_base_de_prueba(archivo);
 }
 

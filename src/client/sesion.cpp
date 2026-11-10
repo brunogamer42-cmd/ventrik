@@ -325,12 +325,15 @@ void Sesion::correr() {
     };
   }
   auto resultado = conectar(destino_, huella_, quien_, conexion);
+  if (resultado.estado == EstadoConexion::conectado) {
+    destino_ = resultado.destino;
+  }
   quien_.contrasena.reset();
   quien_.identidad.reset();
   quien_.llaves.reset();
   quien_.tocar_llave = nullptr;
   publicar(IntentoDeConexion{resultado.estado, resultado.version_pedida, resultado.cifrado,
-                             resultado.presentado, resultado.espera, resultado.cambio, resultado.original});
+                             resultado.presentado, resultado.espera, resultado.cambio, resultado.original, destino_});
   if (resultado.estado != EstadoConexion::conectado || !resultado.abierta || !resultado.abierta->confirmada()) {
     return;
   }

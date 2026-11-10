@@ -761,9 +761,11 @@ int wmain(int cantidad, wchar_t** argumentos) {
   servidor.clave_del_segundo_paso(std::move(*clave_segundo_paso));
   servidor.clave_de_archivos(std::move(*clave_archivos));
   if (!servidor.escuchar()) {
-    escribir_linea(servidor.base_abierta()
-                       ? texto(ventrik::Clave::servidor_error_puerto) + " " + std::to_string(puerto)
-                       : texto(ventrik::Clave::servidor_error_base) + " " + ventrik::a_utf8(opciones.archivo_base));
+    escribir_linea(servidor.falta_la_placa()
+                       ? texto(ventrik::Clave::placa_no_existe)
+                       : servidor.base_abierta()
+                             ? texto(ventrik::Clave::servidor_error_puerto) + " " + std::to_string(puerto)
+                             : texto(ventrik::Clave::servidor_error_base) + " " + ventrik::a_utf8(opciones.archivo_base));
     if (servidor.base_abierta() && opciones.poner_contrasena) {
       escribir_linea(texto(ventrik::Clave::servidor_contrasena_guardada));
     }
@@ -773,6 +775,11 @@ int wmain(int cantidad, wchar_t** argumentos) {
     return 1;
   }
   escribir_linea(texto(ventrik::Clave::servidor_nombre) + " " + servidor.nombre());
+  if (servidor.tipo_de_placa() == ventrik::red::TipoDePlaca::zerotier) {
+    escribir_linea(texto(ventrik::Clave::placa_zerotier));
+  } else if (servidor.tipo_de_placa() == ventrik::red::TipoDePlaca::tailscale) {
+    escribir_linea(texto(ventrik::Clave::placa_tailscale));
+  }
   escribir_linea(texto(servidor.pide_contrasena() ? ventrik::Clave::servidor_con_contrasena
                                                   : ventrik::Clave::servidor_sin_contrasena));
   escribir_linea(texto(servidor.historial_cifrado() ? ventrik::Clave::servidor_historial_cifrado

@@ -135,7 +135,7 @@ void bombear(Banco& banco, std::vector<Programa*> programas, int vueltas = 20) {
 }
 
 ClaveVoz alta(Banco& banco, std::uint32_t id, std::uint32_t ip, std::uint32_t canal) {
-  const auto clave = banco.voz.alta(id, ip, canal, banco.ahora, derivar);
+  const auto clave = banco.voz.alta(id, ventrik::servidor::ip_de_tope(Direccion{ip, 0}), canal, banco.ahora, derivar);
   REQUIRE(clave);
   return *clave;
 }

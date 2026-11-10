@@ -69,7 +69,7 @@ Instante Voz::proxima_rotacion(Instante ahora) const {
   return ahora + periodo * 9 / 10 + periodo * azar / 1275;
 }
 
-std::optional<protocolo::ClaveVoz> Voz::alta(std::uint32_t id, std::uint32_t ip,
+std::optional<protocolo::ClaveVoz> Voz::alta(std::uint32_t id, IpDeTope ip,
                                              std::uint32_t canal, Instante ahora,
                                              const Derivar& derivar) {
   baja(id);
@@ -189,7 +189,7 @@ std::optional<protocolo::ClaveVoz> Voz::nueva_clave(Persona& persona, Instante a
 gsl::span<const std::uint8_t> Voz::elegir(cifrado::SesionTls& sesion,
                                           gsl::span<const std::uint8_t> identidad) {
   for (auto& persona : personas_) {
-    if (identidad.size() == persona.identidad.size() && persona.ip == sesion.otro_lado().ipv4 &&
+    if (identidad.size() == persona.identidad.size() && persona.ip == ip_de_tope(sesion.otro_lado()) &&
         mbedtls_ct_memcmp(persona.identidad.data(), identidad.data(), identidad.size()) == 0) {
       sesion.marcar(persona.id);
       return persona.clave.bytes();
@@ -260,8 +260,9 @@ void Voz::escribir(cifrado::SesionTls& sesion, const std::vector<std::uint8_t>& 
 
 std::optional<std::uint32_t> Voz::saludar(gsl::span<const std::uint8_t> datagrama,
                                           const red::Direccion& origen, Instante ahora) {
-  const auto de_la_ip = std::find_if(personas_.begin(), personas_.end(), [&origen](const Persona& persona) {
-    return persona.ip == origen.ipv4;
+  const IpDeTope ip = ip_de_tope(origen);
+  const auto de_la_ip = std::find_if(personas_.begin(), personas_.end(), [&ip](const Persona& persona) {
+    return persona.ip == ip;
   });
   if (de_la_ip == personas_.end() || !de_la_ip->saludos.tomar(ahora)) {
     return std::nullopt;
@@ -277,7 +278,7 @@ std::optional<std::uint32_t> Voz::saludar(gsl::span<const std::uint8_t> datagram
     }
     Persona* persona = paso == cifrado::Paso::listo ? buscar(pendiente->sesion->marca()) : nullptr;
     std::optional<std::uint32_t> atada;
-    if (persona != nullptr && persona->ip == origen.ipv4) {
+    if (persona != nullptr && persona->ip == ip) {
       persona->sesion = std::move(pendiente->sesion);
       persona->direccion = origen;
       persona->paquetes = Cubeta(opciones_.rafaga_paquetes, opciones_.paquetes_por_segundo, ahora);
@@ -290,8 +291,8 @@ std::optional<std::uint32_t> Voz::saludar(gsl::span<const std::uint8_t> datagram
     return atada;
   }
   if (static_cast<std::size_t>(std::count_if(pendientes_.begin(), pendientes_.end(),
-                                              [&origen](const Pendiente& cual) {
-                                                return cual.origen.ipv4 == origen.ipv4;
+                                              [&ip](const Pendiente& cual) {
+                                                return ip_de_tope(cual.origen) == ip;
                                               })) >= opciones_.pendientes_por_ip ||
       pendientes_.size() >= opciones_.pendientes_en_total || !cubeta_escucha_.tomar(ahora)) {
     return std::nullopt;

@@ -111,7 +111,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
     Instante ahora = Instante{} + std::chrono::seconds(1000);
     ventrik::servidor::ClaveDeUsuario clave{};
     clave[0] = 4;
-    exigir(puesto.abrir(1, 10, clave, 0x0A000001, ventrik::servidor::PermisoDeArchivos{}, ahora));
+    exigir(puesto.abrir(1, 10, clave, ventrik::servidor::ip_de_tope(ventrik::red::Direccion{0x0A000001, 0}), ventrik::servidor::PermisoDeArchivos{}, ahora));
     entrada = entrada.subspan(1);
     std::optional<IdArchivo> ultimo;
     while (entrada.size() >= 3 && !puesto.hay_que_cerrar(1)) {

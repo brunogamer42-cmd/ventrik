@@ -270,7 +270,7 @@ class Puesto {
   bool arrancar(std::vector<ArchivoGuardado> guardados, std::optional<cifrado::Boveda> maestra, ReglasDeArchivos reglas,
                 std::vector<Canal> canales, std::uint64_t ahora_ms);
 
-  bool abrir(std::uint32_t conexion, std::uint32_t control, const ClaveDeUsuario& clave, std::uint32_t ip,
+  bool abrir(std::uint32_t conexion, std::uint32_t control, const ClaveDeUsuario& clave, IpDeTope ip,
              PermisoDeArchivos permiso, Instante ahora);
   void atender(std::uint32_t conexion, const protocolo::Marco& marco, Instante ahora);
   void producir(std::uint32_t conexion, Instante ahora);
@@ -336,7 +336,7 @@ class Puesto {
   struct Conexion {
     std::uint32_t control = 0;
     ClaveDeUsuario clave{};
-    std::uint32_t ip = 0;
+    IpDeTope ip{};
     PermisoDeArchivos permiso;
     std::vector<Transferencia> transferencias;
     std::vector<std::uint8_t> salida;
@@ -394,7 +394,7 @@ class Puesto {
                                                        std::uint64_t ahora_ms);
   bool es_identidad_nueva(const Conexion& conexion, std::uint64_t ahora_ms) const;
   bool cuarentena_llena(std::uint64_t tamano) const;
-  std::size_t contar(bool subidas, const ClaveDeUsuario* clave, const std::uint32_t* ip) const;
+  std::size_t contar(bool subidas, const ClaveDeUsuario* clave, const IpDeTope* ip) const;
   void soltar(Conexion& conexion, Transferencia& transferencia, bool borrar_subida);
   Transferencia* buscar(Conexion& conexion, std::uint32_t numero);
   void cortar_lentas(Instante ahora);
@@ -472,7 +472,7 @@ class Archivos {
   struct Abierta {
     std::uint32_t id = 0;
     std::uint32_t control = 0;
-    std::uint32_t ip = 0;
+    IpDeTope ip{};
     red::Socket socket;
     std::unique_ptr<cifrado::SesionTls> tls;
     protocolo::Ensamblador ensamblador{protocolo::kMaximoCuerpo};

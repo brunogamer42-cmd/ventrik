@@ -1156,3 +1156,6 @@ descargas_carpeta_xp = Ventrik downloads
 seguridad_aviso_archivo_bloqueado = The antivirus blocked a file uploaded by {1}: {2} ({3}).
 seguridad_aviso_archivo_windows = The server's Windows antivirus blocked a file uploaded by {1} ({2}).
 relay_uso = Usage: ventrik_relay. The Ventrik relay does not take connections yet: it comes in an upcoming version.
+placa_no_existe = The network adapter chosen for the server was not found: it may be off or have no IP. Turn it on or choose another adapter.
+placa_zerotier = The server listens on the ZeroTier adapter: it can only be reached inside that network.
+placa_tailscale = The server listens on the Tailscale adapter: it can only be reached inside that network.

@@ -32,7 +32,7 @@ function Informar([string]$nombre, [bool]$ok, [string]$detalle = '') {
 function Entre-Comillas([string]$texto) { return '"' + $texto + '"' }
 
 $corridas = @()
-foreach ($nombre in 'fuzz_archivos', 'fuzz_base', 'fuzz_cadena', 'fuzz_caminos', 'fuzz_clamav', 'fuzz_comprimidos', 'fuzz_firma', 'fuzz_guardados', 'fuzz_hostear', 'fuzz_identidad', 'fuzz_motor', 'fuzz_nombres', 'fuzz_paquete', 'fuzz_protocolo', 'fuzz_relay', 'fuzz_respaldo', 'fuzz_sala', 'fuzz_sonido', 'fuzz_textos', 'fuzz_tipos', 'fuzz_upnp', 'fuzz_utf', 'fuzz_voz', 'fuzz_voz_servidor') {
+foreach ($nombre in 'fuzz_archivos', 'fuzz_base', 'fuzz_cadena', 'fuzz_caminos', 'fuzz_clamav', 'fuzz_comprimidos', 'fuzz_direcciones', 'fuzz_firma', 'fuzz_guardados', 'fuzz_hostear', 'fuzz_identidad', 'fuzz_motor', 'fuzz_nombres', 'fuzz_paquete', 'fuzz_protocolo', 'fuzz_relay', 'fuzz_respaldo', 'fuzz_sala', 'fuzz_sonido', 'fuzz_textos', 'fuzz_tipos', 'fuzz_upnp', 'fuzz_utf', 'fuzz_voz', 'fuzz_voz_servidor') {
     $semillas = Join-Path $raiz ('fuzz\semillas\' + $nombre.Substring(5))
     foreach ($bits in '64', '32') {
         $otros = if ($bits -eq '64') { '32' } else { '64' }

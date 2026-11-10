@@ -159,6 +159,7 @@ add_library(ventrik_comun STATIC
   src/common/antivirus/de_fabrica.cpp
   src/common/antivirus/huellas.cpp
   src/common/antivirus/lectores.cpp
+  src/common/red/placas.cpp
   src/common/red/red.cpp
   src/common/sin_administrador.cpp
   src/common/texto.cpp
@@ -168,10 +169,10 @@ add_library(ventrik_comun STATIC
   src/common/velocidad.cpp
   "${VENTRIK_GENERADO}/textos_generados.h")
 target_include_directories(ventrik_comun PUBLIC src "${VENTRIK_GENERADO}")
-target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl mbedtls argon2 miniz ws2_32 shell32 crypt32 advapi32)
+target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl mbedtls argon2 miniz ws2_32 shell32 crypt32 advapi32 iphlpapi)
 
 if(VENTRIK_VERSION STREQUAL "fuzzing")
-  foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_caminos fuzz_clamav fuzz_comprimidos fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad
+  foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_caminos fuzz_clamav fuzz_comprimidos fuzz_direcciones fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad
           fuzz_motor fuzz_nombres fuzz_paquete fuzz_protocolo fuzz_relay fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_tipos fuzz_upnp fuzz_utf
           fuzz_voz fuzz_voz_servidor)
     add_executable(${fuzzer} fuzz/${fuzzer}.cpp)
@@ -183,7 +184,8 @@ if(VENTRIK_VERSION STREQUAL "fuzzing")
   target_sources(fuzz_base PRIVATE src/server/almacen.cpp src/server/base.cpp src/server/base_red.cpp src/server/base_upnp.cpp
                  src/server/base_invitaciones.cpp src/server/base_invitaciones_uso.cpp)
   target_sources(fuzz_archivos PRIVATE src/server/almacen.cpp src/server/base.cpp src/server/permisos.cpp src/server/puesto_base.cpp
-                 src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp)
+                 src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp
+                 src/server/proteccion.cpp)
   target_link_libraries(fuzz_archivos PRIVATE sqlite)
   target_sources(fuzz_guardados PRIVATE src/client/guardados.cpp src/client/silencios.cpp)
   target_sources(fuzz_identidad PRIVATE src/client/mi_identidad.cpp)

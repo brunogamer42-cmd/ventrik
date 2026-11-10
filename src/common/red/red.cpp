@@ -1,6 +1,8 @@
 #include "common/red/red.h"
 
+#include <algorithm>
 #include <array>
+#include <memory>
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -8,7 +10,6 @@
 #include <qos2.h>
 
 #include "common/antivirus/caja.h"
-#include "common/pendiente.h"
 #include "common/proceso.h"
 #include "common/sistema.h"
 
@@ -72,16 +73,61 @@ std::string hex_minusculas(std::uint16_t valor) {
   return resultado;
 }
 
-sockaddr_in a_sockaddr(const Direccion& direccion) {
-  sockaddr_in destino = {};
-  destino.sin_family = AF_INET;
-  destino.sin_port = htons(direccion.puerto);
-  destino.sin_addr.s_addr = htonl(direccion.ipv4);
-  return destino;
+struct Armado {
+  sockaddr_storage datos{};
+  int largo = 0;
+};
+
+Armado a_sockaddr(const Direccion& direccion) {
+  Armado resultado;
+  if (direccion.familia == Familia::ipv6) {
+    sockaddr_in6 destino = {};
+    destino.sin6_family = AF_INET6;
+    destino.sin6_port = htons(direccion.puerto);
+    std::copy(direccion.ipv6.begin(), direccion.ipv6.end(), destino.sin6_addr.s6_addr);
+    destino.sin6_scope_id = direccion.zona;
+    std::copy(reinterpret_cast<const std::uint8_t*>(&destino),
+              reinterpret_cast<const std::uint8_t*>(&destino) + sizeof(destino),
+              reinterpret_cast<std::uint8_t*>(&resultado.datos));
+    resultado.largo = sizeof(sockaddr_in6);
+  } else {
+    sockaddr_in destino = {};
+    destino.sin_family = AF_INET;
+    destino.sin_port = htons(direccion.puerto);
+    destino.sin_addr.s_addr = htonl(direccion.ipv4);
+    std::copy(reinterpret_cast<const std::uint8_t*>(&destino),
+              reinterpret_cast<const std::uint8_t*>(&destino) + sizeof(destino),
+              reinterpret_cast<std::uint8_t*>(&resultado.datos));
+    resultado.largo = sizeof(sockaddr_in);
+  }
+  return resultado;
 }
 
-Direccion de_sockaddr(const sockaddr_in& origen) {
-  return Direccion{ntohl(origen.sin_addr.s_addr), ntohs(origen.sin_port)};
+Direccion de_sockaddr(const sockaddr_storage& origen) {
+  if (origen.ss_family == AF_INET6) {
+    sockaddr_in6 fuente = {};
+    std::copy(reinterpret_cast<const std::uint8_t*>(&origen),
+              reinterpret_cast<const std::uint8_t*>(&origen) + sizeof(fuente),
+              reinterpret_cast<std::uint8_t*>(&fuente));
+    Direccion resultado;
+    resultado.familia = Familia::ipv6;
+    resultado.puerto = ntohs(fuente.sin6_port);
+    std::copy(fuente.sin6_addr.s6_addr, fuente.sin6_addr.s6_addr + 16, resultado.ipv6.begin());
+    resultado.zona = fuente.sin6_scope_id;
+    return resultado;
+  }
+  if (origen.ss_family == AF_INET) {
+    sockaddr_in fuente = {};
+    std::copy(reinterpret_cast<const std::uint8_t*>(&origen),
+              reinterpret_cast<const std::uint8_t*>(&origen) + sizeof(fuente),
+              reinterpret_cast<std::uint8_t*>(&fuente));
+    return Direccion{ntohl(fuente.sin_addr.s_addr), ntohs(fuente.sin_port)};
+  }
+  return Direccion{0, 0};
+}
+
+bool familia_conocida(const sockaddr_storage& origen) {
+  return origen.ss_family == AF_INET || origen.ss_family == AF_INET6;
 }
 
 bool preparar(SOCKET s, bool udp = false) {
@@ -153,25 +199,36 @@ Socket sin_herencia(Crear crear) {
   return armar();
 }
 
-Socket nuevo_socket(bool udp = false) {
-  VENTRIK_PENDIENTE("solo IPv4: IPv6 en la etapa 6 (XP no atiende las dos con un socket)");
+Socket nuevo_socket(Familia familia, bool udp = false) {
+  const int af = familia == Familia::ipv6 ? AF_INET6 : AF_INET;
   Socket nuevo = sin_herencia(
-      [udp] { return socket(AF_INET, udp ? SOCK_DGRAM : SOCK_STREAM, udp ? IPPROTO_UDP : IPPROTO_TCP); });
+      [af, udp] { return socket(af, udp ? SOCK_DGRAM : SOCK_STREAM, udp ? IPPROTO_UDP : IPPROTO_TCP); });
   if (!nuevo.valido() || !preparar(nuevo.get(), udp)) {
     return Socket();
+  }
+  if (familia == Familia::ipv6) {
+    const DWORD solo_v6 = 1;
+    setsockopt(nuevo.get(), IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&solo_v6), sizeof(solo_v6));
   }
   return nuevo;
 }
 
 bool atar(const Socket& cual, const Direccion& donde) {
-  if (!cual.valido() || donde.familia != Familia::ipv4) {
+  if (!cual.valido()) {
     return false;
   }
   BOOL exclusivo = TRUE;
   setsockopt(cual.get(), SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusivo),
              sizeof(exclusivo));
-  const sockaddr_in direccion = a_sockaddr(donde);
-  return bind(cual.get(), reinterpret_cast<const sockaddr*>(&direccion), sizeof(direccion)) == 0;
+  const Armado armado = a_sockaddr(donde);
+  return bind(cual.get(), reinterpret_cast<const sockaddr*>(&armado.datos), armado.largo) == 0;
+}
+
+void cortar_sin_aviso(SOCKET socket) {
+  linger corte{};
+  corte.l_onoff = 1;
+  corte.l_linger = 0;
+  setsockopt(socket, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&corte), sizeof(corte));
 }
 
 }
@@ -583,7 +640,7 @@ Socket& Socket::operator=(Socket&& otro) noexcept {
 }
 
 Socket escuchar(const Direccion& donde) {
-  Socket escucha = nuevo_socket();
+  Socket escucha = nuevo_socket(donde.familia);
   if (!atar(escucha, donde) || listen(escucha.get(), kColaDeEspera) != 0) {
     return Socket();
   }
@@ -591,36 +648,33 @@ Socket escuchar(const Direccion& donde) {
 }
 
 Socket abrir_udp(const Direccion& donde) {
-  Socket nuevo = nuevo_socket(true);
+  Socket nuevo = nuevo_socket(donde.familia, true);
   return atar(nuevo, donde) ? std::move(nuevo) : Socket();
 }
 
 Socket conectar_udp(const Direccion& destino, const Direccion* origen) {
-  if (destino.familia != Familia::ipv4) {
+  if (origen != nullptr && origen->familia != destino.familia) {
     return Socket();
   }
-  Socket nuevo = nuevo_socket(true);
+  Socket nuevo = nuevo_socket(destino.familia, true);
   if (!nuevo.valido() || (origen != nullptr && !atar(nuevo, *origen))) {
     return Socket();
   }
-  const sockaddr_in direccion = a_sockaddr(destino);
-  return connect(nuevo.get(), reinterpret_cast<const sockaddr*>(&direccion), sizeof(direccion)) == 0
+  const Armado armado = a_sockaddr(destino);
+  return connect(nuevo.get(), reinterpret_cast<const sockaddr*>(&armado.datos), armado.largo) == 0
              ? std::move(nuevo)
              : Socket();
 }
 
 bool enviar_a(const Socket& cual, const Direccion& destino, gsl::span<const std::uint8_t> datos) {
-  if (destino.familia != Familia::ipv4) {
-    return false;
-  }
-  const sockaddr_in direccion = a_sockaddr(destino);
+  const Armado armado = a_sockaddr(destino);
   return sendto(cual.get(), reinterpret_cast<const char*>(datos.data()),
-                static_cast<int>(datos.size()), 0, reinterpret_cast<const sockaddr*>(&direccion),
-                sizeof(direccion)) == static_cast<int>(datos.size());
+                static_cast<int>(datos.size()), 0, reinterpret_cast<const sockaddr*>(&armado.datos),
+                armado.largo) == static_cast<int>(datos.size());
 }
 
 std::optional<Recibido> recibir_de(const Socket& cual, gsl::span<std::uint8_t> destino) {
-  sockaddr_in origen = {};
+  sockaddr_storage origen = {};
   int largo = sizeof(origen);
   const int leidos = recvfrom(cual.get(), reinterpret_cast<char*>(destino.data()),
                               static_cast<int>(destino.size()), 0,
@@ -636,10 +690,10 @@ std::optional<Recibido> recibir_de(const Socket& cual, gsl::span<std::uint8_t> d
 }
 
 std::optional<Direccion> direccion_local(const Socket& cual) {
-  sockaddr_in local = {};
+  sockaddr_storage local = {};
   int largo = sizeof(local);
   if (getsockname(cual.get(), reinterpret_cast<sockaddr*>(&local), &largo) != 0 ||
-      local.sin_family != AF_INET) {
+      !familia_conocida(local)) {
     return std::nullopt;
   }
   return de_sockaddr(local);
@@ -648,7 +702,7 @@ std::optional<Direccion> direccion_local(const Socket& cual) {
 std::optional<std::pair<Socket, Direccion>> aceptar(const Socket& escucha, bool& fallo) {
   fallo = false;
   for (int intento = 0; intento < kColaDeEspera; ++intento) {
-    sockaddr_in origen = {};
+    sockaddr_storage origen = {};
     int largo = sizeof(origen);
     int error = 0;
     Socket nuevo = sin_herencia([&] {
@@ -663,7 +717,7 @@ std::optional<std::pair<Socket, Direccion>> aceptar(const Socket& escucha, bool&
       fallo = error != WSAEWOULDBLOCK;
       return std::nullopt;
     }
-    if (origen.sin_family != AF_INET || !preparar(nuevo.get())) {
+    if (!familia_conocida(origen) || !preparar(nuevo.get())) {
       return std::nullopt;
     }
     return std::make_pair(std::move(nuevo), de_sockaddr(origen));
@@ -673,15 +727,15 @@ std::optional<std::pair<Socket, Direccion>> aceptar(const Socket& escucha, bool&
 
 Socket conectar(const Direccion& destino, std::chrono::milliseconds tiempo, const Socket* cancelar,
                 const Direccion* origen) {
-  if (destino.familia != Familia::ipv4) {
+  if (origen != nullptr && origen->familia != destino.familia) {
     return Socket();
   }
-  Socket nuevo = nuevo_socket();
+  Socket nuevo = nuevo_socket(destino.familia);
   if (!nuevo.valido() || (origen != nullptr && !atar(nuevo, *origen))) {
     return Socket();
   }
-  const sockaddr_in direccion = a_sockaddr(destino);
-  if (connect(nuevo.get(), reinterpret_cast<const sockaddr*>(&direccion), sizeof(direccion)) != 0 &&
+  const Armado armado = a_sockaddr(destino);
+  if (connect(nuevo.get(), reinterpret_cast<const sockaddr*>(&armado.datos), armado.largo) != 0 &&
       WSAGetLastError() != WSAEWOULDBLOCK) {
     return Socket();
   }
@@ -697,12 +751,133 @@ Socket conectar(const Direccion& destino, std::chrono::milliseconds tiempo, cons
   return nuevo;
 }
 
+std::optional<Conectado> conectar_a_alguna(gsl::span<const Direccion> destinos, std::chrono::milliseconds tiempo,
+                                           const Socket* cancelar, const Direccion* origen) {
+  constexpr std::chrono::milliseconds kEscalon{300};
+  std::vector<Direccion> pendientes;
+  std::size_t vistos = 0;
+  for (const Direccion& candidato : destinos) {
+    if (vistos++ == 8) break;
+    if (origen == nullptr || candidato.familia == origen->familia) pendientes.push_back(candidato);
+  }
+  const auto fin = std::chrono::steady_clock::now() + tiempo;
+  auto proximo = std::chrono::steady_clock::now();
+  std::vector<std::pair<Socket, Direccion>> en_curso;
+  const auto rendirse = [&en_curso]() -> std::optional<Conectado> {
+    for (const auto& par : en_curso) {
+      cortar_sin_aviso(static_cast<SOCKET>(par.first.get()));
+    }
+    return std::nullopt;
+  };
+  std::size_t siguiente = 0;
+  while (true) {
+    const auto ahora = std::chrono::steady_clock::now();
+    if (ahora >= fin) return rendirse();
+    if (en_curso.empty() || ahora >= proximo) {
+      while (siguiente < pendientes.size()) {
+        const Direccion destino = pendientes[siguiente++];
+        Socket nuevo = nuevo_socket(destino.familia);
+        if (!nuevo.valido() || (origen != nullptr && !atar(nuevo, *origen))) continue;
+        const Armado armado = a_sockaddr(destino);
+        if (connect(nuevo.get(), reinterpret_cast<const sockaddr*>(&armado.datos), armado.largo) == 0) {
+          for (const auto& par : en_curso) {
+            cortar_sin_aviso(static_cast<SOCKET>(par.first.get()));
+          }
+          return Conectado{std::move(nuevo), destino};
+        }
+        if (WSAGetLastError() == WSAEWOULDBLOCK) {
+          en_curso.emplace_back(std::move(nuevo), destino);
+          proximo = ahora + kEscalon;
+          break;
+        }
+      }
+    }
+    if (en_curso.empty()) return std::nullopt;
+    fd_set lectura;
+    fd_set escritura;
+    fd_set fallas;
+    FD_ZERO(&lectura);
+    FD_ZERO(&escritura);
+    FD_ZERO(&fallas);
+    if (cancelar != nullptr) FD_SET(static_cast<SOCKET>(cancelar->get()), &lectura);
+    for (const auto& par : en_curso) {
+      FD_SET(static_cast<SOCKET>(par.first.get()), &escritura);
+      FD_SET(static_cast<SOCKET>(par.first.get()), &fallas);
+    }
+    auto hasta = fin;
+    if (siguiente < pendientes.size() && proximo < hasta) hasta = proximo;
+    const auto restante = std::chrono::duration_cast<std::chrono::milliseconds>(hasta - ahora).count();
+    const auto milisegundos = restante < 0 ? 0 : restante;
+    timeval espera = {};
+    espera.tv_sec = static_cast<long>(milisegundos / 1000);
+    espera.tv_usec = static_cast<long>((milisegundos % 1000) * 1000);
+    const int listos = select(0, &lectura, &escritura, &fallas, &espera);
+    if (listos < 0 || (cancelar != nullptr && FD_ISSET(static_cast<SOCKET>(cancelar->get()), &lectura))) {
+      return rendirse();
+    }
+    for (std::size_t i = 0; i < en_curso.size();) {
+      const SOCKET s = static_cast<SOCKET>(en_curso[i].first.get());
+      bool fallo = FD_ISSET(s, &fallas) != 0;
+      if (!fallo && FD_ISSET(s, &escritura)) {
+        int error = 0;
+        int largo = sizeof(error);
+        fallo = getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &largo) != 0 || error != 0;
+        if (!fallo) {
+          for (std::size_t j = 0; j < en_curso.size(); ++j) {
+            if (j != i) {
+              cortar_sin_aviso(static_cast<SOCKET>(en_curso[j].first.get()));
+            }
+          }
+          return Conectado{std::move(en_curso[i].first), en_curso[i].second};
+        }
+      }
+      if (fallo) {
+        en_curso.erase(en_curso.begin() + static_cast<std::ptrdiff_t>(i));
+        proximo = ahora;
+      } else {
+        ++i;
+      }
+    }
+  }
+}
+
+std::vector<Direccion> resolver(std::string_view nombre, std::uint16_t puerto) {
+  if (nombre.empty() || nombre.size() > 253) return {};
+  for (const char c : nombre) {
+    if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-')) {
+      return {};
+    }
+  }
+  addrinfo pista{};
+  pista.ai_family = AF_UNSPEC;
+  pista.ai_socktype = SOCK_STREAM;
+  const std::string nombre_texto(nombre);
+  const std::string puerto_texto = std::to_string(puerto);
+  addrinfo* crudo = nullptr;
+  if (getaddrinfo(nombre_texto.c_str(), puerto_texto.c_str(), &pista, &crudo) != 0) return {};
+  const std::unique_ptr<addrinfo, decltype(&freeaddrinfo)> resultado(crudo, &freeaddrinfo);
+  std::vector<Direccion> salida;
+  for (const addrinfo* actual = resultado.get(); actual != nullptr && salida.size() < 8; actual = actual->ai_next) {
+    if (actual->ai_addr == nullptr || actual->ai_addrlen == 0 || actual->ai_addrlen > sizeof(sockaddr_storage)) {
+      continue;
+    }
+    sockaddr_storage copia = {};
+    std::copy_n(reinterpret_cast<const std::uint8_t*>(actual->ai_addr), actual->ai_addrlen,
+                reinterpret_cast<std::uint8_t*>(&copia));
+    if (!familia_conocida(copia)) continue;
+    Direccion direccion = normalizada(de_sockaddr(copia));
+    direccion.puerto = puerto;
+    if (std::find(salida.begin(), salida.end(), direccion) == salida.end()) salida.push_back(direccion);
+  }
+  return salida;
+}
+
 Despertador::Despertador() {
   Socket nuevo = abrir_udp(Direccion{0x7F000001, 0});
   const auto propia = direccion_local(nuevo);
-  const sockaddr_in destino = a_sockaddr(propia.value_or(Direccion{}));
+  const Armado armado = a_sockaddr(propia.value_or(Direccion{}));
   if (propia &&
-      connect(nuevo.get(), reinterpret_cast<const sockaddr*>(&destino), sizeof(destino)) == 0) {
+      connect(nuevo.get(), reinterpret_cast<const sockaddr*>(&armado.datos), armado.largo) == 0) {
     socket_ = std::move(nuevo);
   }
 }
@@ -724,9 +899,6 @@ void Despertador::vaciar() const {
 
 bool PrioridadDeVoz::marcar(const Socket& cual, const Direccion& destino) {
   soltar();
-  if (destino.familia != Familia::ipv4) {
-    return false;
-  }
   const HMODULE qwave = cargar_de_sistema(L"qwave.dll");
   if (qwave == nullptr) {
     return false;
@@ -740,9 +912,9 @@ bool PrioridadDeVoz::marcar(const Socket& cual, const Direccion& destino) {
     return false;
   }
   manija_ = manija;
-  sockaddr_in direccion = a_sockaddr(destino);
+  Armado armado = a_sockaddr(destino);
   QOS_FLOWID flujo = 0;
-  if (!sumar(manija, cual.get(), reinterpret_cast<sockaddr*>(&direccion), QOSTrafficTypeVoice,
+  if (!sumar(manija, cual.get(), reinterpret_cast<sockaddr*>(&armado.datos), QOSTrafficTypeVoice,
              QOS_NON_ADAPTIVE_FLOW, &flujo)) {
     soltar();
     return false;

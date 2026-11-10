@@ -21,6 +21,14 @@ using namespace std::chrono_literals;
 
 constexpr std::uint32_t kLocal = 0x7F000001;
 
+inline ventrik::red::Direccion local_ipv6(std::uint16_t puerto) {
+  ventrik::red::Direccion direccion;
+  direccion.familia = ventrik::red::Familia::ipv6;
+  direccion.ipv6[15] = 1;
+  direccion.puerto = puerto;
+  return direccion;
+}
+
 inline ventrik::cifrado::IdentidadServidor identidad_nueva() {
   auto identidad = ventrik::cifrado::IdentidadServidor::crear_nueva();
   REQUIRE(identidad);
@@ -53,10 +61,12 @@ class ServidorDePrueba {
   using Evento = ventrik::servidor::Evento;
 
   explicit ServidorDePrueba(ventrik::servidor::Opciones opciones = {}) : ServidorDePrueba(std::move(opciones), nullptr) {}
-  ServidorDePrueba(ventrik::servidor::Opciones opciones, ventrik::cifrado::IdentidadServidor* externa)
+  ServidorDePrueba(ventrik::servidor::Opciones opciones, ventrik::cifrado::IdentidadServidor* externa,
+                   ventrik::red::Direccion escuchar = {kLocal, 0})
       : propia_(externa != nullptr ? std::nullopt : std::optional<ventrik::cifrado::IdentidadServidor>(identidad_nueva())),
-        identidad_(externa != nullptr ? *externa : *propia_) {
-    opciones.escuchar = ventrik::red::Direccion{kLocal, 0};
+        identidad_(externa != nullptr ? *externa : *propia_),
+        escuchar_(escuchar) {
+    opciones.escuchar = escuchar_;
     opciones.nombre_general = "General";
     servidor_ = std::make_unique<ventrik::servidor::Servidor>(
         identidad_, opciones,
@@ -82,7 +92,11 @@ class ServidorDePrueba {
   ServidorDePrueba(const ServidorDePrueba&) = delete;
   ServidorDePrueba& operator=(const ServidorDePrueba&) = delete;
 
-  ventrik::red::Direccion direccion() const { return {kLocal, servidor_->puerto()}; }
+  ventrik::red::Direccion direccion() const {
+    auto donde = escuchar_;
+    donde.puerto = servidor_->puerto();
+    return donde;
+  }
   const ventrik::cifrado::Huella& huella() const { return identidad_.huella(); }
   int cuantos(Evento evento) const { return eventos_[static_cast<std::size_t>(evento)].load(); }
   std::string detalle(Evento evento) const {
@@ -93,6 +107,7 @@ class ServidorDePrueba {
  private:
   std::optional<ventrik::cifrado::IdentidadServidor> propia_;
   ventrik::cifrado::IdentidadServidor& identidad_;
+  ventrik::red::Direccion escuchar_;
   std::array<std::atomic<int>, 48> eventos_{};
   mutable std::mutex candado_;
   std::array<std::string, 48> detalles_{};

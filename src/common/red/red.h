@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <gsl/gsl>
 
@@ -33,6 +34,20 @@ struct Subred {
   std::uint8_t prefijo = 0;
 };
 
+enum class TipoDePlaca : std::uint8_t { comun, zerotier, tailscale };
+
+struct IpDePlaca {
+  Subred red;
+  bool para_invitar = false;
+};
+
+struct Placa {
+  std::string id;
+  std::string nombre;
+  TipoDePlaca tipo = TipoDePlaca::comun;
+  std::vector<IpDePlaca> ips;
+};
+
 bool operator==(const Direccion& a, const Direccion& b);
 bool operator!=(const Direccion& a, const Direccion& b);
 bool misma_ip(const Direccion& a, const Direccion& b);
@@ -44,6 +59,9 @@ std::string ipv6_a_texto(const std::array<std::uint8_t, 16>& bytes);
 
 std::optional<Direccion> leer_direccion(std::string_view texto);
 std::string a_texto(const Direccion& direccion);
+
+std::vector<Direccion> resolver(std::string_view nombre, std::uint16_t puerto);
+std::vector<Placa> placas();
 
 class Inicio {
  public:
@@ -82,6 +100,14 @@ std::optional<Direccion> direccion_local(const Socket& cual);
 std::optional<std::pair<Socket, Direccion>> aceptar(const Socket& escucha, bool& fallo);
 Socket conectar(const Direccion& destino, std::chrono::milliseconds tiempo, const Socket* cancelar = nullptr,
                 const Direccion* origen = nullptr);
+
+struct Conectado {
+  Socket socket;
+  Direccion destino;
+};
+
+std::optional<Conectado> conectar_a_alguna(gsl::span<const Direccion> destinos, std::chrono::milliseconds tiempo,
+                                           const Socket* cancelar = nullptr, const Direccion* origen = nullptr);
 
 struct Recibido {
   std::size_t largo = 0;

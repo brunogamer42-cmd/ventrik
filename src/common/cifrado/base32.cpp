@@ -1,4 +1,5 @@
 #include "common/cifrado/base32.h"
+#include <cstddef>
 
 namespace ventrik::cifrado {
 namespace {
@@ -23,6 +24,8 @@ int valor_de_letra(char letra) {
 
 std::string a_base32(gsl::span<const std::uint8_t> bytes, bool con_guiones) {
   std::string texto;
+  const std::size_t letras_totales = (bytes.size() * 8 + 4) / 5;
+  texto.reserve(letras_totales + (con_guiones && letras_totales > 0 ? (letras_totales - 1) / kGrupo : 0));
   std::uint32_t acumulado = 0;
   int bits = 0;
   std::size_t letras = 0;

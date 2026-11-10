@@ -8,6 +8,7 @@
 #include <utility>
 
 #include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 
 #include "common/red/red.h"
@@ -379,30 +380,237 @@ TEST_CASE("Una dirección está o no en una subred, por familia y por prefijo") 
   CHECK(en_la_subred(v6("[2001:db8::7]"), Subred{v6("[::]"), 0}));
 }
 
-TEST_CASE("Los sockets con una dirección IPv6 fallan sin romper nada") {
-  Direccion v6_local;
-  v6_local.familia = ventrik::red::Familia::ipv6;
-  v6_local.ipv6[15] = 1;
-  v6_local.puerto = 0;
-  CHECK_FALSE(ventrik::red::escuchar(v6_local).valido());
-  CHECK_FALSE(ventrik::red::abrir_udp(v6_local).valido());
-  v6_local.puerto = 9;
-  CHECK_FALSE(ventrik::red::conectar(v6_local, 200ms).valido());
-  CHECK_FALSE(ventrik::red::conectar_udp(v6_local).valido());
+namespace {
+Direccion ipv6_local(std::uint16_t puerto) {
+  Direccion direccion;
+  direccion.familia = ventrik::red::Familia::ipv6;
+  direccion.ipv6[15] = 1;
+  direccion.puerto = puerto;
+  return direccion;
+}
+}
 
-  const auto udp = ventrik::red::abrir_udp(Direccion{kLocal, 0});
+TEST_CASE("Los sockets andan por IPv6 en ::1: escuchar, aceptar, conectar y UDP") {
+  using namespace ventrik::red;
+  const auto escucha = escuchar(ipv6_local(0));
+  REQUIRE(escucha.valido());
+  const auto local = direccion_local(escucha);
+  REQUIRE(local);
+  CHECK(local->familia == Familia::ipv6);
+  CHECK(local->ipv6 == ipv6_local(0).ipv6);
+  CHECK(local->puerto != 0);
+  const auto programa = conectar(*local, 2s);
+  REQUIRE(programa.valido());
+  REQUIRE(esperar(escucha, true, false, 2s) == Espera::lista);
+  bool fallo = false;
+  const auto aceptada = aceptar(escucha, fallo);
+  REQUIRE(aceptada);
+  CHECK_FALSE(fallo);
+  CHECK(aceptada->second.familia == Familia::ipv6);
+  CHECK(aceptada->second.ipv6 == ipv6_local(0).ipv6);
+  CHECK(aceptada->second.puerto == direccion_local(programa)->puerto);
+
+  const auto a = abrir_udp(ipv6_local(0));
+  const auto b = abrir_udp(ipv6_local(0));
+  REQUIRE(a.valido());
+  REQUIRE(b.valido());
+  const Direccion dir_a = *direccion_local(a);
+  const Direccion dir_b = *direccion_local(b);
+  CHECK(dir_b.familia == Familia::ipv6);
+  const std::array<std::uint8_t, 3> datos = {1, 2, 3};
+  std::array<std::uint8_t, 16> recibido{};
+  REQUIRE(enviar_a(a, dir_b, datos));
+  REQUIRE(esperar(b, true, false, 2s) == Espera::lista);
+  const auto en_b = recibir_de(b, recibido);
+  REQUIRE(en_b);
+  CHECK(en_b->largo == 3);
+  CHECK(en_b->origen == dir_a);
+  const auto conectado = conectar_udp(dir_b);
+  REQUIRE(conectado.valido());
+  REQUIRE(enviar_a(conectado, dir_b, datos));
+  REQUIRE(esperar(b, true, false, 2s) == Espera::lista);
+  CHECK(recibir_de(b, recibido)->largo == 3);
+  PrioridadDeVoz prioridad;
+  MESSAGE("qWAVE por IPv6: " << prioridad.marcar(conectado, dir_b));
+  REQUIRE(enviar_a(conectado, dir_b, datos));
+  REQUIRE(esperar(b, true, false, 2s) == Espera::lista);
+  CHECK(recibir_de(b, recibido)->largo == 3);
+}
+
+TEST_CASE("Un socket IPv6 es solo IPv6 (IPV6_V6ONLY prendido), el de escuchar y el UDP") {
+  using namespace ventrik::red;
+  const auto escucha = escuchar(ipv6_local(0));
+  const auto udp = abrir_udp(ipv6_local(0));
+  REQUIRE(escucha.valido());
   REQUIRE(udp.valido());
-  const auto propia = ventrik::red::direccion_local(udp);
+  for (const Socket* cual : {&escucha, &udp}) {
+    DWORD solo = 0;
+    int largo = sizeof(solo);
+    REQUIRE(getsockopt(static_cast<SOCKET>(cual->get()), IPPROTO_IPV6, IPV6_V6ONLY,
+                       reinterpret_cast<char*>(&solo), &largo) == 0);
+    CHECK(solo == 1);
+  }
+}
+
+TEST_CASE("Mezclar familias falla sin romper nada") {
+  using namespace ventrik::red;
+  const auto udp = abrir_udp(Direccion{kLocal, 0});
+  REQUIRE(udp.valido());
+  const auto propia = direccion_local(udp);
   REQUIRE(propia);
   const std::array<std::uint8_t, 3> datos = {1, 2, 3};
-  CHECK_FALSE(ventrik::red::enviar_a(udp, v6_local, datos));
-  ventrik::red::PrioridadDeVoz prioridad;
-  CHECK_FALSE(prioridad.marcar(udp, v6_local));
-  CHECK(ventrik::red::enviar_a(udp, *propia, datos));
-  REQUIRE(ventrik::red::esperar(udp, true, false, 2s) == ventrik::red::Espera::lista);
+  CHECK_FALSE(enviar_a(udp, ipv6_local(9), datos));
+  const Direccion origen4{kLocal, 0};
+  CHECK_FALSE(conectar(ipv6_local(9), 200ms, nullptr, &origen4).valido());
+  CHECK_FALSE(conectar_udp(ipv6_local(9), &origen4).valido());
+  const Direccion origen6 = ipv6_local(0);
+  CHECK_FALSE(conectar(*propia, 200ms, nullptr, &origen6).valido());
+  CHECK(enviar_a(udp, *propia, datos));
+  REQUIRE(esperar(udp, true, false, 2s) == Espera::lista);
   std::array<std::uint8_t, 16> recibido{};
-  const auto llegada = ventrik::red::recibir_de(udp, recibido);
+  const auto llegada = recibir_de(udp, recibido);
   REQUIRE(llegada);
   CHECK(llegada->largo == 3);
   CHECK(llegada->origen == *propia);
+}
+
+TEST_CASE("Conectar a alguna: si la primera no contesta, a los 300 ms prueba la siguiente y gana esa") {
+  using namespace ventrik::red;
+  Direccion cerrada6 = ipv6_local(0);
+  {
+    const auto escucha = escuchar(ipv6_local(0));
+    REQUIRE(escucha.valido());
+    cerrada6 = *direccion_local(escucha);
+  }
+  const auto escucha4 = escuchar(Direccion{kLocal, 0});
+  REQUIRE(escucha4.valido());
+  const Direccion abierta4 = *direccion_local(escucha4);
+  const std::array<Direccion, 2> destinos = {cerrada6, abierta4};
+  const auto inicio = std::chrono::steady_clock::now();
+  const auto ganador = conectar_a_alguna(destinos, 5s);
+  REQUIRE(ganador);
+  CHECK(std::chrono::steady_clock::now() - inicio < 900ms);
+  CHECK(ganador->destino == abierta4);
+  CHECK(ganador->socket.valido());
+  REQUIRE(esperar(escucha4, true, false, 2s) == Espera::lista);
+  bool fallo = false;
+  CHECK(aceptar(escucha4, fallo));
+}
+
+TEST_CASE("Conectar a alguna: la primera que anda gana sin esperar y la otra ni arranca") {
+  using namespace ventrik::red;
+  const auto escucha6 = escuchar(ipv6_local(0));
+  const auto escucha4 = escuchar(Direccion{kLocal, 0});
+  REQUIRE(escucha6.valido());
+  REQUIRE(escucha4.valido());
+  const std::array<Direccion, 2> destinos = {*direccion_local(escucha6), *direccion_local(escucha4)};
+  const auto ganador = conectar_a_alguna(destinos, 5s);
+  REQUIRE(ganador);
+  CHECK(ganador->destino == destinos[0]);
+  CHECK(esperar(escucha6, true, false, 2s) == Espera::lista);
+  CHECK(esperar(escucha4, true, false, 500ms) == Espera::tiempo_vencido);
+}
+
+TEST_CASE("Conectar a alguna: con origen se saltean las de otra familia") {
+  using namespace ventrik::red;
+  const auto escucha6 = escuchar(ipv6_local(0));
+  const auto escucha4 = escuchar(Direccion{kLocal, 0});
+  REQUIRE(escucha6.valido());
+  REQUIRE(escucha4.valido());
+  const std::array<Direccion, 2> destinos = {*direccion_local(escucha6), *direccion_local(escucha4)};
+  const Direccion origen{kLocal, 0};
+  const auto inicio = std::chrono::steady_clock::now();
+  const auto ganador = conectar_a_alguna(destinos, 5s, nullptr, &origen);
+  REQUIRE(ganador);
+  CHECK(std::chrono::steady_clock::now() - inicio < 250ms);
+  CHECK(ganador->destino == destinos[1]);
+  CHECK(esperar(escucha6, true, false, 300ms) == Espera::tiempo_vencido);
+  CHECK_FALSE(conectar_a_alguna(gsl::span<const Direccion>(destinos.data(), 1), 1s, nullptr, &origen));
+}
+
+TEST_CASE("Conectar a alguna: todas cerradas, ninguna o cancelada da nada, sin quedarse esperando") {
+  using namespace ventrik::red;
+  Direccion cerrada6 = ipv6_local(0);
+  Direccion cerrada4{kLocal, 0};
+  {
+    const auto escucha6 = escuchar(ipv6_local(0));
+    const auto escucha4 = escuchar(Direccion{kLocal, 0});
+    REQUIRE(escucha6.valido());
+    REQUIRE(escucha4.valido());
+    cerrada6 = *direccion_local(escucha6);
+    cerrada4 = *direccion_local(escucha4);
+  }
+  const std::array<Direccion, 2> cerradas = {cerrada6, cerrada4};
+  const auto inicio = std::chrono::steady_clock::now();
+  CHECK_FALSE(conectar_a_alguna(cerradas, 10s));
+  CHECK(std::chrono::steady_clock::now() - inicio < 5s);
+  CHECK_FALSE(conectar_a_alguna({}, 1s));
+
+  const auto escucha4 = escuchar(Direccion{kLocal, 0});
+  REQUIRE(escucha4.valido());
+  const std::array<Direccion, 1> abierta = {*direccion_local(escucha4)};
+  const auto cancelar = abrir_udp(Direccion{kLocal, 0});
+  REQUIRE(cancelar.valido());
+  const std::array<std::uint8_t, 1> dato = {1};
+  REQUIRE(enviar_a(cancelar, *direccion_local(cancelar), dato));
+  REQUIRE(esperar(cancelar, true, false, 2s) == Espera::lista);
+  CHECK_FALSE(conectar_a_alguna(abierta, 5s, &cancelar));
+}
+
+TEST_CASE("Resolver un nombre da sus IP con el puerto, y los nombres raros dan nada") {
+  using namespace ventrik::red;
+  const auto locales = resolver("localhost", 7790);
+  REQUIRE_FALSE(locales.empty());
+  CHECK(locales.size() <= 8);
+  for (const auto& direccion : locales) {
+    CHECK(direccion.puerto == 7790);
+    CHECK((direccion == Direccion{kLocal, 7790} || direccion == ipv6_local(7790)));
+  }
+  for (std::size_t i = 0; i < locales.size(); ++i) {
+    for (std::size_t j = i + 1; j < locales.size(); ++j) {
+      CHECK(locales[i] != locales[j]);
+    }
+  }
+  const auto numerica = resolver("127.0.0.1", 80);
+  REQUIRE(numerica.size() == 1);
+  CHECK(numerica[0] == Direccion{kLocal, 80});
+  for (const std::string& raro : {std::string(), std::string("a b"), std::string("x:80"), std::string("::1"),
+                                  std::string("a\x00" "b", 3), std::string("\xC3\xB1" "and\xC3\xBA.com"),
+                                  std::string(254, 'a'), std::string("[::1]")}) {
+    CAPTURE(raro);
+    CHECK(resolver(raro, 80).empty());
+  }
+}
+
+
+TEST_CASE("La lista de placas no se rompe y da datos sanos") {
+  using namespace ventrik::red;
+  const auto lista = placas();
+  MESSAGE("placas: " << lista.size());
+  CHECK(lista.size() <= 32);
+  for (const auto& placa : lista) {
+    CAPTURE(placa.nombre);
+    CHECK_FALSE(placa.id.empty());
+    CHECK(placa.id.size() <= 64);
+    CHECK(placa.nombre.size() <= 64);
+    CHECK_FALSE(placa.ips.empty());
+    CHECK(placa.ips.size() <= 16);
+    for (const auto& ip : placa.ips) {
+      const Direccion& direccion = ip.red.direccion;
+      CHECK(direccion.puerto == 0);
+      if (direccion.familia == Familia::ipv4) {
+        CHECK(ip.red.prefijo <= 32);
+        CHECK((direccion.ipv4 >> 24) != 127);
+        if ((direccion.ipv4 >> 16) == 0xA9FE) {
+          CHECK_FALSE(ip.para_invitar);
+        }
+      } else {
+        CHECK(ip.red.prefijo <= 128);
+        CHECK(direccion != ipv6_local(0));
+        if (direccion.ipv6[0] == 0xFE && (direccion.ipv6[1] & 0xC0) == 0x80) {
+          CHECK_FALSE(ip.para_invitar);
+        }
+      }
+    }
+  }
 }

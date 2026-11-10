@@ -210,7 +210,7 @@ std::uint32_t percentil_de(std::vector<std::uint32_t> valores, std::uint32_t por
   return valores[posicion];
 }
 
-std::uint32_t demora_por_ip(std::vector<std::pair<std::uint32_t, std::uint32_t>> demoras, std::uint32_t por_ciento) {
+std::uint32_t demora_por_ip(std::vector<std::pair<IpDeTope, std::uint32_t>> demoras, std::uint32_t por_ciento) {
   std::sort(demoras.begin(), demoras.end());
   std::vector<std::uint32_t> menores;
   for (std::size_t i = 0; i < demoras.size(); ++i) {
@@ -449,24 +449,14 @@ bool Servidor::escuchar() {
   if (puede_entrar(canales_, kCanalGeneral)) {
     return false;
   }
-  for (int intento = 0; intento < 8 && !udp_.valido(); ++intento) {
-    escucha_ = red::escuchar(opciones_.escuchar);
-    const auto local = escucha_.valido() ? red::direccion_local(escucha_) : std::nullopt;
-    if (!local) {
-      break;
-    }
-    puerto_ = local->puerto;
-    udp_ = red::abrir_udp({opciones_.escuchar.ipv4, puerto_});
-    if (opciones_.escuchar.puerto != 0) {
-      break;
-    }
-  }
+  const bool abiertos = abrir_sockets();
   voz_ = std::make_unique<Voz>(opciones_.voz, [this](const red::Direccion& destino,
                                                      gsl::span<const std::uint8_t> datos) {
-    red::enviar_a(udp_, destino, datos);
+    red::enviar_a(udp_para(destino), destino, datos);
   });
-  if (!udp_.valido() || !voz_->ok()) {
+  if (!abiertos || !voz_->ok()) {
     escucha_ = red::Socket();
+    escucha_otra_ = red::Socket();
     return false;
   }
   red_local_.abrir(config_red_);
@@ -512,7 +502,7 @@ void Servidor::avisar(Evento evento, const Conexion& conexion) {
 }
 
 void Servidor::falla(const red::Direccion& origen) {
-  if (proteccion_.fallo(origen.ipv4, Reloj::now())) {
+  if (proteccion_.fallo(origen, Reloj::now())) {
     avisar(Evento::bloqueada, origen);
     anotar({protocolo::Seguridad::ip_bloqueada, ahora_ms(), {}, red::a_texto(origen)});
   }
@@ -527,6 +517,9 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
     FD_ZERO(&escritura);
     FD_SET(static_cast<SOCKET>(despertador_.socket().get()), &lectura);
     FD_SET(static_cast<SOCKET>(udp_.get()), &lectura);
+    if (udp_otra_.valido()) {
+      FD_SET(static_cast<SOCKET>(udp_otra_.get()), &lectura);
+    }
     if (const red::Socket* local = red_local_.socket()) {
       FD_SET(static_cast<SOCKET>(local->get()), &lectura);
     }
@@ -537,6 +530,9 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
     const auto ahora = Reloj::now();
     if (ahora >= aceptar_desde_) {
       FD_SET(static_cast<SOCKET>(escucha_.get()), &lectura);
+      if (escucha_otra_.valido()) {
+        FD_SET(static_cast<SOCKET>(escucha_otra_.get()), &lectura);
+      }
     } else {
       espera = std::min(espera, std::chrono::duration_cast<std::chrono::milliseconds>(
                                     aceptar_desde_ - ahora));
@@ -579,7 +575,10 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
       despertador_.vaciar();
     }
     if (FD_ISSET(static_cast<SOCKET>(udp_.get()), &lectura)) {
-      atender_udp();
+      atender_udp(udp_);
+    }
+    if (udp_otra_.valido() && FD_ISSET(static_cast<SOCKET>(udp_otra_.get()), &lectura)) {
+      atender_udp(udp_otra_);
     }
     atender_red(Reloj::now());
     renovar_claves();
@@ -596,7 +595,10 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
       }
     }
     if (FD_ISSET(static_cast<SOCKET>(escucha_.get()), &lectura)) {
-      aceptar_nuevas();
+      aceptar_nuevas(escucha_);
+    }
+    if (escucha_otra_.valido() && FD_ISSET(static_cast<SOCKET>(escucha_otra_.get()), &lectura)) {
+      aceptar_nuevas(escucha_otra_);
     }
     avisar_novedades();
     sincronizar_archivos();
@@ -653,10 +655,10 @@ void Servidor::quitar_terminadas() {
   }
 }
 
-void Servidor::aceptar_nuevas() {
+void Servidor::aceptar_nuevas(const red::Socket& escucha) {
   for (std::size_t vuelta = 0; vuelta < kAceptadasPorVuelta; ++vuelta) {
     bool fallo = false;
-    auto aceptada = red::aceptar(escucha_, fallo);
+    auto aceptada = red::aceptar(escucha, fallo);
     if (!aceptada) {
       if (fallo) {
         aceptar_desde_ = Reloj::now() + kPausaSiFallaAceptar;
@@ -664,7 +666,7 @@ void Servidor::aceptar_nuevas() {
       return;
     }
     const red::Direccion origen = aceptada->second;
-    const auto veredicto = proteccion_.nueva_conexion(origen.ipv4, Reloj::now());
+    const auto veredicto = proteccion_.nueva_conexion(origen, Reloj::now());
     if (veredicto.decision != Decision::aceptar) {
       if (veredicto.avisar) {
         avisar(veredicto.decision == Decision::bloqueada  ? Evento::rechazo_bloqueada
@@ -682,7 +684,7 @@ void Servidor::aceptar_nuevas() {
     std::size_t pendientes_de_esta_ip = 0;
     std::size_t de_esta_ip = 0;
     for (const auto& otra : conexiones_) {
-      const bool misma_ip = otra->origen.ipv4 == origen.ipv4;
+      const bool misma_ip = ip_de_tope(otra->origen) == ip_de_tope(origen);
       pendientes += otra->pendiente() ? 1 : 0;
       pendientes_de_esta_ip += otra->pendiente() && misma_ip ? 1 : 0;
       de_esta_ip += misma_ip ? 1 : 0;
@@ -708,10 +710,10 @@ void Servidor::aceptar_nuevas() {
   }
 }
 
-void Servidor::atender_udp() {
+void Servidor::atender_udp(const red::Socket& udp) {
   std::array<std::uint8_t, protocolo::kMaximoDatagrama> datagrama{};
   for (std::size_t vuelta = 0; vuelta < kDatagramasPorVuelta; ++vuelta) {
-    const auto recibido = red::recibir_de(udp_, datagrama);
+    const auto recibido = red::recibir_de(udp, datagrama);
     if (!recibido) {
       return;
     }
@@ -756,7 +758,7 @@ void Servidor::avanzar(Conexion& conexion) {
         conexion.terminar = primero == PrimerByte::cerrar;
         return;
       }
-      const auto veredicto = proteccion_.empezar_saludo(conexion.origen.ipv4, Reloj::now());
+      const auto veredicto = proteccion_.empezar_saludo(conexion.origen, Reloj::now());
       if (veredicto.decision != Decision::aceptar) {
         if (veredicto.avisar) {
           avisar(Evento::ocupado, conexion.origen);
@@ -896,7 +898,7 @@ void Servidor::atender_hola(Conexion& conexion, const protocolo::Marco& marco) {
     encolar_bytes(conexion, marco_cadena_);
     conexion.protocolo = bienvenida->protocolo;
     conexion.estado = Estado::presentando;
-    const bool conocida = proteccion_.conocida(conexion.origen.ipv4, Reloj::now());
+    const bool conocida = proteccion_.conocida(conexion.origen, Reloj::now());
     const auto esperan = [](const auto& otra) { return otra->pendiente() && otra->esperando_llave; };
     const auto cuantas = [&](bool sin_conocer) {
       return static_cast<std::size_t>(std::count_if(conexiones_.begin(), conexiones_.end(), [&](const auto& otra) {
@@ -906,7 +908,7 @@ void Servidor::atender_hola(Conexion& conexion, const protocolo::Marco& marco) {
     if ((hola->funciones & protocolo::kFuncionLlave) != 0 && cuantas(false) < opciones_.esperando_llave &&
         (conocida || cuantas(true) < opciones_.esperando_llave_sin_conocer) &&
         std::none_of(conexiones_.begin(), conexiones_.end(), [&](const auto& otra) {
-          return esperan(otra) && otra->origen.ipv4 == conexion.origen.ipv4;
+          return esperan(otra) && ip_de_tope(otra->origen) == ip_de_tope(conexion.origen);
         })) {
       conexion.esperando_llave = true;
       conexion.ip_conocida = conocida;
@@ -1158,7 +1160,7 @@ void Servidor::continuar_presentacion(Conexion& conexion, protocolo::Presentarse
   encolar(conexion, presentado);
   encolar(conexion, politica());
   difundir(protocolo::UsuarioEntro{conexion.info()}, conexion.id);
-  proteccion_.saludo_completo(conexion.origen.ipv4, ahora);
+  proteccion_.saludo_completo(conexion.origen, ahora);
   avisar(Evento::presentada, conexion);
   if (reclama) {
     avisar(Evento::dueno_reclamado, conexion);
@@ -1311,7 +1313,7 @@ void Servidor::entrar_a_canal(Conexion& conexion, const protocolo::Marco& marco)
   } else if (!conexion.entrar_a_la_voz.tomar(Reloj::now())) {
     negar(conexion, TipoMensaje::entrar_a_canal, MotivoNegado::demasiado_rapido);
     return;
-  } else if (const auto clave = voz_->alta(conexion.id, conexion.origen.ipv4, pedido->canal, Reloj::now(),
+  } else if (const auto clave = voz_->alta(conexion.id, ip_de_tope(conexion.origen), pedido->canal, Reloj::now(),
                                            derivar_de(*conexion.tls))) {
     voz_->silencio(conexion.id, conexion.silencio);
     voz_->silenciados(conexion.id, conexion.silenciados);
@@ -1370,7 +1372,7 @@ void Servidor::enviar_chat(Conexion& conexion, const protocolo::Marco& marco) {
     return;
   }
   if (!conexion.chat.tomar(Reloj::now()) ||
-      !proteccion_.puede_chatear(conexion.origen.ipv4, Reloj::now())) {
+      !proteccion_.puede_chatear(conexion.origen, Reloj::now())) {
     negar(conexion, TipoMensaje::enviar_chat, MotivoNegado::demasiado_rapido);
     return;
   }
@@ -1722,7 +1724,7 @@ bool Servidor::comprobar_segundo_paso(Conexion& conexion, Registrado& yo, const 
                                                                              : MotivoPresentacion::falta_segundo_paso);
     return false;
   }
-  if (const std::uint16_t espera = segundos_de_espera(conexion.origen.ipv4, presentacion.clave)) {
+  if (const std::uint16_t espera = segundos_de_espera(ip_de_tope(conexion.origen), presentacion.clave)) {
     rechazar_presentacion(conexion, MotivoPresentacion::esperar, espera);
     return false;
   }
@@ -1751,7 +1753,7 @@ bool Servidor::comprobar_segundo_paso(Conexion& conexion, Registrado& yo, const 
   cambiado.fallas += paso ? 0 : 1;
   cambiado.paso = paso.value_or(cambiado.paso);
   yo.segundo_paso = cambiado;
-  const std::uint16_t espera = paso ? 0 : anotar_fallo(conexion.origen.ipv4, presentacion.clave);
+  const std::uint16_t espera = paso ? 0 : anotar_fallo(ip_de_tope(conexion.origen), presentacion.clave);
   if (!paso) {
     falla(conexion.origen);
   }
@@ -2215,7 +2217,7 @@ void Servidor::cambiar_contrasena_servidor(Conexion& conexion, const protocolo::
   conexion.marca = ++proxima_marca_;
   if (!comprobador_.arrancar() ||
       !comprobador_.pedir(
-          {conexion.marca, conexion.origen.ipv4, conexion.clave, Comprobado::fallo, true, false, std::nullopt, version},
+          {conexion.marca, ip_de_tope(conexion.origen), conexion.clave, Comprobado::fallo, true, false, std::nullopt, version, conexion.origen},
           ContrasenaGuardada{}, std::move(nueva))) {
     negar(conexion, TipoMensaje::cambiar_contrasena_servidor, MotivoNegado::demasiado_rapido);
   }
@@ -2395,13 +2397,13 @@ void Servidor::comprobar_contrasena(Conexion& conexion, protocolo::Presentarse p
     rechazar_presentacion(conexion, protocolo::MotivoPresentacion::falta_contrasena);
     return;
   }
-  if (const std::uint16_t espera = segundos_de_espera(conexion.origen.ipv4, presentacion.clave)) {
+  if (const std::uint16_t espera = segundos_de_espera(ip_de_tope(conexion.origen), presentacion.clave)) {
     rechazar_presentacion(conexion, protocolo::MotivoPresentacion::esperar, espera);
     return;
   }
   conexion.marca = ++proxima_marca_;
-  if (!comprobador_.pedir({conexion.marca, conexion.origen.ipv4, presentacion.clave, Comprobado::fallo, false,
-                           rehacer_contrasena_},
+  if (!comprobador_.pedir({conexion.marca, ip_de_tope(conexion.origen), presentacion.clave, Comprobado::fallo, false,
+                           rehacer_contrasena_, std::nullopt, 0, conexion.origen},
                           *contrasena_, std::move(contrasena))) {
     rechazar_presentacion(conexion, protocolo::MotivoPresentacion::ocupado);
     return;
@@ -2445,7 +2447,7 @@ void Servidor::terminar_comprobaciones() {
       conexion->esperando.reset();
       conexion->estado = Estado::presentando;
     }
-    const red::Direccion origen = conexion != nullptr ? conexion->origen : red::Direccion{hecha.ip, 0};
+    const red::Direccion origen = conexion != nullptr ? conexion->origen : hecha.origen;
     switch (hecha.resultado) {
       case Comprobado::distinta: {
         const std::uint16_t espera = anotar_fallo(hecha.ip, hecha.clave);
@@ -2473,7 +2475,7 @@ void Servidor::terminar_comprobaciones() {
   }
 }
 
-std::uint16_t Servidor::segundos_de_espera(std::uint32_t ip, const ClaveDeUsuario& clave) const {
+std::uint16_t Servidor::segundos_de_espera(IpDeTope ip, const ClaveDeUsuario& clave) const {
   const auto ahora = Reloj::now();
   const auto falta = [ahora](const auto& esperas, const auto& llave) -> std::chrono::milliseconds {
     const auto encontrada = esperas.find(llave);
@@ -2485,7 +2487,7 @@ std::uint16_t Servidor::segundos_de_espera(std::uint32_t ip, const ClaveDeUsuari
   return static_cast<std::uint16_t>(std::min<std::chrono::milliseconds::rep>((mayor.count() + 999) / 1000, 65535));
 }
 
-std::uint16_t Servidor::anotar_fallo(std::uint32_t ip, const ClaveDeUsuario& clave) {
+std::uint16_t Servidor::anotar_fallo(IpDeTope ip, const ClaveDeUsuario& clave) {
   const auto ahora = Reloj::now();
   const auto anotar = [this, ahora](auto& esperas, const auto& llave) {
     for (auto vieja = esperas.begin(); vieja != esperas.end();) {
@@ -2526,7 +2528,7 @@ bool Servidor::admitir_identidad(Conexion& conexion, const protocolo::Presentars
                                                                                 : std::next(anotada);
       }
     }
-    auto desde_la_ip = nuevas_por_ip_.find(conexion.origen.ipv4);
+    auto desde_la_ip = nuevas_por_ip_.find(ip_de_tope(conexion.origen));
     const bool sin_lugar_para_la_ip = desde_la_ip == nuevas_por_ip_.end() && nuevas_por_ip_.size() >= kMaximoIpsAnotadas;
     if (desde_la_ip != nuevas_por_ip_.end() && ahora - desde_la_ip->second.first >= kVentanaDeIdentidadesNuevas) {
       desde_la_ip->second = {ahora, 0};
@@ -2549,7 +2551,7 @@ bool Servidor::admitir_identidad(Conexion& conexion, const protocolo::Presentars
     }
     if (!reclama) {
       ++nuevas_en_total_.second;
-      ++nuevas_por_ip_.emplace(conexion.origen.ipv4, std::make_pair(ahora, 0)).first->second.second;
+      ++nuevas_por_ip_.emplace(ip_de_tope(conexion.origen), std::make_pair(ahora, 0)).first->second.second;
     }
     registrados_.push_back(Registrado{UsuarioGuardado{presentacion.clave}});
     yo = std::prev(registrados_.end());
@@ -2771,7 +2773,7 @@ void Servidor::atender_pase(Conexion& conexion, const protocolo::Marco& marco) {
   Conexion* duena = nullptr;
   for (const auto& otra : conexiones_) {
     if (pedido && archivos_ && otra->estado == Estado::conectada && !otra->terminar && otra->pase &&
-        otra->origen.ipv4 == conexion.origen.ipv4 && ahora < otra->pase_vence && !restringida(*otra) &&
+        ip_de_tope(otra->origen) == ip_de_tope(conexion.origen) && ahora < otra->pase_vence && !restringida(*otra) &&
         iguales_en_tiempo_fijo(*otra->pase, pedido->pase)) {
       duena = otra.get();
     }
@@ -2789,7 +2791,7 @@ void Servidor::atender_pase(Conexion& conexion, const protocolo::Marco& marco) {
   conexion.id = duena->id;
   conexion.clave = duena->clave;
   conexion.estado = Estado::archivos;
-  proteccion_.saludo_completo(conexion.origen.ipv4, ahora);
+  proteccion_.saludo_completo(conexion.origen, ahora);
 }
 
 void Servidor::entregar_archivos(Conexion& conexion) {
@@ -3104,7 +3106,7 @@ void Servidor::medir_freno() {
     return;
   }
   freno_activo_ = pasan;
-  std::vector<std::pair<std::uint32_t, std::uint32_t>> demoras;
+  std::vector<std::pair<IpDeTope, std::uint32_t>> demoras;
   for (auto& conexion : conexiones_) {
     if (conexion->estado != Estado::conectada || conexion->terminar || conexion->canal == 0) {
       conexion->ping.pendiente = false;
@@ -3112,7 +3114,7 @@ void Servidor::medir_freno() {
     }
     if (const auto demora =
             demora_de_la_vuelta(conexion->ping, ahora, opciones_.techo_demora_ms, opciones_.pings_sin_respuesta)) {
-      demoras.emplace_back(conexion->origen.ipv4, *demora);
+      demoras.emplace_back(ip_de_tope(conexion->origen), *demora);
     }
     if (!pasan) {
       continue;

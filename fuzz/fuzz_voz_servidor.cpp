@@ -54,8 +54,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
     al_programa.emplace_back(a, std::vector<std::uint8_t>(d.begin(), d.end()));
   });
   exigir(voz.ok());
-  const auto clave = voz.alta(1, kPrograma.ipv4, 1, ahora, derivar);
-  exigir(clave && voz.alta(2, 0x0A000002, 1, ahora, derivar));
+  const auto clave = voz.alta(1, ventrik::servidor::ip_de_tope(kPrograma), 1, ahora, derivar);
+  exigir(clave && voz.alta(2, ventrik::servidor::ip_de_tope(Direccion{0x0A000002, 0}), 1, ahora, derivar));
   std::array<std::uint8_t, 32> secreto{};
   derivar(clave->identidad, secreto);
   const bool cifrar = (entrada[0] & 1) != 0;
@@ -104,7 +104,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
     if ((entrada[0] & 0x40) != 0 && (entrada[1] & 0x80) != 0) {
       dos_en_la_voz = !dos_en_la_voz;
       if (dos_en_la_voz) {
-        exigir(voz.alta(2, 0x0A000002, 1 + entrada[1] % 3u, ahora, derivar).has_value());
+        exigir(voz.alta(2, ventrik::servidor::ip_de_tope(Direccion{0x0A000002, 0}), 1 + entrada[1] % 3u, ahora, derivar).has_value());
       } else {
         voz.baja(2);
       }

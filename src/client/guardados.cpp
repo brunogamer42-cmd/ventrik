@@ -187,6 +187,65 @@ bool es_direccion_guardable(const red::Direccion& direccion) {
                                                     : false);
 }
 
+bool es_camino_guardable(const protocolo::Camino& camino) {
+  if (camino.tipo == protocolo::TipoDeCamino::nombre) {
+    return protocolo::es_nombre_de_host_valido(camino.nombre) && camino.direccion.puerto != 0;
+  }
+  if (camino.tipo == protocolo::TipoDeCamino::ipv4) {
+    return camino.direccion.familia == red::Familia::ipv4 && es_direccion_guardable(camino.direccion) &&
+           (camino.direccion.ipv4 >> 28) != 0xE && camino.direccion.ipv4 != 0xFFFFFFFF;
+  }
+  if (camino.tipo == protocolo::TipoDeCamino::ipv6) {
+    return camino.direccion.familia == red::Familia::ipv6 && es_direccion_guardable(camino.direccion) &&
+           camino.direccion.ipv6[0] != 0xFF;
+  }
+  return false;
+}
+
+bool mismo_camino(const protocolo::Camino& a, const protocolo::Camino& b) {
+  return a.tipo == b.tipo && a.direccion == b.direccion && a.nombre == b.nombre;
+}
+
+bool es_relay_guardable(const protocolo::RelayConocido& relay) {
+  return nombre_opcional(relay.nombre) && es_camino_guardable(relay.camino) &&
+         relay.huella != cifrado::Huella::Bytes{};
+}
+
+bool son_validos(const protocolo::Caminos& caminos) {
+  if (caminos.directos.size() > protocolo::kMaximoCaminosDirectos) {
+    return false;
+  }
+  for (auto camino = caminos.directos.begin(); camino != caminos.directos.end(); ++camino) {
+    if (!es_camino_guardable(*camino) ||
+        std::any_of(caminos.directos.begin(), camino,
+                    [&camino](const protocolo::Camino& otro) { return mismo_camino(otro, *camino); })) {
+      return false;
+    }
+  }
+  return !caminos.relay || es_relay_guardable(*caminos.relay);
+}
+
+void limpiar(protocolo::Caminos& caminos) {
+  std::vector<protocolo::Camino> guardables;
+  for (const protocolo::Camino& camino : caminos.directos) {
+    if (guardables.size() >= protocolo::kMaximoCaminosDirectos) {
+      break;
+    }
+    if (!es_camino_guardable(camino)) {
+      continue;
+    }
+    const bool repetido = std::any_of(guardables.begin(), guardables.end(),
+                                      [&camino](const protocolo::Camino& otro) { return mismo_camino(otro, camino); });
+    if (!repetido) {
+      guardables.push_back(camino);
+    }
+  }
+  caminos.directos = std::move(guardables);
+  if (caminos.relay && !es_relay_guardable(*caminos.relay)) {
+    caminos.relay.reset();
+  }
+}
+
 bool es_valida(const PersonaGuardada& persona) {
   return es_nombre_valido(persona.nombre) && persona.volumen <= kVolumenMaximo;
 }
@@ -209,7 +268,8 @@ bool es_valido(const ServidorGuardado& servidor) {
   return es_direccion_guardable(servidor.direccion) && es_nombre_valido(servidor.nombre) &&
          nombre_opcional(servidor.nombre_canal) && leidos.size() <= kMaximoLeidosPorServidor &&
          personas.size() <= kMaximoPersonasPorServidor && son_validos(servidor.avisos) &&
-         servidor.atras.size() <= kMaximoHuellasAtras && servidor.bajado_solo_hoy <= kTopeBajadaSolaPorDia;
+         servidor.atras.size() <= kMaximoHuellasAtras && servidor.bajado_solo_hoy <= kTopeBajadaSolaPorDia &&
+         son_validos(servidor.caminos);
 }
 
 bool son_validas(const std::vector<TransferenciaGuardada>& a_medias) {
@@ -239,7 +299,7 @@ bool son_validos(const std::vector<protocolo::RelayConocido>& relays) {
     return false;
   }
   for (auto relay = relays.begin(); relay != relays.end(); ++relay) {
-    if (!nombre_opcional(relay->nombre) ||
+    if (!es_relay_guardable(*relay) ||
         std::any_of(relays.begin(), relay,
                     [&relay](const protocolo::RelayConocido& otro) { return otro.huella == relay->huella; })) {
       return false;
@@ -658,6 +718,7 @@ ServidorGuardado* buscar_guardado(Guardados& guardados, const red::Direccion& di
 
 bool recordar(Guardados& guardados, ServidorGuardado servidor) {
   servidor.direccion = red::normalizada(servidor.direccion);
+  limpiar(servidor.caminos);
   if (!es_valido(servidor)) {
     return false;
   }

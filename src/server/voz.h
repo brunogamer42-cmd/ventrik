@@ -49,7 +49,7 @@ class Voz {
     return std::all_of(configs_.begin(), configs_.end(), [](const auto& config) { return config != nullptr; });
   }
   void ajustar(std::chrono::seconds rotacion, Algoritmo algoritmo, bool fija, Instante ahora);
-  std::optional<protocolo::ClaveVoz> alta(std::uint32_t id, std::uint32_t ip, std::uint32_t canal,
+  std::optional<protocolo::ClaveVoz> alta(std::uint32_t id, IpDeTope ip, std::uint32_t canal,
                                           Instante ahora, const Derivar& derivar);
   std::optional<protocolo::ClaveVoz> renovar(std::uint32_t id, Instante ahora,
                                              const Derivar& derivar);
@@ -68,7 +68,7 @@ class Voz {
  private:
   struct Persona {
     std::uint32_t id = 0;
-    std::uint32_t ip = 0;
+    IpDeTope ip{};
     std::uint32_t canal = 0;
     std::uint8_t silencio = 0;
     std::vector<std::uint32_t> silenciados;

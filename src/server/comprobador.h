@@ -15,18 +15,20 @@
 #include "common/red/red.h"
 #include "server/base.h"
 #include "server/contrasena.h"
+#include "server/proteccion.h"
 
 namespace ventrik::servidor {
 
 struct Comprobacion {
   std::uint64_t marca = 0;
-  std::uint32_t ip = 0;
+  IpDeTope ip{};
   ClaveDeUsuario clave{};
   Comprobado resultado = Comprobado::fallo;
   bool cambio = false;
   bool rehacer = false;
   std::optional<std::string> hash;
   std::uint64_t version = 0;
+  red::Direccion origen;
 };
 
 class Comprobador {
@@ -55,10 +57,11 @@ class Comprobador {
   std::condition_variable hay_pedidos_;
   std::deque<Pedido> pedidos_;
   std::vector<Comprobacion> hechas_;
-  std::optional<std::uint32_t> en_curso_;
+  std::optional<IpDeTope> en_curso_;
   std::atomic<bool> hay_hechas_{false};
   bool terminar_ = false;
   std::thread hilo_;
 };
 
 }
+

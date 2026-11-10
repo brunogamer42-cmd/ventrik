@@ -32,9 +32,15 @@ LecturaDeRed Base::leer_config_de_red() {
     while ((paso = consulta.paso()) == SQLITE_ROW) {
       const std::string clave = consulta.columna_texto(0);
       const std::int64_t valor = consulta.columna_entero(1);
-      if (clave == "red_puerto" && valor >= 1024 && valor <= 65535) {
+      if (clave == "red_puerto") {
+        if (valor < 1024 || valor > 65535) {
+          return LecturaDeRed{};
+        }
         leida.puerto = static_cast<std::uint16_t>(valor);
-      } else if (valor == 0 || valor == 1) {
+      } else {
+        if (valor != 0 && valor != 1) {
+          return LecturaDeRed{};
+        }
         for (const auto& kv : kBooleanasDeRed) {
           if (clave == kv.first) {
             leida.*kv.second = valor == 1;
@@ -57,7 +63,7 @@ LecturaDeRed Base::leer_config_de_red() {
   }
   {
     Consulta consulta(base_, "SELECT relay FROM relays ORDER BY orden LIMIT ?1");
-    consulta.entero(1, static_cast<std::int64_t>(protocolo::kMaximoRelays));
+    consulta.entero(1, static_cast<std::int64_t>(protocolo::kMaximoRelays) + 1);
     while ((paso = consulta.paso()) == SQLITE_ROW) {
       protocolo::Lector lector(consulta.columna_blob(0));
       protocolo::RelayConocido relay;

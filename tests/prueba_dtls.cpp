@@ -261,3 +261,37 @@ TEST_CASE("Con un solo algoritmo permitido, la voz que ofrece solo el otro no se
     }
   }
 }
+
+TEST_CASE("La cookie se ata a la IP entera: vale para la misma IPv4 escrita como IPv6 y no para otra IPv6") {
+  Banco banco;
+  const auto config = banco.config_programa(kAesPrimero);
+  SesionTls programa(*config, banco.udp_programa.get());
+  SesionTls servidor(*banco.config_servidor, banco.enviar, banco.programa);
+  REQUIRE(programa.apreton() == Paso::esperar_lectura);
+  REQUIRE(ventrik::red::esperar(banco.udp_servidor, true, false, 2s) == ventrik::red::Espera::lista);
+  servidor.entregar(*banco.llegada());
+  REQUIRE(servidor.apreton() == Paso::error);
+  REQUIRE(esperar_que([&] {
+    programa.apreton();
+    return ventrik::red::esperar(banco.udp_servidor, true, false, 10ms) ==
+           ventrik::red::Espera::lista;
+  }));
+  const auto con_cookie = banco.llegada();
+  REQUIRE(con_cookie);
+  const std::vector<std::uint8_t> copia(con_cookie->begin(), con_cookie->end());
+  ventrik::red::Direccion mapeada;
+  mapeada.familia = ventrik::red::Familia::ipv6;
+  mapeada.ipv6 = ventrik::red::clave_de_ip(banco.programa);
+  mapeada.puerto = banco.programa.puerto;
+  ventrik::red::Direccion otra = mapeada;
+  otra.ipv6 = {};
+  otra.ipv6[15] = 1;
+  otra.ipv4 = banco.programa.ipv4;
+  REQUIRE(servidor.reiniciar(otra));
+  servidor.entregar(copia);
+  CHECK(servidor.apreton() == Paso::error);
+  CHECK(servidor.ultimo_error() == MBEDTLS_ERR_SSL_HELLO_VERIFY_REQUIRED);
+  REQUIRE(servidor.reiniciar(mapeada));
+  servidor.entregar(copia);
+  CHECK(servidor.apreton() == Paso::esperar_lectura);
+}
