@@ -111,6 +111,12 @@ std::string explicar(Idioma idioma, const protocolo::AvisoDeSeguridad& aviso) {
       return con_datos(texto(idioma, Clave::seguridad_aviso_archivo_bloqueado),
                        {aviso.quien, valido ? std::string_view(aviso.detalle) : std::string_view("?"), cuando});
     }
+    case protocolo::Seguridad::invitacion_creada:
+      return con_datos(texto(idioma, Clave::seguridad_aviso_invitacion_creada), {aviso.quien, cuando});
+    case protocolo::Seguridad::invitacion_anulada:
+      return con_datos(texto(idioma, Clave::seguridad_aviso_invitacion_anulada), {aviso.quien, cuando});
+    case protocolo::Seguridad::codigos_invalidos:
+      return con_datos(texto(idioma, Clave::seguridad_aviso_codigos_invalidos), {cuando});
     default:
       return con_datos(texto(idioma, Clave::seguridad_aviso_otro), {cuando});
   }

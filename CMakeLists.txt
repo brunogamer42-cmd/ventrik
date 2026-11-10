@@ -288,6 +288,7 @@ add_executable(ventrik_pruebas
   tests/prueba_enlaces.cpp
   tests/prueba_combinaciones.cpp
   tests/prueba_conexion.cpp
+  tests/prueba_motivos_nuevos.cpp
   tests/prueba_config_seguridad.cpp
   tests/prueba_contrasena.cpp
   tests/prueba_dtls.cpp
@@ -315,6 +316,7 @@ add_executable(ventrik_pruebas
   tests/prueba_firewall_y_relay.cpp
   tests/prueba_opus.cpp
   tests/prueba_pantallas.cpp
+  tests/prueba_explorar.cpp
   tests/prueba_ventana_repintar.cpp
   tests/prueba_pedidos.cpp
   tests/prueba_pedidos_de_red.cpp

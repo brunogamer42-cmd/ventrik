@@ -67,6 +67,10 @@ std::string explicar(Idioma idioma, const IntentoDeConexion& intento) {
     case EstadoConexion::llave_anulada: return std::string(texto(idioma, Clave::conectar_llave_anulada));
     case EstadoConexion::llave_clonada: return std::string(texto(idioma, Clave::conectar_llave_clonada));
     case EstadoConexion::sin_llave: return std::string(texto(idioma, Clave::conectar_sin_llave));
+    case EstadoConexion::invitacion_invalida: return std::string(texto(idioma, Clave::conectar_invitacion_invalida));
+    case EstadoConexion::invitacion_vencida: return std::string(texto(idioma, Clave::conectar_invitacion_vencida));
+    case EstadoConexion::invitacion_gastada: return std::string(texto(idioma, Clave::conectar_invitacion_gastada));
+    case EstadoConexion::solo_con_invitacion: return std::string(texto(idioma, Clave::conectar_solo_con_invitacion));
     default: return std::string(texto(idioma, Clave::conectar_error_interno));
   }
 }
@@ -80,14 +84,16 @@ std::string explicar(Idioma idioma, const Fin& fin) {
 }
 
 std::string explicar(Idioma idioma, protocolo::MotivoNegado motivo) {
-  constexpr std::array<Clave, 21> kNegados = {
+  constexpr std::array<Clave, 27> kNegados = {
       Clave::negado_sin_permiso,          Clave::negado_no_existe,          Clave::negado_texto_invalido,
       Clave::negado_demasiado_rapido,     Clave::negado_lleno,              Clave::negado_nombre_en_uso,
       Clave::negado_tipo_de_canal,        Clave::negado_nombre_libre,       Clave::negado_codigo_incorrecto,
       Clave::negado_falta_segundo_paso,   Clave::negado_demasiado_grande,   Clave::negado_sin_espacio,
       Clave::negado_cuota,                Clave::negado_demasiados_a_la_vez, Clave::negado_tipo_no_aceptado,
       Clave::negado_comprimidos_rechazados, Clave::negado_cuarentena_llena, Clave::negado_subidas_bloqueadas,
-      Clave::negado_huella_distinta,      Clave::negado_ya_no_esta,         Clave::negado_demasiado_lento};
+      Clave::negado_huella_distinta,      Clave::negado_ya_no_esta,         Clave::negado_demasiado_lento,
+      Clave::negado_invitacion_invalida,  Clave::negado_invitacion_vencida, Clave::negado_invitacion_gastada,
+      Clave::negado_solo_con_invitacion,  Clave::negado_demasiadas_invitaciones, Clave::negado_relay_lleno};
   static_assert(kNegados.size() == static_cast<std::size_t>(protocolo::kUltimoMotivoNegado),
                 "Falta el texto de un motivo de negado");
   const auto indice = static_cast<std::size_t>(motivo) - 1;

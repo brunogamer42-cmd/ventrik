@@ -15,6 +15,7 @@
 #include "client/silencios.h"
 #include "common/cifrado/cadena.h"
 #include "common/cifrado/huella.h"
+#include "common/protocol/caminos.h"
 #include "common/protocol/pedidos.h"
 #include "common/red/red.h"
 
@@ -50,6 +51,8 @@ constexpr std::size_t kSonidos = 27;
 constexpr std::size_t kMaximoNombreDePropio = 128;
 constexpr std::uint8_t kNoMolestarAlJugar = 1;
 constexpr std::uint8_t kNoMolestarSiempre = 2;
+constexpr std::uint8_t kUsarRelayDeFabrica = 1;
+constexpr std::uint8_t kBuscarRedLocalDeFabrica = 0;
 
 enum class Ajuste : std::uint16_t {
   ruido = 1,
@@ -85,7 +88,9 @@ enum class Ajuste : std::uint16_t {
   descargas_carpeta = 90,
   descargas_tope = 91,
   descargas_velocidad = 92,
-  subidas_velocidad = 93
+  subidas_velocidad = 93,
+  usar_relay = 94,
+  buscar_red_local_al_abrir = 95
 };
 constexpr std::array<std::uint16_t, 4> kSeguirAlSoltarMs = {0, 200, 500, 1000};
 constexpr std::uint8_t kBloqueoConWindows = 1;
@@ -131,6 +136,7 @@ struct ServidorGuardado {
   cifrado::Huella::Bytes original{};
   std::uint32_t dia_de_bajadas = 0;
   std::uint64_t bajado_solo_hoy = 0;
+  protocolo::Caminos caminos;
 };
 
 struct TransferenciaGuardada {
@@ -172,6 +178,7 @@ struct Guardados {
   std::map<std::uint16_t, std::vector<std::uint8_t>> ajustes;
   std::vector<TransferenciaGuardada> a_medias;
   std::vector<BajadaRecordada> bajadas;
+  std::vector<protocolo::RelayConocido> relays;
 };
 
 enum class LecturaGuardados { leidos, danados, version_nueva, error };
