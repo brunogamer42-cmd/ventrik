@@ -96,6 +96,7 @@ Para retomar sin perder contexto. Se lee al empezar (no se carga solo con CLAUDE
 
 ## Cómo se trabaja
 
+- **Corridas de combos (desde el 2026-11-09, decisión del dueño):** una sola pasada (generador, auditor, refinador); hasta 3 correcciones del generador con solo las líneas del error (C…, LNK…, doctest con archivo y línea); si siguen fallando, una de Opus (`anthropic/claude-opus-5-5`, API con la clave del dueño; `--modelo-final off` la apaga). Tope de 150 líneas escritas por el combo (las que no cambian no cuentan, para poder pedir entero un archivo grande). Reemplaza que se repitiera la pasada entera en cada vuelta. Si Opus también falla, Claude lo escribe a mano y lo anota acá. Detalle en docs/combos.md.
 - `tools\check.ps1`, con la opción `-SoloModerna` para GitHub:
   - compila las dos versiones y corre las pruebas;
   - revisa cada `.exe` (`ventrik`, `ventrik_servidor`, `ventrik_pruebas`): /MT, DEP, ASLR, CFG, la marca 0x800 de DLL (también en la clásica), y en la clásica SafeSEH, XP 5.01, DLL que XP tiene y funciones que XP no tiene;
