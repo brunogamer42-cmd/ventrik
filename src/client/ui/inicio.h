@@ -72,7 +72,8 @@ enum class Accion {
   iniciar_mio,
   detener_mio,
   configurar_mio,
-  segundo_paso
+  segundo_paso,
+  explorar
 };
 
 struct Pedido {

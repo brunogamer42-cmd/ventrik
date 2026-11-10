@@ -52,6 +52,7 @@ struct IUnknown;
 #include "client/webauthn.h"
 #include "client/ui/ajustes.h"
 #include "client/ui/aviso_ventana.h"
+#include "client/ui/explorar.h"
 #include "client/ui/hostear.h"
 #include "client/ui/inicio.h"
 #include "client/ui/servidor.h"
@@ -194,8 +195,14 @@ class Programa {
     }
   }
 
+  void recibir_enlace(std::string enlace) {
+    mbedtls_platform_zeroize(enlace_pendiente_.data(), enlace_pendiente_.size());
+    enlace_pendiente_ = std::move(enlace);
+  }
+
   ~Programa() {
     mbedtls_platform_zeroize(pantalla_.contrasena.data(), pantalla_.contrasena.size());
+    mbedtls_platform_zeroize(enlace_pendiente_.data(), enlace_pendiente_.size());
     borrar_contrasenas();
     ui::borrar_contrasenas(pantalla_.dialogo);
     ui::borrar_contrasenas(hostear_);
@@ -317,7 +324,7 @@ class Programa {
   void aplicar_idioma() {
     const std::string codigo = cliente::ajuste_texto(guardados_, cliente::Ajuste::idioma);
     const Idioma idioma = codigo.empty() ? idioma_de_windows() : elegir_idioma(codigo);
-    pantalla_.idioma = servidor_.idioma = ajustes_.idioma = hostear_.idioma = idioma;
+    pantalla_.idioma = servidor_.idioma = ajustes_.idioma = hostear_.idioma = explorar_.idioma = idioma;
     avisos_.idioma(idioma);
     ventana_.bandeja(cliente::ajuste_o(guardados_, cliente::Ajuste::al_cerrar, 0) == 0,
                      cliente::ajuste_o(guardados_, cliente::Ajuste::al_minimizar, 0) == 1,
@@ -1923,6 +1930,10 @@ class Programa {
       }
       return;
     }
+    if (en_explorar_) {
+      en_explorar_ = !dibujar_explorar(explorar_).volver;
+      return;
+    }
     Pedido pedido = dibujar_inicio(pantalla_, guardados_);
     if (pedido.avisos) {
       cambiar_avisos(guardados_.servidores[pedido.cual].direccion, std::move(*pedido.avisos));
@@ -1958,6 +1969,9 @@ class Programa {
         break;
       case Accion::hostear:
         abrir_asistente();
+        break;
+      case Accion::explorar:
+        en_explorar_ = true;
         break;
       case Accion::segundo_paso: {
         cliente::Presentacion quien{pendiente_.nombre, std::nullopt};
@@ -2821,6 +2835,9 @@ class Programa {
   bool en_ajustes_ = false;
   PantallaHostear hostear_;
   bool en_hostear_ = false;
+  PantallaExplorar explorar_;
+  bool en_explorar_ = false;
+  std::string enlace_pendiente_;
   bool mostrar_minimizada_ = true;
   std::unique_ptr<cliente::PruebaDeAudio> prueba_;
   std::optional<cliente::Teclas> eligiendo_desde_;
@@ -2880,12 +2897,14 @@ class Programa {
 }
 
 int abrir_programa(Idioma idioma, const std::wstring& titulo, int como_mostrar, const std::wstring& carpeta,
-                   const std::vector<std::string>& entrar, const std::wstring& registro) {
+                   const std::vector<std::string>& entrar, const std::wstring& registro, std::string enlace) {
   const auto unico = ser_el_unico();
   if (!unico) {
-    MessageBoxW(nullptr, a_utf16(texto(idioma, Clave::aviso_ya_abierto)).c_str(), titulo.c_str(),
-                MB_OK | MB_ICONERROR);
-    mostrar_el_otro();
+    if (enlace.empty()) {
+      MessageBoxW(nullptr, a_utf16(texto(idioma, Clave::aviso_ya_abierto)).c_str(), titulo.c_str(),
+                  MB_OK | MB_ICONERROR);
+    }
+    mostrar_el_otro(enlace);
     return 4;
   }
   const std::wstring temporales = cliente::carpeta_temporal_de_comprimidos();
@@ -2902,6 +2921,8 @@ int abrir_programa(Idioma idioma, const std::wstring& titulo, int como_mostrar, 
   if (!registro.empty()) {
     programa.registrar(registro);
   }
+  ventana.al_recibir_enlace([&programa](std::string recibido) { programa.recibir_enlace(std::move(recibido)); });
+  programa.recibir_enlace(std::move(enlace));
   ventana.al_terminar_la_sesion([&programa] { programa.cerrar(); });
   ventana.antes_de_salir([&programa] { return programa.puede_salir(); });
   const int salida = ventana.correr([&programa] { return programa.atender(); }, [&programa] { programa.cuadro(); });

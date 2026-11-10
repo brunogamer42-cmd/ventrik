@@ -28,6 +28,17 @@ LRESULT mandar(HWND ventana, ULONG_PTR marca, const std::string& texto) {
   return SendMessageW(ventana, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&copia));
 }
 
+struct ColaVaciaAlSalir {
+  ColaVaciaAlSalir() = default;
+  ColaVaciaAlSalir(const ColaVaciaAlSalir&) = delete;
+  ColaVaciaAlSalir& operator=(const ColaVaciaAlSalir&) = delete;
+  ~ColaVaciaAlSalir() {
+    MSG mensaje;
+    while (PeekMessageW(&mensaje, nullptr, 0, 0, PM_REMOVE)) {
+    }
+  }
+};
+
 struct Bombeo {
   int traer_al_frente = 0;
 
@@ -70,6 +81,7 @@ TEST_CASE("Un enlace copiado vale solo con su marca, de 1 a 1024 bytes, en UTF-8
 }
 
 TEST_CASE("La ventana recibe por WM_COPYDATA un enlace por segundo y se lo pasa a quien lo pidió" * doctest::timeout(60)) {
+  const ColaVaciaAlSalir vaciar;
   ventrik::ui::Ventana ventana(L"Ventrik prueba de enlace", SW_HIDE);
   if (!ventana.ok()) {
     MESSAGE("Sin Direct3D o sin escritorio: se saltea");
@@ -100,6 +112,7 @@ TEST_CASE("ventrik.exe --enlace le pasa el enlace al Ventrik abierto y sale" * d
     MESSAGE("Hay otro Ventrik abierto: se saltea");
     return;
   }
+  const ColaVaciaAlSalir vaciar;
   ventrik::ui::Ventana ventana(L"Ventrik prueba de enlace", SW_HIDE);
   if (!ventana.ok()) {
     MESSAGE("Sin Direct3D o sin escritorio: se saltea");
@@ -121,7 +134,7 @@ TEST_CASE("ventrik.exe --enlace le pasa el enlace al Ventrik abierto y sale" * d
       if (cerrar_aviso && !aviso_cerrado) {
         const HWND aviso = abierto.ventana(50ms, L"#32770");
         if (aviso != nullptr) {
-          PostMessageW(aviso, WM_COMMAND, IDOK, 0);
+          PostMessageW(aviso, WM_CLOSE, 0, 0);
           aviso_cerrado = true;
         }
       }
