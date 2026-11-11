@@ -5,6 +5,7 @@
 #include <initializer_list>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include <winsock2.h>
@@ -613,4 +614,53 @@ TEST_CASE("La lista de placas no se rompe y da datos sanos") {
       }
     }
   }
+}
+
+TEST_CASE("La cabecera de conectar sin esperar") {
+  using ventrik::red::Conectando;
+  static_assert(std::is_same_v<decltype(ventrik::red::empezar_a_conectar(std::declval<const Direccion&>())),
+                               ventrik::red::Socket>);
+  static_assert(std::is_same_v<decltype(ventrik::red::revisar_conexion(std::declval<const ventrik::red::Socket&>())),
+                               Conectando>);
+  CHECK(Conectando::esperar != Conectando::listo);
+  CHECK(Conectando::listo != Conectando::fallo);
+}
+
+TEST_CASE("Conectar sin esperar llega a un puerto abierto y falla en uno cerrado") {
+  using ventrik::red::Conectando;
+  const auto escucha = ventrik::red::escuchar(Direccion{kLocal, 0});
+  REQUIRE(escucha.valido());
+  const auto local = ventrik::red::direccion_local(escucha);
+  REQUIRE(local);
+
+  const auto antes = std::chrono::steady_clock::now();
+  const auto socket = ventrik::red::empezar_a_conectar(*local);
+  REQUIRE(socket.valido());
+  CHECK(std::chrono::steady_clock::now() - antes < 500ms);
+  Conectando estado = Conectando::esperar;
+  for (int i = 0; i < 200 && estado == Conectando::esperar; ++i) {
+    estado = ventrik::red::revisar_conexion(socket);
+    if (estado == Conectando::esperar) Sleep(10);
+  }
+  CHECK(estado == Conectando::listo);
+  REQUIRE(ventrik::red::esperar(escucha, true, false, 2s) == ventrik::red::Espera::lista);
+  bool fallo = false;
+  CHECK(ventrik::red::aceptar(escucha, fallo));
+
+  Direccion cerrada = *local;
+  {
+    const auto otra = ventrik::red::escuchar(Direccion{kLocal, 0});
+    REQUIRE(otra.valido());
+    cerrada = *ventrik::red::direccion_local(otra);
+  }
+  const auto rechazado = ventrik::red::empezar_a_conectar(cerrada);
+  Conectando final = rechazado.valido() ? Conectando::esperar : Conectando::fallo;
+  for (int i = 0; i < 400 && final == Conectando::esperar; ++i) {
+    final = ventrik::red::revisar_conexion(rechazado);
+    if (final == Conectando::esperar) Sleep(10);
+  }
+  CHECK(final == Conectando::fallo);
+
+  CHECK_FALSE(ventrik::red::empezar_a_conectar(Direccion{kLocal, 0}).valido());
+  CHECK(ventrik::red::revisar_conexion(ventrik::red::Socket()) == Conectando::fallo);
 }

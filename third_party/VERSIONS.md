@@ -73,6 +73,16 @@ Cada biblioteca se guarda con versión fija y sin modificar su código. De cada 
 - **miniupnpc:** `miniupnpc/include/`, `miniupnpc/src/` (sin pruebas ni programas de ejemplo), `miniupnpc/VERSION` y la licencia (la de la raíz del repositorio; la de la carpeta es un enlace a esa).
 - **Barlow (en `fuentes/`):** los cuatro pesos que usa docs/aspecto.md (Regular, SemiBold y Bold de Barlow, y SemiBold de Barlow Semi Condensed) y la licencia, que es la misma para las dos familias. Van dentro de `ventrik.exe` como recursos (`src/client/ventrik.rc`).
 
+## Arreglos copiados de los autores
+
+Única excepción a "sin modificar su código", aprobada por el dueño el 2026-11-11. Hay que quitarla al pasar a la próxima versión, que ya lo trae.
+
+- **miniupnpc 2.3.3, `miniupnpc/src/minixml.c`:** las líneas de chequeo de fin de texto que los autores agregaron en su versión en desarrollo (rama master de github.com/miniupnp/miniupnp), copiadas exactas:
+  - en `parseatt`, después de pasar el `=`;
+  - en `parseelt`, después de `elementname = ++p->xml;`, en el caso del `:`.
+
+  Sin ellas se lee un byte de más cuando el texto que manda el módem termina justo ahí. El tercer arreglo de esa versión (el `<` al final de los datos) no se copió: `fuzz_upnp` aparta ese caso.
+
 ## Integración (`integracion/`)
 
 Nada de esto cambia el código de las bibliotecas.

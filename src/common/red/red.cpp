@@ -940,4 +940,41 @@ Espera esperar(const Socket& cual, bool para_leer, bool para_escribir,
   return esperar_socket(static_cast<SOCKET>(cual.get()), para_leer, para_escribir, false, tiempo, cancelar);
 }
 
+Socket empezar_a_conectar(const Direccion& destino) {
+  if (destino.puerto == 0) {
+    return Socket();
+  }
+  Socket nuevo = nuevo_socket(destino.familia);
+  if (!nuevo.valido()) {
+    return Socket();
+  }
+  const Armado armado = a_sockaddr(destino);
+  if (connect(nuevo.get(), reinterpret_cast<const sockaddr*>(&armado.datos), armado.largo) != 0 &&
+      WSAGetLastError() != WSAEWOULDBLOCK) {
+    return Socket();
+  }
+  return nuevo;
+}
+
+Conectando revisar_conexion(const Socket& cual) {
+  if (!cual.valido()) {
+    return Conectando::fallo;
+  }
+  const Espera resultado = esperar_socket(static_cast<SOCKET>(cual.get()), false, true, true,
+                                          std::chrono::milliseconds{0}, nullptr);
+  if (resultado == Espera::tiempo_vencido) {
+    return Conectando::esperar;
+  }
+  if (resultado == Espera::error) {
+    return Conectando::fallo;
+  }
+  int error = 0;
+  int largo = sizeof(error);
+  if (getsockopt(cual.get(), SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &largo) != 0 ||
+      error != 0) {
+    return Conectando::fallo;
+  }
+  return Conectando::listo;
+}
+
 }

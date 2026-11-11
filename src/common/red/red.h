@@ -108,6 +108,9 @@ struct Conectado {
 
 std::optional<Conectado> conectar_a_alguna(gsl::span<const Direccion> destinos, std::chrono::milliseconds tiempo,
                                            const Socket* cancelar = nullptr, const Direccion* origen = nullptr);
+enum class Conectando { esperar, listo, fallo };
+Socket empezar_a_conectar(const Direccion& destino);
+Conectando revisar_conexion(const Socket& cual);
 
 struct Recibido {
   std::size_t largo = 0;

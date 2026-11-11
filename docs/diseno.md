@@ -1038,6 +1038,12 @@ El **relay** es un intermediario que reenvía los datos cifrados hasta tu PC sin
 - **La voz** pasa por el relay con el mismo número secreto de 8 bytes de "La clave de la voz". El relay nunca le contesta a una dirección sin comprobar más bytes de los que recibió de ella.
 - **Contra el abuso:** el relay tiene topes por IP y por bloque de red, de puentes a medio saludar, de servidores anotados, de personas y de velocidad por servidor, un techo total de velocidad (20 Mbps de fábrica) y una cuota diaria de datos. La voz se reenvía antes que lo demás.
 - **Prueba desde internet:** el relay prueba solo la IP de quien la pide, nunca otra, y solo puertos desde el 1024.
+- **Detalles fijados al hacerlo (paso 6.3):**
+  - con todos los lugares ocupados, un servidor nuevo solo puede quedarse con el lugar de uno que lleva 10 minutos sin gente, nunca con el de uno que tiene personas admitidas;
+  - cuando quedan pocos lugares, anotarse pide más prueba de trabajo (18 bits desde 24 servidores anotados y 20 desde 29), así llenarlo cuesta cada vez más;
+  - la conexión de datos de un servidor tiene que venir de la misma IP que su consulta: nadie puede atender las personas de otro;
+  - el bloqueo que pide un servidor vale solo para ese servidor: un servidor no puede dejar a una IP afuera de los demás;
+  - las consultas tienen su propio tope de 512 bytes por mensaje, y un mensaje que no corresponde a ese lado de la consulta la corta.
 - **No guarda nada en el disco,** salvo su clave y un registro con tope, sin pases, códigos ni números secretos.
 - **Lo que el relay sí ve:** quién se conecta a qué servidor, desde qué IP, cuándo y cuántos datos. No ve el contenido.
 

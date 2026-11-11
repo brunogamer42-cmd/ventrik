@@ -63,6 +63,9 @@ static int parseatt(struct xmlparser * p)
 				if(p->xml >= p->xmlend)
 					return -1;
 			}
+			/* p->xml points now to the character right after the '=' */
+			if(p->xml >= p->xmlend)
+				return -1;
 			while(IS_WHITE_SPACE(*p->xml))
 			{
 				p->xml++;
@@ -142,6 +145,8 @@ static void parseelt(struct xmlparser * p)
 				{
 					i = 0;
 					elementname = ++p->xml;
+					if (p->xml >= p->xmlend)
+						return;
 				}
 			}
 			if(i>0)

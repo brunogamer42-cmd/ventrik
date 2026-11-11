@@ -142,8 +142,7 @@ TEST_CASE("ventrik_relay.exe muestra cómo se usa y sale con uso") {
   REQUIRE_FALSE(exe.empty());
   CarpetaTemporal temporal(L"relay");
   for (const std::vector<std::wstring>& argumentos :
-       {std::vector<std::wstring>{}, std::vector<std::wstring>{ventrik::kOpcionSinAdministrador},
-        std::vector<std::wstring>{L"--algo"}, std::vector<std::wstring>{L"--firewall"},
+       {std::vector<std::wstring>{L"--algo"}, std::vector<std::wstring>{L"--firewall"},
         std::vector<std::wstring>{L"--firewall", L"40000", L"--algo"}}) {
     const Corrida corrida = correr(exe, argumentos, temporal.ruta);
     REQUIRE(corrida.codigo);
@@ -235,4 +234,31 @@ TEST_CASE("ventrik_servidor.exe --probar-puerto sin pedido sale con uso") {
     CHECK(*rara.codigo == kUso);
     CHECK(rara.salida.find(texto_de(ventrik::Clave::servidor_uso)) != std::string::npos);
   }
+}
+TEST_CASE("ventrik_relay exe arranca con carpeta muestra su enlace y se cierra con el evento") {
+  const std::wstring exe = exe_del_relay();
+  REQUIRE_FALSE(exe.empty());
+  CarpetaTemporal temporal(L"relay_arranca");
+  const std::wstring salida = temporal.ruta + L"\\salida.txt";
+  const prueba::Proceso proceso(exe, {L"--carpeta", temporal.ruta, L"--puerto", std::to_wstring(prueba::puerto_libre())},
+                                salida);
+  const std::string enlace = texto_de(ventrik::Clave::relay_enlace);
+  REQUIRE(prueba::esperar_que(
+      [&] { return !proceso.vivo() || prueba::leer_todo(salida).find(texto_de(ventrik::Clave::relay_salir)) != std::string::npos; },
+      20s));
+  REQUIRE(proceso.vivo());
+  const std::string mostrado = prueba::leer_todo(salida);
+  CHECK(mostrado.find(enlace) != std::string::npos);
+  CHECK(mostrado.find(texto_de(ventrik::Clave::relay_huella)) != std::string::npos);
+  CHECK(mostrado.find("ventrik://") != std::string::npos);
+  const HANDLE evento = OpenEventW(EVENT_MODIFY_STATE, FALSE, ventrik::protocolo::evento_de(temporal.ruta).c_str());
+  REQUIRE(evento != nullptr);
+  CHECK(SetEvent(evento) != 0);
+  CloseHandle(evento);
+  const auto codigo = proceso.esperar_salida(10s);
+  REQUIRE(codigo);
+  CHECK(*codigo == DWORD{0});
+  const std::string registro = prueba::leer_todo(temporal.ruta + ventrik::protocolo::kArchivoRegistro);
+  CHECK(registro.find(texto_de(ventrik::Clave::relay_evento_cerrando)) != std::string::npos);
+  CHECK(registro.find(texto_de(ventrik::Clave::relay_evento_arranco)) != std::string::npos);
 }

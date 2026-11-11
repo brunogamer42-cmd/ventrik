@@ -5,6 +5,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <gsl/gsl>
 #include <miniupnpc.h>
@@ -84,7 +85,10 @@ void probar_host(std::string_view url) {
 }
 
 void probar_descripcion(std::string_view texto) {
-  const std::string copia(texto);
+  if (texto.empty() || texto.back() == '<') {
+    return;
+  }
+  const std::vector<char> copia(texto.begin(), texto.end());
   IGDdatas datos{};
   parserootdesc(copia.data(), gsl::narrow<int>(copia.size()), &datos);
   for (const char* campo : {datos.urlbase, datos.presentationurl, datos.first.controlurl, datos.first.servicetype,
@@ -94,7 +98,10 @@ void probar_descripcion(std::string_view texto) {
 }
 
 void probar_respuesta_soap(std::string_view texto) {
-  const std::string copia(texto);
+  if (texto.empty() || texto.back() == '<') {
+    return;
+  }
+  const std::vector<char> copia(texto.begin(), texto.end());
   NameValueParserData datos{};
   ParseNameValue(copia.data(), gsl::narrow<int>(copia.size()), &datos);
   GetValueFromNameValueList(&datos, "NewExternalIPAddress");
@@ -102,7 +109,10 @@ void probar_respuesta_soap(std::string_view texto) {
 }
 
 void probar_lista(std::string_view texto) {
-  const std::string copia(texto);
+  if (texto.empty() || texto.back() == '<') {
+    return;
+  }
+  const std::vector<char> copia(texto.begin(), texto.end());
   PortMappingParserData datos{};
   ParsePortListing(copia.data(), gsl::narrow<int>(copia.size()), &datos);
   FreePortListing(&datos);

@@ -202,6 +202,13 @@ if(VENTRIK_VERSION STREQUAL "fuzzing")
   target_link_libraries(fuzz_respaldo PRIVATE sqlite)
   target_sources(fuzz_voz_servidor PRIVATE src/server/proteccion.cpp src/server/voz.cpp)
   target_sources(fuzz_upnp PRIVATE src/server/upnp.cpp)
+  target_sources(fuzz_relay PRIVATE src/relay/opciones.cpp src/relay/filtros.cpp src/relay/enchufes.cpp src/relay/registro_relay.cpp
+                 src/relay/consulta.cpp src/relay/anotar.cpp src/relay/servidores.cpp src/relay/servidores_lista.cpp src/relay/codigos.cpp
+                 src/relay/voz.cpp src/relay/voz_caminos.cpp src/relay/puentes.cpp src/relay/puentes_admitir.cpp src/relay/bombeo.cpp
+                 src/relay/prueba.cpp src/relay/prueba_avanzar.cpp src/relay/consultas.cpp src/relay/consultas_programa.cpp
+                 src/relay/consultas_servidor.cpp src/relay/consultas_anotar.cpp src/relay/consultas_aviso.cpp
+                 src/server/firewall.cpp src/server/proteccion.cpp src/server/registro.cpp)
+  target_compile_definitions(fuzz_relay PRIVATE FD_SETSIZE=2048)
   target_link_libraries(fuzz_upnp PRIVATE miniupnpc)
   target_sources(fuzz_voz PRIVATE src/client/buffer_voz.cpp src/client/canal_voz.cpp src/client/limpieza.cpp
                  src/client/motor_voz.cpp src/client/voz_primero.cpp)
@@ -266,8 +273,13 @@ target_link_libraries(ventrik PRIVATE ventrik_interfaz ventrik_carga_diferida)
 add_executable(ventrik_servidor src/server/main.cpp)
 target_link_libraries(ventrik_servidor PRIVATE ventrik_servidor_base ventrik_carga_diferida)
 
+add_library(ventrik_relay_base STATIC
+  src/relay/opciones.cpp src/relay/filtros.cpp src/relay/enchufes.cpp src/relay/registro_relay.cpp src/relay/consulta.cpp src/relay/anotar.cpp src/relay/servidores.cpp src/relay/codigos.cpp src/relay/voz.cpp src/relay/voz_caminos.cpp src/relay/puentes.cpp src/relay/bombeo.cpp src/relay/prueba.cpp src/relay/prueba_avanzar.cpp src/relay/consultas.cpp src/relay/consultas_programa.cpp src/relay/consultas_servidor.cpp src/relay/consultas_anotar.cpp src/relay/relay.cpp src/relay/relay_aceptar.cpp src/relay/relay_puentes.cpp src/relay/servidores_lista.cpp src/relay/relay_armar.cpp src/relay/relay_vencer.cpp src/relay/puentes_admitir.cpp src/relay/consultas_aviso.cpp src/relay/arranque.cpp)
+target_compile_definitions(ventrik_relay_base PUBLIC FD_SETSIZE=2048)
+target_link_libraries(ventrik_relay_base PUBLIC ventrik_servidor_base)
+
 add_executable(ventrik_relay src/relay/main.cpp)
-target_link_libraries(ventrik_relay PRIVATE ventrik_servidor_base ventrik_carga_diferida)
+target_link_libraries(ventrik_relay PRIVATE ventrik_relay_base ventrik_carga_diferida)
 
 add_executable(ventrik_sonidos tools/sonidos.cpp)
 target_link_libraries(ventrik_sonidos PRIVATE ventrik_cliente_base)
@@ -338,7 +350,9 @@ add_executable(ventrik_pruebas
   tests/prueba_proceso.cpp
   tests/prueba_proteccion.cpp
   tests/prueba_protocolo.cpp
+  tests/prueba_relay.cpp
   tests/prueba_relay_formatos.cpp
+  tests/prueba_relay_partes.cpp
   tests/prueba_transferencias.cpp
   tests/prueba_tipos.cpp
   tests/prueba_velocidad.cpp
@@ -368,7 +382,7 @@ add_executable(ventrik_pruebas
   tests/datos.rc
   src/client/ventrik.rc)
 target_link_libraries(ventrik_pruebas PRIVATE
-  ventrik_servidor_base ventrik_interfaz ventrik_carga_diferida doctest
+  ventrik_relay_base ventrik_servidor_base ventrik_interfaz ventrik_carga_diferida doctest
   argon2 gsl imgui imgui_null libwebp mbedtls miniaudio miniupnpc opus
   rnnoise speexdsp sqlite stb_image miniz qrcodegen)
 target_sources(ventrik_pruebas PRIVATE tests/prueba_comprimidos.cpp)

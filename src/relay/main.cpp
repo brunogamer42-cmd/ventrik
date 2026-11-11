@@ -1,18 +1,30 @@
-#include <string>
-#include <string_view>
+#include "relay/relay.h"
 
 #include <windows.h>
 
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "common/archivos.h"
+#include "common/cifrado/identidad.h"
+#include "common/cifrado/inicio.h"
 #include "common/proceso.h"
 #include "common/protocol/hostear.h"
+#include "common/red/red.h"
 #include "common/sin_administrador.h"
 #include "common/textos.h"
 #include "common/utf.h"
+#include "relay/arranque.h"
+#include "relay/opciones.h"
+#include "relay/registro_relay.h"
 #include "server/firewall.h"
 
 namespace {
 
 using ventrik::protocolo::SalidaServidor;
+using Manija = std::unique_ptr<void, decltype(&CloseHandle)>;
 
 void escribir_linea(std::string_view texto) {
   const HANDLE salida = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -54,6 +66,57 @@ int wmain(int cantidad, wchar_t** argumentos) {
     return 1;
   }
 
-  escribir_linea(ventrik::texto(idioma, ventrik::Clave::relay_uso));
-  return static_cast<int>(SalidaServidor::uso);
+  const auto texto = [idioma](ventrik::Clave clave) { return std::string(ventrik::texto(idioma, clave)); };
+
+  ventrik::relay::LineaDeComandos linea = ventrik::relay::leer_linea_de_comandos(cantidad, argumentos);
+  if (linea.pedido == ventrik::relay::Pedido::uso) {
+    escribir_linea(texto(ventrik::Clave::relay_uso));
+    return static_cast<int>(SalidaServidor::uso);
+  }
+  const ventrik::relay::OpcionesRelay& opciones = linea.opciones;
+
+  const std::wstring carpeta = opciones.carpeta.empty() ? ventrik::carpeta_de_datos(L"Relay") : opciones.carpeta;
+  if (carpeta.empty() || !ventrik::crear_carpetas(carpeta)) {
+    escribir_linea(texto(ventrik::Clave::relay_error_carpeta) + " " + ventrik::a_utf8(carpeta));
+    return 1;
+  }
+
+  const ventrik::cifrado::Inicio cifrado_listo;
+  if (!cifrado_listo.ok()) {
+    escribir_linea(texto(ventrik::Clave::relay_error_cifrado));
+    return 1;
+  }
+
+  const ventrik::red::Inicio red_lista;
+  if (!red_lista.ok()) {
+    escribir_linea(texto(ventrik::Clave::relay_error_red));
+    return 1;
+  }
+
+  const Manija evento(CreateEventW(nullptr, TRUE, FALSE, ventrik::protocolo::evento_de(carpeta).c_str()),
+                      &CloseHandle);
+  if (!evento || GetLastError() == ERROR_ALREADY_EXISTS) {
+    escribir_linea(texto(ventrik::Clave::relay_ya_andando) + " " + ventrik::a_utf8(carpeta));
+    return static_cast<int>(SalidaServidor::andando);
+  }
+
+  auto cargada = ventrik::cifrado::cargar_o_crear_identidad(carpeta, std::nullopt, false);
+  if (!cargada.identidad) {
+    escribir_linea(texto(ventrik::Clave::relay_error_clave) + " " + ventrik::a_utf8(cargada.archivo));
+    return 1;
+  }
+
+  ventrik::relay::ArchivoDeRegistro archivo(carpeta + ventrik::protocolo::kArchivoRegistro);
+  const bool sin_consola = opciones.sin_consola;
+  const auto escribir = [&archivo, sin_consola](const std::string& linea) {
+    archivo.escribir(linea);
+    if (!sin_consola) {
+      escribir_linea(linea);
+    }
+  };
+  ventrik::relay::RegistroDelRelay registro(idioma, escribir);
+  ventrik::relay::Relay el_relay(*cargada.identidad, opciones, registro);
+
+  return ventrik::relay::arrancar(el_relay, opciones, carpeta, evento.get(), idioma, escribir);
 }
+
