@@ -3,6 +3,7 @@
 #include <functional>
 #include <initializer_list>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -112,7 +113,7 @@ TEST_CASE("el archivo de servidores rechaza lo que no armó Ventrik") {
   marca[0] ^= 1;
   CHECK(leer_sin_tocar(marca) == LecturaGuardados::danados);
   auto version = bien;
-  version[4] = 13;
+  version[4] = 14;
   CHECK(leer_sin_tocar(version) == LecturaGuardados::version_nueva);
   version[4] = 0;
   CHECK(leer_sin_tocar(version) == LecturaGuardados::danados);
@@ -172,7 +173,7 @@ TEST_CASE("una lista de la versión 3 se lee sin silencio y con los volúmenes a
   CHECK(leidos.volumen_salida == ventrik::cliente::kVolumenPorDefecto);
   const auto nuevo = armar_guardados(leidos);
   REQUIRE(nuevo.size() == escritor.datos().size() + 9);
-  CHECK(nuevo[4] == 12);
+  CHECK(nuevo[4] == 13);
   CHECK(nuevo[9] == 0);
   CHECK(nuevo[10] == 100);
   CHECK(nuevo[11] == 100);
@@ -192,7 +193,7 @@ TEST_CASE("una lista de la versión 2 se lee con la tecla para hablar y la sensi
   CHECK(leidos.sensibilidad == ventrik::cliente::kSensibilidadPorDefecto);
   const auto nuevo = armar_guardados(leidos);
   REQUIRE(nuevo.size() == escritor.datos().size() + 11);
-  CHECK(nuevo[4] == 12);
+  CHECK(nuevo[4] == 13);
   CHECK(nuevo[7] == 0);
   CHECK(nuevo[8] == ventrik::cliente::kSensibilidadPorDefecto);
 }
@@ -291,9 +292,9 @@ TEST_CASE("una lista de la versión 1 se lee con sus servidores y sin lo leído"
   CHECK(leidos.servidores[0].nombre == "Tano");
   CHECK(leidos.servidores[0].leidos.empty());
   const auto nuevo = armar_guardados(leidos);
-  REQUIRE(nuevo.size() == escritor.datos().size() + 42 + Huella::kBytes);
+  REQUIRE(nuevo.size() == escritor.datos().size() + 44 + Huella::kBytes);
   CHECK(leidos.servidores[0].original == viejo.huella);
-  CHECK(nuevo[4] == 12);
+  CHECK(nuevo[4] == 13);
   auto con_leidos = escritor.datos();
   con_leidos.push_back(0);
   CHECK(leer_sin_tocar(con_leidos) == LecturaGuardados::danados);
@@ -358,7 +359,7 @@ TEST_CASE("el volumen de cada persona se guarda por servidor y por nombre, hasta
   CHECK(leidos.servidores[1].personas[1].volumen == 150);
   CHECK(armar_guardados(leidos) == bytes);
   auto silenciada_mal = bytes;
-  silenciada_mal[silenciada_mal.size() - 2 - 17 - Huella::kBytes - 3] = 2;
+  silenciada_mal[silenciada_mal.size() - 4 - 17 - Huella::kBytes - 3] = 2;
   CHECK(leer_sin_tocar(silenciada_mal) == LecturaGuardados::danados);
 
   std::vector<PersonaGuardada> personas;
@@ -423,7 +424,7 @@ TEST_CASE("los avisos de cada servidor se guardan con sus canales, y lo fuera de
   sin_armar([](auto& a) { a.canales = {{0, {}}}; });
   sin_armar([](auto& a) { a.canales.assign(ventrik::protocolo::kMaximoCanales + 1, {}); });
 
-  const std::size_t fin = bytes.size() - 2 - Huella::kBytes - 12 - 1;
+  const std::size_t fin = bytes.size() - 4 - Huella::kBytes - 12 - 1;
   auto avisar_mal = bytes;
   avisar_mal[fin - 16 - 2 * 14 + 9] = 4;
   CHECK(leer_sin_tocar(avisar_mal) == LecturaGuardados::danados);
@@ -569,7 +570,7 @@ TEST_CASE("los ajustes van por clave: se guardan en orden, se conservan los que 
   guardados.ajustes[900] = {1, 2, 3};
   const auto bytes = armar_guardados(guardados);
   REQUIRE_FALSE(bytes.empty());
-  CHECK(bytes[4] == 12);
+  CHECK(bytes[4] == 13);
   Guardados leidos;
   REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
   CHECK(leidos.ajustes == guardados.ajustes);
@@ -725,7 +726,7 @@ TEST_CASE("programa.dat versión 10 guarda las transferencias a medias, hasta 8 
   guardados.a_medias = originales;
   const auto bytes = armar_guardados(guardados);
   REQUIRE_FALSE(bytes.empty());
-  CHECK(bytes[4] == 12);
+  CHECK(bytes[4] == 13);
   Guardados leidos;
   REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
   CHECK(armar_guardados(leidos) == bytes);
@@ -955,7 +956,7 @@ TEST_CASE("programa.dat 12 guarda los caminos de cada servidor, las direcciones 
   guardados.bajadas = {bajada_de_prueba(guardados.servidores[1])};
   const auto bytes = armar_guardados(guardados);
   REQUIRE_FALSE(bytes.empty());
-  CHECK(bytes[4] == 12);
+  CHECK(bytes[4] == 13);
   Guardados leidos;
   REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
   CHECK(armar_guardados(leidos) == bytes);
@@ -985,14 +986,14 @@ TEST_CASE("programa.dat 12 guarda los caminos de cada servidor, las direcciones 
   CHECK(leidos.relays[1].huella == huella_llena(0x22));
 }
 
-TEST_CASE("Un programa.dat 11 se lee igual, sin caminos ni relays, y al guardar se escribe el 12") {
+TEST_CASE("Un programa.dat 11 se lee igual, sin caminos ni relays, y al guardar se escribe el 13") {
   Guardados guardados = ejemplo();
   guardados.a_medias = {a_medias_de_prueba(guardados.servidores[0])};
   guardados.bajadas = {bajada_de_prueba(guardados.servidores[0])};
   const auto actual = armar_guardados(guardados);
   REQUIRE_FALSE(actual.empty());
   const auto de_la_11 = prueba::a_la_11(actual);
-  CHECK(de_la_11.size() == actual.size() - (2 * 3 + 1 + 1 + 1));
+  CHECK(de_la_11.size() == actual.size() - (2 * 3 + 1 + 1 + 1) - 2 * guardados.servidores.size());
   Guardados leidos;
   REQUIRE(leer_guardados(de_la_11, leidos) == LecturaGuardados::leidos);
   CHECK(leidos.relays.empty());
@@ -1178,5 +1179,68 @@ TEST_CASE("Los caminos y los relays se revisan como al escribir, y al recordar s
   CHECK(recordado.caminos.directos[1].nombre == "casa.ejemplo.com");
   CHECK(recordado.caminos.directos[2].direccion == direccion_v6(9, 7702));
   CHECK_FALSE(recordado.caminos.relay);
+  CHECK_FALSE(armar_guardados(guardados).empty());
+}
+
+TEST_CASE("programa.dat 13: la cabecera guarda el nombre del servidor aparte del apodo") {
+  static_assert(std::is_same_v<decltype(ServidorGuardado::nombre_servidor), std::string>);
+  const ServidorGuardado vacio;
+  CHECK(vacio.nombre_servidor.empty());
+  const ServidorGuardado llaves = {ventrik::red::Direccion{0xC0A80001, 7700}, {}, "Bruno", 0, {}, 0};
+  CHECK(llaves.nombre == "Bruno");
+  CHECK(llaves.nombre_servidor.empty());
+}
+
+TEST_CASE("programa.dat 13 guarda el nombre que dijo el servidor, aparte del apodo con que se entra") {
+  Guardados guardados = ejemplo();
+  guardados.servidores[0].nombre_servidor = "Sala de Bruno";
+  const auto bytes = armar_guardados(guardados);
+  REQUIRE_FALSE(bytes.empty());
+  CHECK(bytes[4] == 13);
+  Guardados leidos;
+  REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
+  REQUIRE(leidos.servidores.size() == 2);
+  CHECK(leidos.servidores[0].nombre_servidor == "Sala de Bruno");
+  CHECK(leidos.servidores[0].nombre == guardados.servidores[0].nombre);
+  CHECK(leidos.servidores[1].nombre_servidor.empty());
+  CHECK(armar_guardados(leidos) == bytes);
+}
+
+TEST_CASE("Un programa.dat 12 se lee con el nombre del servidor vacío, y al guardar se escribe el 13") {
+  Guardados guardados = ejemplo();
+  guardados.a_medias = {a_medias_de_prueba(guardados.servidores[0])};
+  guardados.bajadas = {bajada_de_prueba(guardados.servidores[0])};
+  const auto actual = armar_guardados(guardados);
+  REQUIRE_FALSE(actual.empty());
+  const auto de_la_12 = prueba::a_la_12(actual);
+  CHECK(de_la_12[4] == 12);
+  CHECK(de_la_12.size() == actual.size() - 2 * guardados.servidores.size());
+  Guardados leidos;
+  REQUIRE(leer_guardados(de_la_12, leidos) == LecturaGuardados::leidos);
+  REQUIRE(leidos.servidores.size() == 2);
+  for (const auto& servidor : leidos.servidores) {
+    CHECK(servidor.nombre_servidor.empty());
+  }
+  CHECK(armar_guardados(leidos) == actual);
+  auto con_cola = de_la_12;
+  con_cola.push_back(0);
+  CHECK(leer_sin_tocar(con_cola) == LecturaGuardados::danados);
+}
+
+TEST_CASE("El nombre del servidor se valida como un nombre: no se arma uno inválido y recordar lo descarta") {
+  for (const std::string malo : {std::string(65, 'a'), std::string("\xC3"), std::string("a\nb")}) {
+    Guardados guardados = ejemplo();
+    guardados.servidores[0].nombre_servidor = malo;
+    CHECK(armar_guardados(guardados).empty());
+    auto servidor = guardados.servidores[0];
+    Guardados vacios;
+    CHECK(ventrik::cliente::recordar(vacios, servidor));
+    REQUIRE(vacios.servidores.size() == 1);
+    CHECK(vacios.servidores[0].nombre_servidor.empty());
+  }
+  Guardados guardados = ejemplo();
+  guardados.servidores[0].nombre_servidor = std::string(33, 'a');
+  CHECK(armar_guardados(guardados).empty());
+  guardados.servidores[0].nombre_servidor = std::string(32, 'a');
   CHECK_FALSE(armar_guardados(guardados).empty());
 }

@@ -207,7 +207,7 @@ bool Servidor::atender_control_udp(gsl::span<const std::uint8_t> datagrama, cons
 
 void Servidor::atender_red(Instante ahora) {
   if (red_local_.socket() != nullptr) {
-    red_local_.atender(datos_para_red_local(), ahora);
+    red_local_.atender([this] { return datos_para_red_local(); }, ahora);
   }
   puente_.atender(ahora);
   prueba_.revisar(ahora);

@@ -1062,7 +1062,7 @@ El panel de hosting muestra todo lo necesario para abrir el servidor a mano, y d
 - **Si la prueba falla con todo bien configurado:** probablemente el proveedor usa CGNAT. La IP que muestran las páginas está compartida con otros clientes y el reenvío del módem no llega. Ahí sirven IPv6, pedirle una IP propia al proveedor, una red privada virtual o el relay.
 - **Lista pública:** no necesita otro puerto abierto. El servidor se anota hacia afuera y el directorio comprueba el puerto del servidor.
 
-**Búsqueda por puerto:** encuentra servidores en tu red local. Primero pregunta en el puerto de descubrimiento (7701) y los servidores responden solos; si alguno no responde, busca por puerto o por rango, por ejemplo del 7700 al 7710. No busca en internet: sería lento, no encontraría servidores detrás de CGNAT y los proveedores lo tratan como abuso.
+**Búsqueda por puerto:** encuentra servidores en tu red local. Primero pregunta en el puerto de descubrimiento (7701) y los servidores responden solos; si alguno no responde, busca por puerto o por rango, por ejemplo del 7700 al 7710. No busca en internet: sería lento, no encontraría servidores detrás de CGNAT y los proveedores lo tratan como abuso. Si alguien de la red se hace pasar por un servidor que ya tenés guardado (mismo nombre o misma dirección, otra huella), Explorar lo marca y no deja conectar. El nombre de fábrica ("Mi servidor", en cualquier idioma) no cuenta para esa marca, porque lo comparten muchos servidores; la misma dirección con otra huella sigue bloqueando, y una huella nueva igual pide "Confiar en esta huella". (Decidido por el dueño en la etapa 6, paso 6.4, 2026-11-11.)
 
 ### Lista pública de servidores
 

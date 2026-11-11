@@ -46,6 +46,7 @@ struct Placa {
   std::string nombre;
   TipoDePlaca tipo = TipoDePlaca::comun;
   std::vector<IpDePlaca> ips;
+  bool de_salida = false;
 };
 
 bool operator==(const Direccion& a, const Direccion& b);
@@ -54,6 +55,8 @@ bool misma_ip(const Direccion& a, const Direccion& b);
 ClaveDeIp clave_de_ip(const Direccion& direccion);
 Direccion normalizada(const Direccion& direccion);
 bool en_la_subred(const Direccion& direccion, const Subred& subred);
+bool es_de_red_local(const Direccion& direccion);
+std::optional<Direccion> difusion(const Subred& subred, std::uint16_t puerto);
 std::optional<std::array<std::uint8_t, 16>> leer_ipv6(std::string_view texto);
 std::string ipv6_a_texto(const std::array<std::uint8_t, 16>& bytes);
 
@@ -118,6 +121,7 @@ struct Recibido {
 };
 
 Socket abrir_udp(const Direccion& donde);
+Socket abrir_udp_compartido(const Direccion& donde);
 Socket conectar_udp(const Direccion& destino, const Direccion* origen = nullptr);
 bool enviar_a(const Socket& cual, const Direccion& destino, gsl::span<const std::uint8_t> datos);
 std::optional<Recibido> recibir_de(const Socket& cual, gsl::span<std::uint8_t> destino);

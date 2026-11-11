@@ -10,7 +10,7 @@
 
 namespace prueba {
 
-inline std::vector<std::uint8_t> a_la_11(const std::vector<std::uint8_t>& bytes) {
+inline std::vector<std::uint8_t> a_la(const std::vector<std::uint8_t>& bytes, std::uint16_t version) {
   ventrik::protocolo::Lector lector(bytes);
   ventrik::protocolo::Escritor escritor;
   const auto copiar = [&](std::size_t cuantos) { escritor.escribir_bytes(lector.leer_bytes(cuantos)); };
@@ -27,11 +27,14 @@ inline std::vector<std::uint8_t> a_la_11(const std::vector<std::uint8_t>& bytes)
   const auto copiar_texto = [&] { copiar(copiar_u16()); };
   const auto copiar_direccion = [&] {
     CHECK(lector.leer_u8() == 4);
+    if (version >= 12) {
+      escritor.escribir_u8(4);
+    }
     copiar(6);
   };
   copiar(4);
-  CHECK(lector.leer_u16() == 12);
-  escritor.escribir_u16(11);
+  CHECK(lector.leer_u16() == 13);
+  escritor.escribir_u16(version);
   copiar(6);
   copiar_texto();
   for (std::size_t servidores = copiar_u8(); servidores > 0 && lector.ok(); --servidores) {
@@ -52,6 +55,11 @@ inline std::vector<std::uint8_t> a_la_11(const std::vector<std::uint8_t>& bytes)
     copiar(32 + 4 + 8);
     CHECK(lector.leer_u8() == 0);
     CHECK(lector.leer_u8() == 0);
+    if (version >= 12) {
+      escritor.escribir_u8(0);
+      escritor.escribir_u8(0);
+    }
+    lector.leer_bytes(lector.leer_u16());
   }
   for (std::size_t ajustes = copiar_u16(); ajustes > 0 && lector.ok(); --ajustes) {
     copiar(2);
@@ -70,9 +78,16 @@ inline std::vector<std::uint8_t> a_la_11(const std::vector<std::uint8_t>& bytes)
     copiar_texto();
   }
   CHECK(lector.leer_u8() == 0);
+  if (version >= 12) {
+    escritor.escribir_u8(0);
+  }
   REQUIRE(lector.terminado());
   REQUIRE(escritor.ok());
   return escritor.datos();
 }
+
+inline std::vector<std::uint8_t> a_la_11(const std::vector<std::uint8_t>& bytes) { return a_la(bytes, 11); }
+
+inline std::vector<std::uint8_t> a_la_12(const std::vector<std::uint8_t>& bytes) { return a_la(bytes, 12); }
 
 }

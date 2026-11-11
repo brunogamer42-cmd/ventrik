@@ -317,6 +317,44 @@ bool en_la_subred(const Direccion& direccion, const Subred& subred) {
   return true;
 }
 
+bool es_de_red_local(const Direccion& direccion) {
+  const Direccion ip = normalizada(direccion);
+  if (ip.familia == Familia::ipv4) {
+    const std::uint32_t v = ip.ipv4;
+    if ((v >> 24) == 10) return true;
+    if ((v >> 24) == 127) return true;
+    if ((v >> 20) == 0xAC1) return true;
+    if ((v >> 16) == 0xC0A8) return true;
+    if ((v >> 16) == 0xA9FE) return true;
+    return false;
+  }
+  if (ip.ipv6[0] == 0 && ip.ipv6[1] == 0 && ip.ipv6[2] == 0 && ip.ipv6[3] == 0 &&
+      ip.ipv6[4] == 0 && ip.ipv6[5] == 0 && ip.ipv6[6] == 0 && ip.ipv6[7] == 0 &&
+      ip.ipv6[8] == 0 && ip.ipv6[9] == 0 && ip.ipv6[10] == 0 && ip.ipv6[11] == 0 &&
+      ip.ipv6[12] == 0 && ip.ipv6[13] == 0 && ip.ipv6[14] == 0 && ip.ipv6[15] == 1) {
+    return true;
+  }
+  if (ip.ipv6[0] == 0xFE && (ip.ipv6[1] & 0xC0) == 0x80) {
+    return true;
+  }
+  if ((ip.ipv6[0] & 0xFE) == 0xFC) {
+    return true;
+  }
+  return false;
+}
+
+std::optional<Direccion> difusion(const Subred& subred, std::uint16_t puerto) {
+  const Direccion ip = normalizada(subred.direccion);
+  if (ip.familia != Familia::ipv4) {
+    return std::nullopt;
+  }
+  if (subred.prefijo < 8 || subred.prefijo > 30) {
+    return std::nullopt;
+  }
+  const std::uint32_t mascara = 0xFFFFFFFFu << (32 - static_cast<unsigned>(subred.prefijo));
+  return Direccion{ip.ipv4 | ~mascara, puerto};
+}
+
 std::optional<std::array<std::uint8_t, 16>> leer_ipv6(std::string_view texto) {
   if (texto.find('.') != std::string_view::npos) {
     if (texto.size() < 8 || texto[0] != ':' || texto[1] != ':') {
@@ -650,6 +688,25 @@ Socket escuchar(const Direccion& donde) {
 Socket abrir_udp(const Direccion& donde) {
   Socket nuevo = nuevo_socket(donde.familia, true);
   return atar(nuevo, donde) ? std::move(nuevo) : Socket();
+}
+
+Socket abrir_udp_compartido(const Direccion& donde) {
+  Socket nuevo = nuevo_socket(donde.familia, true);
+  if (!nuevo.valido()) {
+    return Socket();
+  }
+  const BOOL si = TRUE;
+  if (setsockopt(nuevo.get(), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&si), sizeof(si)) != 0) {
+    return Socket();
+  }
+  if (setsockopt(nuevo.get(), SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&si), sizeof(si)) != 0) {
+    return Socket();
+  }
+  const Armado armado = a_sockaddr(donde);
+  if (bind(nuevo.get(), reinterpret_cast<const sockaddr*>(&armado.datos), armado.largo) != 0) {
+    return Socket();
+  }
+  return nuevo;
 }
 
 Socket conectar_udp(const Direccion& destino, const Direccion* origen) {

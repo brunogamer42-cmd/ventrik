@@ -31,7 +31,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
   }
   const std::vector<std::uint8_t> armado = ventrik::cliente::armar_guardados(guardados);
   exigir(guardados.relays.size() <= ventrik::protocolo::kMaximoRelays);
-  if (entrada[4] != 12) {
+  if (entrada[4] != 13) {
     ventrik::cliente::Guardados de_nuevo;
     exigir(ventrik::cliente::leer_guardados(armado, de_nuevo) == ventrik::cliente::LecturaGuardados::leidos &&
            ventrik::cliente::armar_guardados(de_nuevo) == armado);

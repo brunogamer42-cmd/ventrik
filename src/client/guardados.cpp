@@ -14,7 +14,7 @@
 namespace ventrik::cliente {
 namespace {
 constexpr std::uint32_t kMarca = 0x52504B56;
-constexpr std::uint16_t kVersion = 12;
+constexpr std::uint16_t kVersion = 13;
 constexpr std::uint16_t kVersionConLeidos = 2;
 constexpr std::uint16_t kVersionConModo = 3;
 constexpr std::uint16_t kVersionConSilencio = 4;
@@ -26,6 +26,7 @@ constexpr std::uint16_t kVersionConOriginal = 9;
 constexpr std::uint16_t kVersionConArchivos = 10;
 constexpr std::uint16_t kVersionConBajadas = 11;
 constexpr std::uint16_t kVersionConRed = 12;
+constexpr std::uint16_t kVersionConNombreDelServidor = 13;
 constexpr std::size_t kTexto = 2 + kMaximoBytesNombre;
 constexpr std::size_t kAjuste = 10;
 constexpr std::size_t kHuella = std::tuple_size<cifrado::Huella::Bytes>::value;
@@ -39,7 +40,7 @@ constexpr std::size_t kBajada =
     kDireccion + kHuella + protocolo::kBytesIdArchivo + 8 + protocolo::kBytesHuellaArchivo + 2 + kMaximoBytesRuta;
 static_assert(kMaximoArchivoGuardados >=
               13 + kTexto + kMaximoServidoresGuardados *
-                                (kDireccion + kHuella + 2 * kTexto + 14 + kMaximoLeidosPorServidor * 8 +
+                                (kDireccion + kHuella + 3 * kTexto + 14 + kMaximoLeidosPorServidor * 8 +
                                  kMaximoPersonasPorServidor * (kTexto + 2) + kAjuste + 3 +
                                  protocolo::kMaximoCanales * (4 + kAjuste) + 1 + (kMaximoHuellasAtras + 1) * kHuella + 12 +
                                  kCaminos) +
@@ -266,6 +267,7 @@ bool es_valido(const ServidorGuardado& servidor) {
     }
   }
   return es_direccion_guardable(servidor.direccion) && es_nombre_valido(servidor.nombre) &&
+         nombre_opcional(servidor.nombre_servidor) &&
          nombre_opcional(servidor.nombre_canal) && leidos.size() <= kMaximoLeidosPorServidor &&
          personas.size() <= kMaximoPersonasPorServidor && son_validos(servidor.avisos) &&
          servidor.atras.size() <= kMaximoHuellasAtras && servidor.bajado_solo_hoy <= kTopeBajadaSolaPorDia &&
@@ -501,6 +503,9 @@ LecturaGuardados leer_guardados(gsl::span<const std::uint8_t> datos, Guardados& 
     if (version >= kVersionConRed) {
       protocolo::leer_caminos(lector, servidor.caminos);
     }
+    if (version >= kVersionConNombreDelServidor) {
+      servidor.nombre_servidor = lector.leer_texto(kMaximoBytesNombre);
+    }
     leidos.servidores.push_back(std::move(servidor));
   }
   const std::size_t ajustes = version >= kVersionConAjustes ? lector.leer_u16() : 0;
@@ -588,6 +593,7 @@ std::vector<std::uint8_t> armar_guardados(const Guardados& guardados) {
     escritor.escribir_u32(servidor.dia_de_bajadas);
     escritor.escribir_u64(servidor.bajado_solo_hoy);
     protocolo::escribir_caminos(escritor, servidor.caminos);
+    escritor.escribir_texto(servidor.nombre_servidor, kMaximoBytesNombre);
   }
   escritor.escribir_u16(static_cast<std::uint16_t>(guardados.ajustes.size()));
   for (const auto& [clave, valor] : guardados.ajustes) {
@@ -719,6 +725,9 @@ ServidorGuardado* buscar_guardado(Guardados& guardados, const red::Direccion& di
 bool recordar(Guardados& guardados, ServidorGuardado servidor) {
   servidor.direccion = red::normalizada(servidor.direccion);
   limpiar(servidor.caminos);
+  if (!nombre_opcional(servidor.nombre_servidor)) {
+    servidor.nombre_servidor.clear();
+  }
   if (!es_valido(servidor)) {
     return false;
   }

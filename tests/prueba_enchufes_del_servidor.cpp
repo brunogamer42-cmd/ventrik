@@ -12,9 +12,13 @@
 
 using namespace ventrik::servidor;
 
-TEST_CASE("El anuncio en la red local de fábrica no abre nada ni tiene socket") {
+TEST_CASE("El anuncio en la red local apagado no abre nada ni tiene socket") {
   AnuncioEnRedLocal anuncio;
-  CHECK_FALSE(anuncio.abrir(ventrik::protocolo::ConfigDeRed{}));
+  CHECK(anuncio.socket() == nullptr);
+  ventrik::protocolo::ConfigDeRed apagado;
+  CHECK(apagado.aparecer_en_red_local);
+  apagado.aparecer_en_red_local = false;
+  CHECK_FALSE(anuncio.abrir(apagado));
   CHECK(anuncio.socket() == nullptr);
   DatosParaRedLocal datos;
   CHECK(datos.huella == ventrik::cifrado::Huella::Bytes{});

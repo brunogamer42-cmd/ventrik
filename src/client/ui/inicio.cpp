@@ -114,7 +114,7 @@ class Dibujo {
     escribir(ImVec2(izquierda, px(127)), t(Clave::inicio_subtitulo), color::apagado);
     const std::array<std::tuple<Clave, Icono, const char*, const char*>, 3> botones = {
         std::make_tuple(Clave::inicio_explorar, Icono::lupa, "", "##explorar"),
-        std::make_tuple(Clave::inicio_buscar_red, Icono::pantalla, "6", "##buscar_red"),
+        std::make_tuple(Clave::inicio_buscar_red, Icono::pantalla, "", "##buscar_red"),
         std::make_tuple(Clave::inicio_hostear, Icono::mas, "", "##hostear")};
     float ancho_botones = px(16);
     for (const auto& [clave, icono, etapa, id] : botones) {
@@ -133,7 +133,7 @@ class Dibujo {
       const ImVec2 tamano_boton(ancho, px(medida::alto_esquineros));
       if (std::string_view(etapa).empty()) {
         if (boton(id, t(clave), Estilo::esquineros, tamano_boton, icono)) {
-          pedido_.accion = clave == Clave::inicio_explorar ? Accion::explorar : Accion::hostear;
+          pedido_.accion = clave == Clave::inicio_hostear ? Accion::hostear : Accion::explorar;
         }
       } else {
         boton_apagado(id, t(clave), Estilo::esquineros, tamano_boton, icono, etapa);

@@ -173,7 +173,7 @@ target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl 
 
 if(VENTRIK_VERSION STREQUAL "fuzzing")
   foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_caminos fuzz_clamav fuzz_comprimidos fuzz_direcciones fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad
-          fuzz_motor fuzz_nombres fuzz_paquete fuzz_protocolo fuzz_relay fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_tipos fuzz_upnp fuzz_utf
+          fuzz_motor fuzz_nombres fuzz_paquete fuzz_protocolo fuzz_red_local fuzz_relay fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_tipos fuzz_upnp fuzz_utf
           fuzz_voz fuzz_voz_servidor)
     add_executable(${fuzzer} fuzz/${fuzzer}.cpp)
     target_link_libraries(${fuzzer} PRIVATE ventrik_comun)
@@ -202,6 +202,8 @@ if(VENTRIK_VERSION STREQUAL "fuzzing")
   target_link_libraries(fuzz_respaldo PRIVATE sqlite)
   target_sources(fuzz_voz_servidor PRIVATE src/server/proteccion.cpp src/server/voz.cpp)
   target_sources(fuzz_upnp PRIVATE src/server/upnp.cpp)
+  target_sources(fuzz_red_local PRIVATE src/server/proteccion.cpp src/client/red_local.cpp src/client/guardados.cpp
+                 src/client/silencios.cpp)
   target_sources(fuzz_relay PRIVATE src/relay/opciones.cpp src/relay/filtros.cpp src/relay/enchufes.cpp src/relay/registro_relay.cpp
                  src/relay/consulta.cpp src/relay/anotar.cpp src/relay/servidores.cpp src/relay/servidores_lista.cpp src/relay/codigos.cpp
                  src/relay/voz.cpp src/relay/voz_caminos.cpp src/relay/puentes.cpp src/relay/puentes_admitir.cpp src/relay/bombeo.cpp
@@ -258,6 +260,7 @@ target_sources(ventrik_cliente_base PRIVATE src/client/comprimidos.cpp src/clien
 target_sources(ventrik_cliente_base PRIVATE src/client/descargas.cpp src/client/motor_de_archivos.cpp
                src/client/hilo_de_archivos.cpp)
 target_sources(ventrik_cliente_base PRIVATE src/client/bajados.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/red_local.cpp src/client/busqueda_red_local.cpp)
 target_link_libraries(ventrik_cliente_base PUBLIC ventrik_comun psapi opus miniaudio winmm rnnoise speexdsp ole32 miniz jsmn
                       comdlg32)
 add_library(ventrik_interfaz STATIC
@@ -360,6 +363,7 @@ add_executable(ventrik_pruebas
   tests/prueba_archivos.cpp
   tests/prueba_qr.cpp
   tests/prueba_red.cpp
+  tests/prueba_red_local.cpp
   tests/prueba_registro.cpp
   tests/prueba_respaldo.cpp
   tests/prueba_rnnoise.cpp

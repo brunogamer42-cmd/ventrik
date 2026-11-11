@@ -34,6 +34,7 @@ struct IUnknown;
 #include "client/sonidos.h"
 #include "client/avisos.h"
 #include "client/bajados.h"
+#include "client/busqueda_red_local.h"
 #include "client/comprimidos.h"
 #include "client/descargas.h"
 #include "client/diagnostico.h"
@@ -986,6 +987,12 @@ class Programa {
   void atender_configuracion(const cliente::Novedad& novedad) {
     if (const auto* nombre = std::get_if<protocolo::NombreServidor>(&novedad)) {
       servidor_.nombre_servidor = nombre->nombre;
+      pendiente_.nombre_servidor = nombre->nombre;
+      if (auto* guardado = sala_ ? cliente::buscar_guardado(guardados_, pendiente_.direccion) : nullptr;
+          guardado != nullptr && guardado->huella == pendiente_.huella && es_nombre_valido(nombre->nombre)) {
+        guardado->nombre_servidor = nombre->nombre;
+        guardar();
+      }
       if (hostear_.configurando) {
         avisar_hostear(Clave::hostear_nombre_guardado, false);
       }
@@ -1932,7 +1939,33 @@ class Programa {
       return;
     }
     if (en_explorar_) {
-      en_explorar_ = !dibujar_explorar(explorar_).volver;
+      if (auto nuevos = busqueda_.novedades()) {
+        explorar_.encontrados = std::move(*nuevos);
+      }
+      cliente::marcar(explorar_.encontrados, guardados_.servidores);
+      explorar_.buscando = busqueda_.buscando();
+      const PedidoExplorar pedido = dibujar_explorar(explorar_);
+      en_explorar_ = !pedido.volver;
+      if (pedido.buscar) {
+        buscar_en_red_local();
+      }
+      if (pedido.buscar_por_puerto) {
+        buscar_por_puerto();
+      }
+      std::optional<cliente::Encontrado> elegido = pedido.confiar;
+      if (!elegido && pedido.conectar && *pedido.conectar < explorar_.encontrados.size() &&
+          !explorar_.encontrados[*pedido.conectar].parece_falso &&
+          !explorar_.encontrados[*pedido.conectar].huella_nueva) {
+        elegido = explorar_.encontrados[*pedido.conectar];
+      }
+      if (elegido) {
+        poner(pantalla_.direccion, red::a_texto(elegido->direccion));
+        poner(pantalla_.huella, elegido->huella ? cifrado::Huella(*elegido->huella).a_texto() : std::string());
+        en_explorar_ = false;
+      }
+      if (!en_explorar_) {
+        busqueda_.cancelar();
+      }
       return;
     }
     Pedido pedido = dibujar_inicio(pantalla_, guardados_);
@@ -1973,6 +2006,7 @@ class Programa {
         break;
       case Accion::explorar:
         en_explorar_ = true;
+        buscar_en_red_local();
         break;
       case Accion::segundo_paso: {
         cliente::Presentacion quien{pendiente_.nombre, std::nullopt};
@@ -2005,6 +2039,26 @@ class Programa {
     if (!avisado_.exchange(true)) {
       PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0);
     }
+  }
+
+  void buscar_en_red_local() {
+    busqueda_.buscar([] { return cliente::destinos_de_busqueda(red::placas(), red::kPuertoRedLocal); });
+  }
+
+  void buscar_por_puerto() {
+    busqueda_.buscar_por_puerto([] {
+      std::vector<red::Direccion> destinos;
+      const std::vector<red::Direccion> ips = cliente::direcciones_por_puerto(red::placas());
+      for (std::uint16_t puerto = cliente::kPrimerPuertoDeBusqueda; puerto <= cliente::kUltimoPuertoDeBusqueda;
+           ++puerto) {
+        for (const red::Direccion& ip : ips) {
+          red::Direccion destino = ip;
+          destino.puerto = puerto;
+          destinos.push_back(destino);
+        }
+      }
+      return destinos;
+    });
   }
 
   void ordenar(std::vector<cliente::Orden> ordenes) { sesion_->ordenar(std::move(ordenes)); }
@@ -2552,6 +2606,7 @@ class Programa {
     avisos_.conectado(red::a_texto(pendiente_.direccion), sala_->tu_id(), pendiente_.nombre);
     avisos_.ajustes(pendiente_.avisos);
     pendiente_.ultima_vez_ms = cliente::ahora_ms();
+    pendiente_.nombre_servidor = intento.presentado->servidor;
     guardados_.nombre = pendiente_.nombre;
     if (cliente::recordar(guardados_, pendiente_)) {
       guardar();
@@ -2904,6 +2959,7 @@ class Programa {
   std::wstring importar_de_;
   bool guardando_contrasena_ = false;
   bool confirmar_quitar_ = false;
+  cliente::BusquedaRedLocal busqueda_{[this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};
 };
 
 }

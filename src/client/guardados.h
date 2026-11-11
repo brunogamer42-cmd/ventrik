@@ -137,6 +137,7 @@ struct ServidorGuardado {
   std::uint32_t dia_de_bajadas = 0;
   std::uint64_t bajado_solo_hoy = 0;
   protocolo::Caminos caminos;
+  std::string nombre_servidor;
 };
 
 struct TransferenciaGuardada {

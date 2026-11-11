@@ -104,6 +104,8 @@ std::vector<Placa> placas() {
   if (resultado != NO_ERROR) {
     return lista;
   }
+  DWORD de_salida = 0;
+  const bool hay_salida = GetBestInterface(htonl(0x08080808u), &de_salida) == NO_ERROR;
   for (const auto* a = reinterpret_cast<const IP_ADAPTER_ADDRESSES*>(lugar.data()); a != nullptr && lista.size() < 32;
        a = a->Next) {
     if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_SOFTWARE_LOOPBACK || a->IfType == IF_TYPE_TUNNEL ||
@@ -112,6 +114,7 @@ std::vector<Placa> placas() {
     }
     Placa placa;
     placa.id = a->AdapterName;
+    placa.de_salida = hay_salida && a->IfIndex == de_salida;
     if (placa.id.size() > 64) {
       continue;
     }
