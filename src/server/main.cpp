@@ -661,8 +661,9 @@ int wmain(int cantidad, wchar_t** argumentos) {
   auto clave_historial = cargada.boveda->derivar(ventrik::cifrado::kEtiquetaHistorial);
   auto clave_segundo_paso = cargada.boveda->derivar(ventrik::cifrado::kEtiquetaTotp);
   auto clave_archivos = cargada.boveda->derivar(ventrik::cifrado::kEtiquetaArchivos);
+  auto clave_invitaciones = cargada.boveda->derivar(ventrik::cifrado::kEtiquetaInvitaciones);
   cargada.boveda.reset();
-  if (!clave_historial || !clave_segundo_paso || !clave_archivos) {
+  if (!clave_historial || !clave_segundo_paso || !clave_archivos || !clave_invitaciones) {
     escribir_linea(texto(ventrik::Clave::servidor_error_cifrado));
     return 1;
   }
@@ -753,6 +754,7 @@ int wmain(int cantidad, wchar_t** argumentos) {
   servidor.clave_del_historial(std::move(*clave_historial));
   servidor.clave_del_segundo_paso(std::move(*clave_segundo_paso));
   servidor.clave_de_archivos(std::move(*clave_archivos));
+  servidor.clave_de_invitaciones(std::move(*clave_invitaciones));
   if (!servidor.escuchar()) {
     escribir_linea(servidor.falta_la_placa()
                        ? texto(ventrik::Clave::placa_no_existe)

@@ -311,6 +311,7 @@ add_executable(ventrik_pruebas
   tests/prueba_combinaciones.cpp
   tests/prueba_conexion.cpp
   tests/prueba_conexion_invitacion.cpp
+  tests/prueba_servidor_real_invitaciones.cpp
   tests/prueba_invitacion.cpp
   tests/prueba_motivos_nuevos.cpp
   tests/prueba_config_seguridad.cpp
