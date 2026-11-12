@@ -206,12 +206,14 @@ class Servidor {
     int reemplazos = 0;
     std::uint32_t generacion = 0;
     std::vector<LlaveGuardada> llaves;
+    bool temporal = false;
   };
   enum class PrimerByte { esperar, tls, cerrar };
 
   void aceptar_nuevas(const red::Socket& escucha);
   void avanzar(Conexion& conexion);
   void atender(Conexion& conexion, const protocolo::Marco& marco);
+  void atender_invitaciones(Conexion& conexion, const protocolo::Marco& marco);
   void atender_hola(Conexion& conexion, const protocolo::Marco& marco);
   void atender_presentacion(Conexion& conexion, const protocolo::Marco& marco);
   void atender_pedido(Conexion& conexion, const protocolo::Marco& marco);
@@ -267,6 +269,7 @@ class Servidor {
   void continuar_presentacion(Conexion& conexion, protocolo::Presentarse presentacion,
                                std::optional<cifrado::Secreto> contrasena);
   void comprobar_contrasena(Conexion& conexion, protocolo::Presentarse presentacion, cifrado::Secreto contrasena);
+  void usar_invitacion(Conexion& conexion, protocolo::Presentarse presentacion, bool solo_sin_contrasena);
   void terminar_comprobaciones();
   std::uint16_t segundos_de_espera(IpDeTope ip, const ClaveDeUsuario& clave) const;
   std::uint16_t anotar_fallo(IpDeTope ip, const ClaveDeUsuario& clave);
@@ -321,9 +324,6 @@ class Servidor {
   std::vector<red::Direccion> direcciones_de_relays() const;
   bool abrir_sockets();
   const red::Socket& udp_para(const red::Direccion& destino) const;
-  void crear_invitacion(Conexion& conexion, const protocolo::Marco& marco);
-  void pedir_invitaciones(Conexion& conexion, const protocolo::Marco& marco);
-  void anular_invitacion(Conexion& conexion, const protocolo::Marco& marco);
   void cambiar_config_de_red(Conexion& conexion, const protocolo::Marco& marco);
   void pedir_config_de_red(Conexion& conexion, const protocolo::Marco& marco);
   void esperar_prueba_de_puerto(Conexion& conexion, const protocolo::Marco& marco);
@@ -391,6 +391,8 @@ class Servidor {
   std::unique_ptr<Archivos> archivos_;
   protocolo::ConfigDeRed config_red_;
   cifrado::Secreto clave_invitaciones_;
+  std::chrono::steady_clock::time_point codigos_desde_{};
+  std::uint32_t codigos_malos_ = 0;
   AnuncioEnRedLocal red_local_;
   PruebaDePuerto prueba_;
   PuenteRelay puente_;

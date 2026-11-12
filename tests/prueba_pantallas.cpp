@@ -28,6 +28,7 @@ struct IUnknown;
 #include "client/ui/dibujante.h"
 #include "client/ui/hostear.h"
 #include "client/ui/inicio.h"
+#include "client/ui/invitar.h"
 #include "client/ui/menu_avisos.h"
 #include "client/ui/piezas.h"
 #include "client/ui/protegido.h"
@@ -3992,4 +3993,438 @@ TEST_CASE("Si un archivo ya bajado cambió o no se pudo comprobar, el aviso lo d
   sin_pantalla.apretar(ImGuiKey_Escape);
   dibujar();
   CHECK(pantalla.por_abrir.empty());
+}
+
+TEST_CASE("Inicio arranca sin enlace de invitación escrito ni otro esperando") {
+  const ventrik::ui::PantallaInicio pantalla;
+  CHECK(pantalla.enlace[0] == 0);
+  CHECK(pantalla.lectura == ventrik::cliente::LecturaDeInvitacion::vacia);
+  CHECK(pantalla.otro_enlace.empty());
+}
+
+namespace {
+std::string enlace_publico(std::uint8_t secreto, std::uint16_t puerto) {
+  ventrik::protocolo::EnlaceDeInvitacion enlace;
+  enlace.secreto.fill(secreto);
+  enlace.huella.fill(0x5A);
+  ventrik::red::Direccion donde;
+  donde.ipv4 = 0xC8010203u;
+  donde.puerto = puerto;
+  enlace.caminos.directos.push_back({ventrik::protocolo::TipoDeCamino::ipv4, donde, {}});
+  return ventrik::protocolo::armar_enlace(enlace);
+}
+}
+
+TEST_CASE("Inicio: un enlace que llega llena dirección y huella, y los que llegan después no pisan el que mirás") {
+  ui::PantallaInicio pantalla;
+  const std::string primero = enlace_publico(1, 7700);
+  ui::llegar_enlace(pantalla, primero);
+  CHECK(pantalla.lectura == ventrik::cliente::LecturaDeInvitacion::enlace);
+  CHECK(std::string(pantalla.enlace.data()) == primero);
+  CHECK(std::string(pantalla.direccion.data()) == "200.1.2.3:7700");
+  ventrik::cifrado::Huella::Bytes huella{};
+  huella.fill(0x5A);
+  CHECK(std::string(pantalla.huella.data()) == ventrik::cifrado::Huella(huella).a_texto());
+  ui::llegar_enlace(pantalla, primero);
+  CHECK(pantalla.otro_enlace.empty());
+  for (std::uint16_t i = 0; i < 10; ++i) {
+    ui::llegar_enlace(pantalla, enlace_publico(2, static_cast<std::uint16_t>(7701 + i)));
+  }
+  CHECK(std::string(pantalla.enlace.data()) == primero);
+  CHECK(std::string(pantalla.direccion.data()) == "200.1.2.3:7700");
+  CHECK(pantalla.otro_enlace == enlace_publico(2, 7710));
+  ui::llegar_enlace(pantalla, std::string(2000, 'A'));
+  CHECK(pantalla.otro_enlace == enlace_publico(2, 7710));
+  ui::elegir_otro_enlace(pantalla, false);
+  CHECK(pantalla.otro_enlace.empty());
+  CHECK(std::string(pantalla.enlace.data()) == primero);
+  ui::llegar_enlace(pantalla, enlace_publico(3, 7800));
+  ui::elegir_otro_enlace(pantalla, true);
+  CHECK(pantalla.otro_enlace.empty());
+  CHECK(std::string(pantalla.enlace.data()) == enlace_publico(3, 7800));
+  CHECK(std::string(pantalla.direccion.data()) == "200.1.2.3:7800");
+}
+
+TEST_CASE("Inicio: un enlace roto o un código corto no llenan la dirección, y un enlace vacío no cuenta como mirado") {
+  ui::PantallaInicio roto;
+  ui::poner(roto.direccion, "10.0.0.1:7700");
+  ui::llegar_enlace(roto, "ventrik://invitar/roto");
+  CHECK(roto.lectura == ventrik::cliente::LecturaDeInvitacion::ilegible);
+  CHECK(std::string(roto.direccion.data()) == "10.0.0.1:7700");
+  ui::PantallaInicio con_codigo;
+  ui::llegar_enlace(con_codigo, "K7Q2-XPLM");
+  CHECK(con_codigo.lectura == ventrik::cliente::LecturaDeInvitacion::codigo);
+  CHECK(std::string(con_codigo.direccion.data()).empty());
+  ui::PantallaInicio vacia;
+  ui::llegar_enlace(vacia, "");
+  ui::llegar_enlace(vacia, enlace_publico(4, 7700));
+  CHECK(vacia.otro_enlace.empty());
+  CHECK(vacia.lectura == ventrik::cliente::LecturaDeInvitacion::enlace);
+}
+
+TEST_CASE("Inicio con un enlace roto, un código o \"Llegó otro enlace\" se dibuja sin errores, y Escape sigue con el que mirás") {
+  SinPantalla sin_pantalla;
+  const Guardados guardados = muchos();
+  ui::PantallaInicio roto;
+  ui::llegar_enlace(roto, "ventrik://invitar/roto");
+  recorrer(sin_pantalla, roto, guardados);
+  ui::PantallaInicio con_codigo;
+  ui::llegar_enlace(con_codigo, "K7Q2-XPLM");
+  recorrer(sin_pantalla, con_codigo, guardados);
+  ui::PantallaInicio pantalla;
+  ui::llegar_enlace(pantalla, enlace_publico(1, 7700));
+  recorrer(sin_pantalla, pantalla, guardados);
+  ui::llegar_enlace(pantalla, enlace_publico(2, 7700));
+  REQUIRE_FALSE(pantalla.otro_enlace.empty());
+  sin_pantalla.cuadro(pantalla, guardados, ImVec2(5, 5));
+  sin_pantalla.cuadro(pantalla, guardados, ImVec2(5, 5));
+  CHECK_FALSE(pantalla.otro_enlace.empty());
+  sin_pantalla.apretar(ImGuiKey_Escape);
+  sin_pantalla.cuadro(pantalla, guardados, ImVec2(5, 5));
+  sin_pantalla.cuadro(pantalla, guardados, ImVec2(5, 5));
+  CHECK(pantalla.otro_enlace.empty());
+  CHECK(std::string(pantalla.enlace.data()) == enlace_publico(1, 7700));
+}
+
+TEST_CASE("Inicio: un enlace con solo el relay se lee y se dibuja sin caerse, y no deja una dirección vieja") {
+  ventrik::protocolo::EnlaceDeInvitacion enlace;
+  enlace.secreto.fill(6);
+  enlace.huella.fill(0x5A);
+  ventrik::protocolo::RelayConocido relay;
+  relay.nombre = "relay.ejemplo.org";
+  relay.camino = {ventrik::protocolo::TipoDeCamino::ipv4, ventrik::red::Direccion{0xC8090909u, 7710}, {}};
+  relay.huella.fill(0x22);
+  enlace.caminos.relay = relay;
+  const std::string solo_relay = ventrik::protocolo::armar_enlace(enlace);
+  REQUIRE_FALSE(solo_relay.empty());
+  ventrik::cifrado::Huella::Bytes huella{};
+  huella.fill(0x5A);
+  ui::PantallaInicio pegado;
+  ui::poner(pegado.direccion, "10.0.0.1:7700");
+  std::copy(solo_relay.begin(), solo_relay.end(), pegado.enlace.begin());
+  ui::leer_enlace_escrito(pegado);
+  CHECK(pegado.lectura == ventrik::cliente::LecturaDeInvitacion::enlace);
+  CHECK(std::string(pegado.direccion.data()).empty());
+  CHECK(std::string(pegado.huella.data()) == ventrik::cifrado::Huella(huella).a_texto());
+  ui::PantallaInicio pantalla;
+  ui::poner(pantalla.direccion, "10.0.0.1:7700");
+  ui::llegar_enlace(pantalla, solo_relay);
+  CHECK(pantalla.lectura == ventrik::cliente::LecturaDeInvitacion::enlace);
+  CHECK(std::string(pantalla.direccion.data()).empty());
+  CHECK(std::string(pantalla.huella.data()) == ventrik::cifrado::Huella(huella).a_texto());
+  SinPantalla sin_pantalla;
+  const Guardados guardados = muchos();
+  recorrer(sin_pantalla, pantalla, guardados);
+  ui::PantallaInicio otro;
+  ui::llegar_enlace(otro, enlace_publico(5, 7700));
+  ui::llegar_enlace(otro, solo_relay);
+  ui::elegir_otro_enlace(otro, true);
+  CHECK(otro.lectura == ventrik::cliente::LecturaDeInvitacion::enlace);
+  CHECK(std::string(otro.direccion.data()).empty());
+}
+
+TEST_CASE("Invitar gente arranca sin invitación a la vista ni pedidos") {
+  const ventrik::ui::PantallaInvitar pantalla;
+  CHECK_FALSE(pantalla.vista.has_value());
+  CHECK(pantalla.activas.empty());
+  const ventrik::ui::PedidoInvitar pedido;
+  CHECK_FALSE(pedido.crear.has_value());
+}
+
+
+namespace {
+std::vector<std::string> copias_de_invitar;
+
+ui::PantallaInvitar invitar_lleno() {
+  ui::PantallaInvitar pantalla;
+  pantalla.idioma = ventrik::elegir_idioma("es");
+  pantalla.conectado = true;
+  pantalla.huella = "CTBC-P44I-2FC4-QX7M-AB3D-EFGH-JKLM-NPQR-STUV-WXYZ-2345-67AB-CD";
+  pantalla.vista = ui::InvitacionALaVista{3, "ventrik://invitar/completo", "ventrik://K7Q2-XPLM", "K7Q2-XPLM",
+                                          "relay.ejemplo.org", {}};
+  pantalla.vista->opciones.sin_contrasena = true;
+  ventrik::protocolo::InvitacionInfo comun;
+  comun.id = 3;
+  comun.creador = "Ana";
+  comun.vence_ms = ventrik::cliente::ahora_ms() + 86400000;
+  ventrik::protocolo::InvitacionInfo de_un_uso = comun;
+  de_un_uso.id = 4;
+  de_un_uso.un_solo_uso = true;
+  de_un_uso.usos_maximos = 1;
+  de_un_uso.usos = 1;
+  de_un_uso.usada_por = "Un nombre bastante largo, de 32";
+  ventrik::protocolo::InvitacionInfo anulada = comun;
+  anulada.id = 5;
+  anulada.anulada = true;
+  ventrik::protocolo::InvitacionInfo sin_vencer = comun;
+  sin_vencer.id = 6;
+  sin_vencer.vence_ms = 0;
+  sin_vencer.usos = 7;
+  pantalla.activas = {comun, de_un_uso, anulada, sin_vencer};
+  return pantalla;
+}
+
+ui::PedidoInvitar invitar(SinPantalla& sin_pantalla, ui::PantallaInvitar& pantalla, ImVec2 mouse, bool clic = false) {
+  ui::PedidoInvitar pedido;
+  sin_pantalla.cuadro([&] { pedido = ui::dibujar_invitar(pantalla); }, mouse, clic);
+  return pedido;
+}
+
+std::vector<ui::PedidoInvitar> barrer_invitar(SinPantalla& sin_pantalla, ui::PantallaInvitar& pantalla) {
+  std::vector<ui::PedidoInvitar> pedidos;
+  for (float y = 70; y < 1100; y += 12) {
+    for (float x = 30; x < 1250; x += 60) {
+      for (const bool clic : {false, true, false}) {
+        pedidos.push_back(invitar(sin_pantalla, pantalla, ImVec2(x, y), clic));
+      }
+      invitar(sin_pantalla, pantalla, ImVec2(5, 1190));
+      sin_pantalla.apretar(ImGuiKey_Escape);
+      pantalla.copiado = false;
+    }
+  }
+  return pedidos;
+}
+}
+
+TEST_CASE("Invitar gente se dibuja, crea, anula y copia, y con la opción del nivel solo pide invitaciones de un uso") {
+  SinPantalla sin_pantalla(1.0f, ImVec2(1280, 1200));
+  ImGui::GetPlatformIO().Platform_SetClipboardTextFn = [](ImGuiContext*, const char* texto) {
+    copias_de_invitar.push_back(texto);
+  };
+  for (const bool solo_un_uso : {false, true}) {
+    CAPTURE(solo_un_uso);
+    auto pantalla = invitar_lleno();
+    pantalla.solo_un_uso = solo_un_uso;
+    if (solo_un_uso) {
+      pantalla.opciones.vence = 6;
+      pantalla.opciones.usos = 0;
+    }
+    copias_de_invitar.clear();
+    bool crear = false;
+    bool crear_un_uso = false;
+    std::vector<std::uint32_t> anuladas;
+    for (const auto& pedido : barrer_invitar(sin_pantalla, pantalla)) {
+      if (pedido.anular) {
+        anuladas.push_back(*pedido.anular);
+      }
+      if (pedido.crear) {
+        CHECK(ventrik::protocolo::es_opciones_de_invitacion_validas(*pedido.crear));
+        (pedido.crear->un_solo_uso ? crear_un_uso : crear) = true;
+        if (solo_un_uso || pedido.crear->un_solo_uso) {
+          CHECK(ventrik::protocolo::kUsosDeInvitacion[pedido.crear->usos] == 1);
+        }
+        if (solo_un_uso) {
+          CHECK(ventrik::protocolo::kVencimientosDeInvitacion[pedido.crear->vence] != 0);
+        }
+      }
+    }
+    CHECK(crear);
+    CHECK(crear_un_uso);
+    for (const char* esperado : {"ventrik://K7Q2-XPLM", "ventrik://invitar/completo"}) {
+      CAPTURE(esperado);
+      CHECK(std::find(copias_de_invitar.begin(), copias_de_invitar.end(), esperado) != copias_de_invitar.end());
+    }
+    for (const std::uint32_t id : {3u, 4u, 6u}) {
+      CHECK(std::find(anuladas.begin(), anuladas.end(), id) != anuladas.end());
+    }
+    CHECK(std::find(anuladas.begin(), anuladas.end(), 5u) == anuladas.end());
+  }
+}
+
+TEST_CASE("Invitar gente: si el servidor niega crear por el nivel, pasa a ofrecer solo invitaciones de un uso") {
+  SinPantalla sin_pantalla(1.0f, ImVec2(1280, 1200));
+  ImGui::GetPlatformIO().Platform_SetClipboardTextFn = [](ImGuiContext*, const char* texto) { copiado_de_prueba = texto; };
+  using ventrik::protocolo::MotivoNegado;
+  using ventrik::protocolo::TipoMensaje;
+  auto pantalla = invitar_lleno();
+  pantalla.opciones.vence = 6;
+  pantalla.opciones.usos = 0;
+  for (const auto& negado : {ventrik::protocolo::Negado{TipoMensaje::pedir_invitaciones, MotivoNegado::invitacion_invalida},
+                             ventrik::protocolo::Negado{TipoMensaje::crear_invitacion, MotivoNegado::sin_permiso}}) {
+    pantalla.cargando = true;
+    pantalla.error.clear();
+    ui::negar_invitacion(pantalla, negado);
+    CHECK_FALSE(pantalla.cargando);
+    CHECK_FALSE(pantalla.error.empty());
+    CHECK_FALSE(pantalla.solo_un_uso);
+  }
+  pantalla.cargando = true;
+  ui::negar_invitacion(pantalla, {TipoMensaje::crear_invitacion, MotivoNegado::invitacion_invalida});
+  CHECK_FALSE(pantalla.cargando);
+  CHECK_FALSE(pantalla.error.empty());
+  CHECK(pantalla.solo_un_uso);
+  pantalla.error.clear();
+  bool crear = false;
+  for (const auto& pedido : barrer_invitar(sin_pantalla, pantalla)) {
+    if (pedido.crear) {
+      crear = true;
+      CHECK(ventrik::protocolo::kUsosDeInvitacion[pedido.crear->usos] == 1);
+      CHECK(ventrik::protocolo::kVencimientosDeInvitacion[pedido.crear->vence] != 0);
+    }
+  }
+  CHECK(crear);
+}
+
+TEST_CASE("Invitar gente sin conexión o cargando no pide nada, y sin invitación a la vista crea pero no copia") {
+  SinPantalla sin_pantalla(1.0f, ImVec2(1280, 1200));
+  ImGui::GetPlatformIO().Platform_SetClipboardTextFn = [](ImGuiContext*, const char* texto) { copiado_de_prueba = texto; };
+  auto sin_conexion = invitar_lleno();
+  sin_conexion.conectado = false;
+  auto cargando = invitar_lleno();
+  cargando.cargando = true;
+  cargando.activas.clear();
+  auto sin_vista = invitar_lleno();
+  sin_vista.vista.reset();
+  for (auto* pantalla : {&sin_conexion, &cargando, &sin_vista}) {
+    copiado_de_prueba.clear();
+    bool crear = false;
+    for (const auto& pedido : barrer_invitar(sin_pantalla, *pantalla)) {
+      crear = crear || pedido.crear.has_value();
+      if (pantalla != &sin_vista) {
+        CHECK_FALSE(pedido.anular);
+      }
+    }
+    CHECK(crear == (pantalla == &sin_vista));
+    CHECK(copiado_de_prueba.empty());
+  }
+}
+
+TEST_CASE("Invitar gente: Escape o Volver cierran") {
+  SinPantalla sin_pantalla;
+  auto pantalla = invitar_lleno();
+  invitar(sin_pantalla, pantalla, ImVec2(5, 5));
+  sin_pantalla.apretar(ImGuiKey_Escape);
+  CHECK(invitar(sin_pantalla, pantalla, ImVec2(5, 5)).cerrar);
+  bool cerro = false;
+  for (float x = 10; x < 200 && !cerro; x += 10) {
+    for (const bool clic : {false, true, false}) {
+      cerro = invitar(sin_pantalla, pantalla, ImVec2(x, 27), clic).cerrar || cerro;
+    }
+  }
+  CHECK(cerro);
+}
+
+TEST_CASE("banco de Invitar gente" * doctest::skip()) {
+  SinPantalla sin_pantalla(1.0f, ImVec2(1376, 768));
+  auto pantalla = invitar_lleno();
+  for (int i = 0; i < 100; ++i) {
+    pantalla.activas.push_back(pantalla.activas[i % 4]);
+    pantalla.activas.back().id = static_cast<std::uint32_t>(100 + i);
+  }
+  for (int i = 0; i < 30; ++i) {
+    invitar(sin_pantalla, pantalla, ImVec2(600, 400));
+  }
+  const auto desde = std::chrono::steady_clock::now();
+  for (int i = 0; i < 1000; ++i) {
+    invitar(sin_pantalla, pantalla, ImVec2(600, 400));
+  }
+  MESSAGE("Invitar gente: "
+          << std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - desde).count() / 1000
+          << " us por cuadro, " << ImGui::GetDrawData()->TotalVtxCount << " vertices");
+}
+
+TEST_CASE("En Hostear, Solo con invitación se prende en el asistente, va en la creación y en la configuración no se cambia") {
+  SinPantalla sin_pantalla(1.0f, ImVec2(1280, 1300));
+  auto pantalla = asistente_es();
+  hostear(sin_pantalla, pantalla, ImVec2(5, 5));
+  for (float y = 290; y < 400 && !pantalla.solo_con_invitacion; y += 6) {
+    for (float x = 340; x < 700 && !pantalla.solo_con_invitacion; x += 20) {
+      tocar_hostear(sin_pantalla, pantalla, ImVec2(x, y));
+    }
+  }
+  REQUIRE(pantalla.solo_con_invitacion);
+  ui::poner(pantalla.nombre, "Casa");
+  ventrik::elegir_nivel(pantalla.seguridad, ventrik::Nivel::basico);
+  pantalla.paso = ui::Paso::revisar;
+  hostear(sin_pantalla, pantalla, ImVec2(5, 5));
+  std::optional<ui::Creacion> creacion;
+  for (auto& pedido : tocar_hostear(sin_pantalla, pantalla, ImVec2(1188, 850))) {
+    if (pedido.crear) {
+      creacion = std::move(pedido.crear);
+    }
+  }
+  REQUIRE(creacion);
+  CHECK(creacion->solo_con_invitacion);
+
+  auto configurando = configuracion_llena(true);
+  hostear(sin_pantalla, configurando, ImVec2(5, 5));
+  for (float y = 200; y < 420; y += 6) {
+    for (float x = 340; x < 700; x += 20) {
+      tocar_hostear(sin_pantalla, configurando, ImVec2(x, y));
+    }
+  }
+  CHECK_FALSE(configurando.solo_con_invitacion);
+}
+
+TEST_CASE("En Hostear, el paso Invitar se abre solo en la configuración y pide crear y anular invitaciones") {
+  SinPantalla sin_pantalla(1.0f, ImVec2(1280, 1300));
+  ImGui::GetPlatformIO().Platform_SetClipboardTextFn = [](ImGuiContext*, const char* texto) { copiado_de_prueba = texto; };
+  const auto barrer_lista = [&](ui::PantallaHostear& pantalla) {
+    bool llego = false;
+    for (float y = 70; y < 760 && !llego; y += 8) {
+      tocar_hostear(sin_pantalla, pantalla, ImVec2(150, y));
+      llego = pantalla.paso == ui::Paso::invitar;
+      pantalla.paso = ui::Paso::nombre;
+    }
+    return llego;
+  };
+  auto asistente = asistente_es();
+  CHECK_FALSE(barrer_lista(asistente));
+  for (const bool de_un_uso : {false, true}) {
+    CAPTURE(de_un_uso);
+    auto pantalla = configuracion_llena(true);
+    CHECK(barrer_lista(pantalla));
+    pantalla.paso = ui::Paso::invitar;
+    pantalla.invitar = invitar_lleno();
+    pantalla.seguridad.opciones[ventrik::Opcion::invitaciones_de_un_uso] = de_un_uso ? 1 : 0;
+    pantalla.invitar.opciones.vence = 6;
+    bool crear = false;
+    bool anular = false;
+    for (float y = 150; y < 1250; y += 12) {
+      for (float x = 340; x < 1260; x += 60) {
+        for (const auto& pedido : tocar_hostear(sin_pantalla, pantalla, ImVec2(x, y))) {
+          CHECK_FALSE(pedido.crear);
+          anular = anular || pedido.invitar.anular.has_value();
+          if (pedido.invitar.crear) {
+            crear = true;
+            CHECK(ventrik::protocolo::es_opciones_de_invitacion_validas(*pedido.invitar.crear));
+            if (de_un_uso) {
+              CHECK(ventrik::protocolo::kUsosDeInvitacion[pedido.invitar.crear->usos] == 1);
+              CHECK(ventrik::protocolo::kVencimientosDeInvitacion[pedido.invitar.crear->vence] != 0);
+            }
+          }
+        }
+        hostear(sin_pantalla, pantalla, ImVec2(5, 1290));
+        sin_pantalla.apretar(ImGuiKey_Escape);
+        pantalla.paso = ui::Paso::invitar;
+      }
+    }
+    CHECK(crear);
+    CHECK(anular);
+  }
+}
+
+TEST_CASE("El ▾ del servidor abre Invitar gente solo para el dueño o los admins") {
+  for (const bool dueno : {true, false}) {
+    CAPTURE(dueno);
+    SinPantalla sin_pantalla(1.0f, ImVec2(1376, 768));
+    auto sala = sala_llena(dueno, 4, 3, 5);
+    auto pantalla = pantalla_servidor();
+    bool invitar = false;
+    sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+    for (float y = 56; y < 100 && !invitar; y += 4) {
+      if (!hay_ventana_emergente()) {
+        for (const bool clic : {false, true, false}) {
+          sin_pantalla.cuadro(pantalla, sala, ImVec2(150, 20), clic);
+        }
+      }
+      for (const bool clic : {false, true, false}) {
+        invitar = sin_pantalla.cuadro(pantalla, sala, ImVec2(100, y), clic).invitar || invitar;
+      }
+      pantalla.abrir_avisos = false;
+      sin_pantalla.apretar(ImGuiKey_Escape);
+      sin_pantalla.cuadro(pantalla, sala, ImVec2(5, 5));
+    }
+    CHECK(invitar == dueno);
+  }
 }

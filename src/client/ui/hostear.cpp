@@ -74,7 +74,7 @@ constexpr std::array<DatosDePaso, kPasos> kDatos = {{
      Clave::hostear_pantallas_nota},
     {Clave::hostear_paso_revisar, Clave::hostear_revisar_ayuda, Clave::hostear_revisar_abajo, kNada, 0, kSinFilas,
      kNada},
-    {Clave::hostear_paso_invitar, kNada, Clave::hostear_invitar_abajo, kNada, 6, kSinFilas, kNada},
+    {Clave::hostear_paso_invitar, Clave::hostear_invitar_ayuda, Clave::hostear_invitar_abajo, kNada, 0, kSinFilas, kNada},
 }};
 
 constexpr std::array<Clave, kNiveles> kNombreDeNivel = {Clave::nivel_basico, Clave::nivel_reforzado,
@@ -259,7 +259,7 @@ class Dibujo {
     const bool elegido = pantalla_.paso == paso;
     ImDrawList& dibujo = *ImGui::GetWindowDrawList();
     ImGui::PushID(numero);
-    ImGui::BeginDisabled(paso == Paso::invitar);
+    ImGui::BeginDisabled(paso == Paso::invitar && !pantalla_.configurando);
     ImGui::SetCursorScreenPos(desde);
     if (ImGui::InvisibleButton("##paso", ImVec2(ancho, hasta.y - desde.y), ImGuiButtonFlags_EnableNav)) {
       ir(paso);
@@ -326,6 +326,12 @@ class Dibujo {
       case Paso::chat:
         y = chat_y_archivos(x, y, ancho);
         break;
+      case Paso::invitar:
+        pantalla_.invitar.solo_un_uso = valor(Opcion::invitaciones_de_un_uso) != 0;
+        y = seccion(x, y, ancho, t(Clave::invitar_invitaciones), false, [&](float cx, float cy, float interior) {
+          return dibujar_invitaciones(pantalla_.invitar, pedido_.invitar, cx, cy, interior);
+        });
+        break;
       case Paso::revisar:
         y = revisar(x, y, ancho);
         break;
@@ -390,7 +396,13 @@ class Dibujo {
             pantalla_.contrasena, ImVec2(fin + px(pantalla_.configurando ? 4.0f : 0.0f) - derecha, px(kAltoCampo)),
             Icono::ninguno, ImGuiInputTextFlags_Password, color::pozo);
       nota(ImVec2(derecha, cy + px(66)), interior - mitad - px(kHueco), t(Clave::hostear_contrasena_nota));
-      apagado(llega_en(6), [&] { casilla(t(Clave::hostear_solo_invitacion), ImVec2(cx, cy + px(106)), false); });
+      const ImVec2 donde_casilla(cx, cy + px(106));
+      if (pantalla_.configurando) {
+        apagado(t(Clave::hostear_solo_invitacion_despues),
+                [&] { casilla(t(Clave::hostear_solo_invitacion), donde_casilla, pantalla_.solo_con_invitacion); });
+      } else if (casilla(t(Clave::hostear_solo_invitacion), donde_casilla, pantalla_.solo_con_invitacion)) {
+        pantalla_.solo_con_invitacion = !pantalla_.solo_con_invitacion;
+      }
       return cy + px(135);
     });
     return nota(ImVec2(x, y + px(20)), ancho, t(Clave::hostear_personalizar_nota));
@@ -1016,9 +1028,13 @@ class Dibujo {
         return;
       }
     }
-    pedido_.crear = Creacion{nombre, tomar(pantalla_.contrasena),
-                             con_arranque ? tomar(pantalla_.arranque) : cifrado::Secreto(), pantalla_.seguridad,
-                             pantalla_.archivos, pantalla_.carpeta};
+    pedido_.crear = Creacion{nombre,
+                             tomar(pantalla_.contrasena),
+                             con_arranque ? tomar(pantalla_.arranque) : cifrado::Secreto(),
+                             pantalla_.seguridad,
+                             pantalla_.archivos,
+                             pantalla_.carpeta,
+                             pantalla_.solo_con_invitacion};
     borrar_contrasenas(pantalla_);
   }
 

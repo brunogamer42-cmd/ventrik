@@ -150,7 +150,10 @@ EleccionDeServidor menu_servidor(Idioma idioma, const AvisosDelServidor& avisos,
                                  std::uint64_t ahora) {
   EleccionDeServidor eleccion;
   const std::string pronto = s(idioma, Clave::servidor_chip_pronto);
-  ImGui::MenuItem(s(idioma, Clave::avisos_invitar).c_str(), pronto.c_str(), false, false);
+  const bool puede_invitar = rol != protocolo::Rol::ninguno;
+  eleccion.invitar = ImGui::MenuItem(s(idioma, Clave::avisos_invitar).c_str(),
+                                     puede_invitar ? nullptr : s(idioma, Clave::avisos_admins).c_str(), false,
+                                     conectado && puede_invitar);
   eleccion.abrir_avisos = ImGui::MenuItem(s(idioma, Clave::avisos_del_servidor).c_str());
   if (const auto ajuste = menu_silenciar(idioma, Clave::avisos_silenciar_servidor, avisos.servidor, ahora)) {
     eleccion.avisos = avisos;

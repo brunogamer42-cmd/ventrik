@@ -718,7 +718,7 @@ TEST_CASE("Usar una invitación: no existe, anulada, vencida, gastada, por códi
   REQUIRE(cuarta);
   CHECK(base->anular_invitacion(*cuarta, ahora));
   uso = base->usar_invitacion(hmac_de(4), false, clave_de(1), ahora);
-  CHECK(uso.uso == UsoDeInvitacion::no_existe);
+  CHECK(uso.uso == UsoDeInvitacion::gastada);
   CHECK(uso.id == 0);
   CHECK_FALSE(base->buscar_invitacion(hmac_de(4), false, ahora));
 
@@ -727,7 +727,7 @@ TEST_CASE("Usar una invitación: no existe, anulada, vencida, gastada, por códi
   const auto id_unica = base->crear_invitacion(unica, ahora);
   REQUIRE(id_unica);
   CHECK(base->usar_invitacion(hmac_de(133), true, clave_de(7), ahora).uso == UsoDeInvitacion::usada);
-  CHECK(base->usar_invitacion(hmac_de(5), false, clave_de(8), ahora).uso == UsoDeInvitacion::no_existe);
+  CHECK(base->usar_invitacion(hmac_de(5), false, clave_de(8), ahora).uso == UsoDeInvitacion::gastada);
   CHECK_FALSE(base->anular_invitacion(*id_unica, ahora));
   lista = base->invitaciones(ahora);
   const auto unica_en_lista =

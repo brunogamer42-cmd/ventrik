@@ -387,6 +387,7 @@ class Dibujo {
     }
     pedido_.desconectar = pedido_.desconectar || eleccion.desconectar;
     pedido_.configurar = eleccion.configurar;
+    pedido_.invitar = eleccion.invitar;
     ImGui::EndPopup();
   }
 

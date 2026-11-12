@@ -11,6 +11,7 @@
 #include "client/mis_servidores.h"
 #include "client/ui/ventana.h"
 #include "common/archivos.h"
+#include "common/protocol/caminos.h"
 #include "common/utf.h"
 #include "proceso_de_prueba.h"
 #include "servidor_externo.h"
@@ -261,4 +262,55 @@ TEST_CASE("Al volver a entrar a un servidor guardado, ventrik.exe conserva sus c
   REQUIRE(caminos.size() == 1);
   CHECK(caminos[0].tipo == ventrik::protocolo::TipoDeCamino::ipv4);
   CHECK(caminos[0].direccion == ventrik::red::Direccion{0x0A000002, 7701});
+}
+
+TEST_CASE("ventrik.exe abierto con un enlace no entra solo al último servidor, y uno de solo relay no lo tira" * doctest::timeout(120)) {
+  const std::wstring programa = ventrik::antivirus::falso::carpeta_del_exe() + L"\\ventrik.exe";
+  const std::wstring servidor_exe = ventrik::cliente::exe_del_servidor();
+  REQUIRE(ventrik::antivirus::falso::existe(programa));
+  REQUIRE_FALSE(servidor_exe.empty());
+  if (ventrik::ui::ser_el_unico() == nullptr) {
+    MESSAGE("Hay otro Ventrik abierto: se saltea");
+    return;
+  }
+  const ventrik::antivirus::falso::CarpetaTemporal carpeta(L"enlace_al_abrir");
+  const std::wstring datos = carpeta.ruta + L"\\programa";
+  REQUIRE(ventrik::crear_carpetas(carpeta.ruta + L"\\servidor"));
+  REQUIRE(ventrik::crear_carpetas(datos));
+  const prueba::ServidorExterno servidor(servidor_exe, carpeta.ruta + L"\\servidor");
+  ventrik::cliente::ServidorGuardado guardado;
+  guardado.direccion = servidor.direccion();
+  guardado.huella = servidor.huella().bytes();
+  guardado.nombre = "Ventana";
+  guardado.ultima_vez_ms = 1;
+  ventrik::cliente::Guardados guardados;
+  guardados.nombre = "Ventana";
+  guardados.servidores = {guardado};
+  const auto ultima_vez = [&datos] {
+    ventrik::cliente::Guardados leidos;
+    return ventrik::cliente::cargar_guardados(leidos, datos) == ventrik::cliente::LecturaGuardados::leidos &&
+                   leidos.servidores.size() == 1
+               ? leidos.servidores[0].ultima_vez_ms
+               : 0;
+  };
+  REQUIRE(ventrik::cliente::guardar_guardados(guardados, datos));
+  {
+    const prueba::Proceso abierto(programa, {L"--carpeta", datos});
+    CHECK(prueba::esperar_que([&] { return ultima_vez() > 1; }, 30s));
+  }
+  REQUIRE(ventrik::cliente::guardar_guardados(guardados, datos));
+  ventrik::protocolo::EnlaceDeInvitacion enlace;
+  enlace.secreto.fill(6);
+  enlace.huella = servidor.huella().bytes();
+  ventrik::protocolo::RelayConocido relay;
+  relay.nombre = "relay.ejemplo.org";
+  relay.camino = {ventrik::protocolo::TipoDeCamino::ipv4, ventrik::red::Direccion{0xC8090909u, 7710}, {}};
+  relay.huella.fill(0x22);
+  enlace.caminos.relay = relay;
+  const std::string solo_relay = ventrik::protocolo::armar_enlace(enlace);
+  REQUIRE_FALSE(solo_relay.empty());
+  const prueba::Proceso abierto(programa, {L"--carpeta", datos, L"--enlace", ventrik::a_utf16(solo_relay)});
+  CHECK_FALSE(prueba::esperar_que([&] { return ultima_vez() != 1 || !abierto.vivo(); }, 10s));
+  CHECK(abierto.vivo());
+  CHECK(ultima_vez() == 1);
 }

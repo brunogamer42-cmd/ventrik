@@ -19,6 +19,7 @@ struct EleccionDeServidor {
   bool liberar_nombre = false;
   bool quitar_segundo_paso = false;
   bool configurar = false;
+  bool invitar = false;
 };
 
 struct EleccionDeAvisos {

@@ -28,6 +28,8 @@
 #include "common/red/red.h"
 #include "common/utf.h"
 #include "server/base.h"
+#include "server/consulta.h"
+#include "server/invitaciones.h"
 #include "server/mudanza.h"
 #include "server/respaldo.h"
 #include "server/servidor.h"
@@ -53,6 +55,7 @@ namespace {
 constexpr ventrik::cifrado::Argon2 kRapido{ventrik::cifrado::kMinimoMemoriaArgon2, 1};
 constexpr const char* kContrasena = "contraseña del respaldo";
 using Bytes = std::vector<std::uint8_t>;
+constexpr ventrik::protocolo::SecretoInvitacion kSecretoMudado{7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7};
 
 class Carpeta {
  public:
@@ -157,6 +160,12 @@ std::unique_ptr<Base> llenar(const Carpeta& carpeta, const ventrik::cifrado::Bov
   REQUIRE(base->guardar_mensaje(ventrik::servidor::kCanalGeneral, 1, "Ana", 1000, "antes de cifrar"));
   REQUIRE(base->cifrar_historial(true));
   REQUIRE(base->guardar_mensaje(ventrik::servidor::kCanalGeneral, 2, "Beto", 2000, "ya cifrado"));
+  const auto clave = boveda.derivar(ventrik::cifrado::kEtiquetaInvitaciones);
+  REQUIRE(clave);
+  const auto invitacion = ventrik::servidor::invitacion_nueva(*clave, kSecretoMudado, {'M', 'U', 'D', 'A', 'N', 'Z', 'A', 'S'}, {},
+                                                              usuario(1, "Ana", true, false).clave, ventrik::servidor::ahora_ms());
+  REQUIRE(invitacion);
+  REQUIRE(base->crear_invitacion(*invitacion, ventrik::servidor::ahora_ms()));
   return base;
 }
 
@@ -179,6 +188,11 @@ void revisar_copia(const Carpeta& carpeta, const Huella& huella) {
   REQUIRE(mensajes.size() == 2);
   CHECK(mensajes[0].texto == "ya cifrado");
   CHECK(mensajes[1].texto == "antes de cifrar");
+  const auto clave = cargada.boveda->derivar(ventrik::cifrado::kEtiquetaInvitaciones);
+  REQUIRE(clave);
+  const auto hmac = ventrik::servidor::hmac_del_secreto(*clave, kSecretoMudado);
+  REQUIRE(hmac);
+  CHECK(base->buscar_invitacion(*hmac, false, ventrik::servidor::ahora_ms()));
 }
 
 struct Exportado {

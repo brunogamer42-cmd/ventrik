@@ -1,0 +1,50 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "common/protocol/pedidos.h"
+#include "common/textos.h"
+
+namespace ventrik::ui {
+
+struct InvitacionALaVista {
+  std::uint32_t id = 0;
+  std::string enlace;
+  std::string corto;
+  std::string codigo;
+  std::string relay;
+  protocolo::OpcionesDeInvitacion opciones;
+};
+
+struct PantallaInvitar {
+  Idioma idioma{};
+  bool conectado = false;
+  bool solo_un_uso = false;
+  bool cargando = false;
+  std::string huella;
+  std::string error;
+  std::optional<InvitacionALaVista> vista;
+  protocolo::OpcionesDeInvitacion opciones;
+  std::vector<protocolo::InvitacionInfo> activas;
+  bool copiado = false;
+  bool copiado_completo = false;
+};
+
+struct PedidoInvitar {
+  bool cerrar = false;
+  std::optional<protocolo::OpcionesDeInvitacion> crear;
+  std::optional<std::uint32_t> anular;
+};
+
+void olvidar_invitacion(PantallaInvitar& pantalla);
+std::vector<std::uint8_t> vencimientos_que_se_ofrecen(bool solo_un_uso);
+std::vector<std::uint8_t> usos_que_se_ofrecen(bool solo_un_uso);
+protocolo::OpcionesDeInvitacion opciones_para_crear(const PantallaInvitar& pantalla, bool de_un_solo_uso);
+void negar_invitacion(PantallaInvitar& pantalla, const protocolo::Negado& negado);
+float dibujar_invitaciones(PantallaInvitar& pantalla, PedidoInvitar& pedido, float x, float y, float ancho);
+PedidoInvitar dibujar_invitar(PantallaInvitar& pantalla);
+
+}

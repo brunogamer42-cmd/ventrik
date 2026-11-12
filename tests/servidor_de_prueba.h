@@ -82,6 +82,7 @@ class ServidorDePrueba {
     servidor_->clave_del_historial(std::move(clave));
     servidor_->clave_del_segundo_paso(ventrik::cifrado::copiar(clave_de_segundo_paso().bytes()));
     servidor_->clave_de_archivos(ventrik::cifrado::copiar(clave_de_segundo_paso().bytes()));
+    servidor_->clave_de_invitaciones(ventrik::cifrado::copiar(clave_de_segundo_paso().bytes()));
     REQUIRE(servidor_->escuchar());
     hilo_ = std::thread([this] { servidor_->correr(seguir_); });
   }

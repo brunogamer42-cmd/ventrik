@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <future>
+#include <memory>
 #include <optional>
 #include <set>
 #include <utility>
@@ -11,6 +12,7 @@
 #include <winsock2.h>
 
 #include "common/archivos.h"
+#include "common/cifrado/base32.h"
 #include "common/cifrado/clave.h"
 #include "common/cifrado/inicio.h"
 #include "common/cifrado/llave.h"
@@ -18,6 +20,8 @@
 #include "common/cifrado/totp.h"
 #include "common/texto.h"
 #include "common/utf.h"
+
+#include "server/invitaciones.h"
 
 namespace ventrik::servidor {
 namespace {
@@ -37,6 +41,7 @@ constexpr std::size_t kMaximoHistorial = protocolo::kMaximoCuerpo - 64;
 constexpr std::chrono::seconds kEntreAvisos{1};
 constexpr std::chrono::hours kVentanaDeIdentidadesNuevas{1};
 constexpr std::size_t kMaximoIpsAnotadas = 4096;
+constexpr std::uint32_t kTopeDeCodigosMalos = 20;
 static_assert(protocolo::kBytesSecretoSegundoPaso == cifrado::kBytesSecretoTotp &&
                   protocolo::kTopeCodigoSegundoPaso == cifrado::kTopeCodigoTotp,
               "El segundo paso del protocolo y el de TOTP tienen que coincidir");
@@ -298,6 +303,8 @@ struct Servidor::Conexion {
   MedidaDePing ping;
   std::vector<std::uint8_t> saludo_binario;
   std::optional<protocolo::UsarInvitacion> invitacion;
+  bool invitacion_usada = false;
+  bool temporal = false;
 };
 
 Servidor::Servidor(cifrado::IdentidadServidor& identidad, Opciones opciones, Avisar avisar)
@@ -371,6 +378,7 @@ bool Servidor::escuchar() {
         bien = bien && aplicar_en_la_base(base, seguridad) && base.guardar_seguridad(seguridad) &&
                (!guardada || guardada->opciones == seguridad.opciones || opciones_.seguridad ||
                 base.anotar({protocolo::Seguridad::config_cambiada, ahora_ms(), {}, {}}));
+        base.borrar_invitaciones_vencidas(ahora_ms());
         auto usuarios = base.usuarios(ahora_ms());
         std::string quitado;
         std::string permitido;
@@ -637,6 +645,7 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
   }
   for (const auto& conexion : conexiones_) {
     if (conexion->estado == Estado::conectada) {
+      conexion->terminar = true;
       anotar_salida(conexion->clave);
     }
   }
@@ -1062,7 +1071,12 @@ void Servidor::continuar_presentacion(Conexion& conexion, protocolo::Presentarse
     falla(conexion.origen);
     return;
   }
-  if (contrasena_ && contrasena && yo == registrados_.end() && !reclama) {
+  const bool nuevo = yo == registrados_.end() && !reclama;
+  if (nuevo && !conexion.invitacion && config_red_.solo_con_invitacion) {
+    rechazar_presentacion(conexion, protocolo::MotivoPresentacion::solo_con_invitacion);
+    return;
+  }
+  if (contrasena_ && contrasena && nuevo && !(conexion.invitacion && contrasena->size() == 0)) {
     comprobar_contrasena(conexion, std::move(presentacion), std::move(*contrasena));
     return;
   }
@@ -1083,6 +1097,10 @@ void Servidor::continuar_presentacion(Conexion& conexion, protocolo::Presentarse
         return registrado.comparable == comparable && registrado.guardado.clave != presentacion.clave;
       })) {
     rechazar_presentacion(conexion, protocolo::MotivoPresentacion::nombre_en_uso);
+    return;
+  }
+  if (nuevo && conexion.invitacion && !conexion.invitacion_usada) {
+    usar_invitacion(conexion, std::move(presentacion), contrasena_ && contrasena);
     return;
   }
   bool nueva = false;
@@ -1108,6 +1126,7 @@ void Servidor::continuar_presentacion(Conexion& conexion, protocolo::Presentarse
   }
   yo->guardado = std::move(actualizado);
   yo->comparable = comparable;
+  yo->temporal = yo->temporal || conexion.temporal;
   if (reclama) {
     opciones_.codigo_dueno.reset();
   }
@@ -1278,13 +1297,9 @@ void Servidor::atender_pedido(Conexion& conexion, const protocolo::Marco& marco)
       pedir_config_de_archivos(conexion, marco);
       return;
     case TipoMensaje::crear_invitacion:
-      crear_invitacion(conexion, marco);
-      return;
     case TipoMensaje::pedir_invitaciones:
-      pedir_invitaciones(conexion, marco);
-      return;
     case TipoMensaje::anular_invitacion:
-      anular_invitacion(conexion, marco);
+      atender_invitaciones(conexion, marco);
       return;
     case TipoMensaje::cambiar_config_de_red:
       cambiar_config_de_red(conexion, marco);
@@ -2426,6 +2441,78 @@ void Servidor::comprobar_contrasena(Conexion& conexion, protocolo::Presentarse p
   conexion.esperando = std::move(presentacion);
 }
 
+void Servidor::usar_invitacion(Conexion& conexion, protocolo::Presentarse presentacion, bool solo_sin_contrasena) {
+  using protocolo::MotivoPresentacion;
+  const bool es_codigo = conexion.invitacion->clase == protocolo::ClaseDeInvitacion::codigo_corto;
+  const IpDeTope ip = ip_de_tope(conexion.origen);
+  const auto ahora = Reloj::now();
+  if (es_codigo && ahora >= codigos_desde_ + std::chrono::minutes(1)) {
+    codigos_desde_ = ahora;
+    codigos_malos_ = 0;
+  }
+  const std::uint16_t espera =
+      !es_codigo ? std::uint16_t{0}
+      : codigos_malos_ >= kTopeDeCodigosMalos
+          ? static_cast<std::uint16_t>(
+                std::chrono::ceil<std::chrono::seconds>(codigos_desde_ + std::chrono::minutes(1) - ahora).count())
+          : segundos_de_espera(ip, presentacion.clave);
+  if (espera != 0) {
+    rechazar_presentacion(conexion, MotivoPresentacion::esperar, espera);
+    return;
+  }
+  const auto hmac = es_codigo ? hmac_del_codigo(clave_invitaciones_, conexion.invitacion->codigo)
+                              : hmac_del_secreto(clave_invitaciones_, conexion.invitacion->secreto);
+  if (!hmac) {
+    rechazar_presentacion(conexion, MotivoPresentacion::invitacion_invalida);
+    return;
+  }
+  conexion.marca = ++proxima_marca_;
+  if (!base_.pedir([this, marca = conexion.marca, hmac = *hmac, es_codigo, quien = presentacion.clave, ip,
+                    solo_sin_contrasena](Base& base) -> std::function<void()> {
+        const std::uint64_t cuando = ahora_ms();
+        const auto vista = solo_sin_contrasena ? base.buscar_invitacion(hmac, es_codigo, cuando) : std::nullopt;
+        const bool falta = vista && !vista->sin_contrasena;
+        const ResultadoDeUso resultado = falta ? ResultadoDeUso{} : base.usar_invitacion(hmac, es_codigo, quien, cuando);
+        return [this, marca, es_codigo, quien, ip, falta, resultado] {
+          std::uint16_t castigo = 0;
+          if (es_codigo && resultado.uso == UsoDeInvitacion::no_existe) {
+            castigo = anotar_fallo(ip, quien);
+            if (++codigos_malos_ == kTopeDeCodigosMalos) {
+              anotar({protocolo::Seguridad::codigos_invalidos, ahora_ms(), {}, {}});
+            }
+          }
+          const auto encontrada = std::find_if(conexiones_.begin(), conexiones_.end(), [marca](const auto& otra) {
+            return otra->estado == Estado::comprobando && otra->marca == marca && !otra->terminar && otra->esperando;
+          });
+          if (encontrada == conexiones_.end()) {
+            return;
+          }
+          Conexion& pidio = **encontrada;
+          protocolo::Presentarse guardada = std::move(*pidio.esperando);
+          pidio.esperando.reset();
+          pidio.estado = Estado::presentando;
+          if (resultado.uso == UsoDeInvitacion::usada) {
+            pidio.invitacion_usada = true;
+            pidio.temporal = resultado.temporal;
+            continuar_presentacion(pidio, std::move(guardada), std::nullopt);
+            return;
+          }
+          rechazar_presentacion(pidio,
+                                falta                                         ? MotivoPresentacion::falta_contrasena
+                                : resultado.uso == UsoDeInvitacion::vencida   ? MotivoPresentacion::invitacion_vencida
+                                : resultado.uso == UsoDeInvitacion::gastada   ? MotivoPresentacion::invitacion_gastada
+                                : resultado.uso == UsoDeInvitacion::no_existe ? MotivoPresentacion::invitacion_invalida
+                                                                              : MotivoPresentacion::ocupado,
+                                castigo);
+        };
+      })) {
+    rechazar_presentacion(conexion, MotivoPresentacion::ocupado);
+    return;
+  }
+  conexion.estado = Estado::comprobando;
+  conexion.esperando = std::move(presentacion);
+}
+
 void Servidor::terminar_comprobaciones() {
   for (Comprobacion& hecha : comprobador_.tomar()) {
     if (hecha.cambio) {
@@ -2631,10 +2718,20 @@ bool Servidor::guardar(const UsuarioGuardado& usuario) {
 void Servidor::anotar_salida(const ClaveDeUsuario& clave) {
   const auto registrado = std::find_if(registrados_.begin(), registrados_.end(),
                                        [&clave](const Registrado& cual) { return cual.guardado.clave == clave; });
-  if (registrado != registrados_.end()) {
-    registrado->guardado.visto_ms = std::max(registrado->guardado.visto_ms, ahora_ms());
-    guardar(registrado->guardado);
+  if (registrado == registrados_.end()) {
+    return;
   }
+  if (registrado->temporal && !registrado->guardado.dueno && !registrado->guardado.admin && !conectada(clave) &&
+      base_.pedir([clave](Base& base) -> std::function<void()> {
+        base.borrar_usuarios({clave});
+        return {};
+      })) {
+    soltar_generacion(*registrado);
+    registrados_.erase(registrado);
+    return;
+  }
+  registrado->guardado.visto_ms = std::max(registrado->guardado.visto_ms, ahora_ms());
+  guardar(registrado->guardado);
 }
 
 void Servidor::vencer_identidades() {
@@ -3158,6 +3255,101 @@ DatosParaRedLocal Servidor::datos_para_red_local() const {
   datos.solo_con_invitacion = config_red_.solo_con_invitacion;
   datos.nombre = nombre_;
   return datos;
+}
+
+void Servidor::atender_invitaciones(Conexion& conexion, const protocolo::Marco& marco) {
+  const auto tipo = static_cast<TipoMensaje>(marco.tipo);
+  const auto crear = tipo == TipoMensaje::crear_invitacion
+                         ? protocolo::leer_mensaje<protocolo::CrearInvitacion>(marco.cuerpo)
+                         : std::nullopt;
+  const auto anular = tipo == TipoMensaje::anular_invitacion
+                          ? protocolo::leer_mensaje<protocolo::AnularInvitacion>(marco.cuerpo)
+                          : std::nullopt;
+  if (!crear && !anular &&
+      (tipo != TipoMensaje::pedir_invitaciones || !protocolo::leer_mensaje<protocolo::PedirInvitaciones>(marco.cuerpo))) {
+    error_de_protocolo(conexion);
+    return;
+  }
+  if (!conexion.persona().manda()) {
+    negar(conexion, tipo, MotivoNegado::sin_permiso);
+    return;
+  }
+  const std::uint64_t ahora = ahora_ms();
+  auto creada = std::make_shared<protocolo::InvitacionCreada>();
+  std::optional<InvitacionNueva> nueva;
+  if (crear) {
+    const auto& opciones = crear->opciones;
+    if (!protocolo::es_opciones_de_invitacion_validas(opciones) ||
+        (seguridad_.opciones[Opcion::invitaciones_de_un_uso] != 0 &&
+         (usos_maximos_de(opciones) != 1 || vence_ms_de(opciones, ahora) == 0))) {
+      negar(conexion, tipo, MotivoNegado::invitacion_invalida);
+      return;
+    }
+    std::array<std::uint8_t, 5> azar{};
+    const auto codigo = cifrado::aleatorio(nullptr, creada->secreto.data(), creada->secreto.size()) == 0 &&
+                                cifrado::aleatorio(nullptr, azar.data(), azar.size()) == 0
+                            ? protocolo::leer_codigo_corto(cifrado::a_base32(azar, false))
+                            : std::nullopt;
+    cifrado::borrar(azar);
+    nueva = codigo ? invitacion_nueva(clave_invitaciones_, creada->secreto, *codigo, opciones, conexion.clave, ahora)
+                   : std::nullopt;
+    if (!nueva) {
+      negar(conexion, tipo, MotivoNegado::lleno);
+      return;
+    }
+    creada->codigo = *codigo;
+    creada->vence_ms = nueva->vence_ms;
+    if (!config_red_.ocultar_ip && ip_del_modem_) {
+      red::Direccion directa = *ip_del_modem_;
+      directa.puerto = puerto_;
+      creada->caminos.directos.push_back(
+          {directa.familia == red::Familia::ipv6 ? protocolo::TipoDeCamino::ipv6 : protocolo::TipoDeCamino::ipv4,
+           directa, {}});
+    }
+    if (config_red_.usar_relay && !config_red_.relays.empty()) {
+      creada->caminos.relay = config_red_.relays.front();
+    }
+  }
+  const std::uint32_t quitar = anular ? anular->id : 0;
+  if (!base_.pedir([this, id = conexion.id, quien = conexion.nombre, tipo, ahora, nueva, quitar,
+                    creada](Base& base) -> std::function<void()> {
+        base.borrar_invitaciones_vencidas(ahora);
+        const auto creado = nueva ? base.crear_invitacion(*nueva, ahora) : std::nullopt;
+        const bool anulada = quitar != 0 && base.anular_invitacion(quitar, ahora);
+        if (creado || anulada) {
+          base.anotar({creado ? protocolo::Seguridad::invitacion_creada : protocolo::Seguridad::invitacion_anulada, ahora,
+                       quien, {}});
+        }
+        return [this, id, tipo, nueva, quitar, creada, creado, anulada, guardadas = base.invitaciones(ahora)] {
+          Conexion* pidio = buscar_conectada(id);
+          if (pidio == nullptr) {
+            return;
+          }
+          if (nueva || (quitar != 0 && !anulada)) {
+            if (creado) {
+              creada->id = *creado;
+              encolar(*pidio, *creada);
+            } else {
+              negar(*pidio, tipo, nueva ? MotivoNegado::demasiadas_invitaciones : MotivoNegado::no_existe);
+            }
+            return;
+          }
+          const auto nombre_de = [this](const ClaveDeUsuario& clave) {
+            const auto registrado = registrado_de(clave);
+            return registrado == registrados_.end() ? std::string() : registrado->guardado.nombre;
+          };
+          protocolo::ListaDeInvitaciones lista;
+          for (const auto& guardada : guardadas) {
+            lista.lista.push_back({guardada.id, nombre_de(guardada.creador),
+                                   guardada.usada_por ? nombre_de(*guardada.usada_por) : std::string(),
+                                   guardada.creada_ms, guardada.vence_ms, guardada.usos_maximos, guardada.usos,
+                                   guardada.sin_contrasena, guardada.temporal, guardada.un_solo_uso, guardada.anulada});
+          }
+          encolar(*pidio, lista);
+        };
+      })) {
+    negar(conexion, tipo, MotivoNegado::lleno);
+  }
 }
 
 void Servidor::pedir_config_de_red(Conexion& conexion, const protocolo::Marco& marco) {

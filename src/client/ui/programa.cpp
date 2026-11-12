@@ -40,6 +40,7 @@ struct IUnknown;
 #include "client/diagnostico.h"
 #include "client/guardados.h"
 #include "client/hilo_de_archivos.h"
+#include "client/invitacion.h"
 #include "client/horas.h"
 #include "client/mi_identidad.h"
 #include "client/mis_servidores.h"
@@ -162,7 +163,8 @@ void anotar(std::ostream& salida, const Valores&... valores) {
 
 class Programa {
  public:
-  Programa(Idioma idioma, Ventana& ventana, std::wstring carpeta, const std::vector<std::string>& entrada)
+  Programa(Idioma idioma, Ventana& ventana, std::wstring carpeta, const std::vector<std::string>& entrada,
+           bool con_enlace)
       : ventana_(ventana),
         carpeta_(std::move(carpeta)),
         integrar_(carpeta_ == carpeta_de_datos(L"Programa")),
@@ -170,6 +172,7 @@ class Programa {
     pantalla_.idioma = idioma;
     if (integrar_) {
       escuchar_clics_de_windows(ventana.hwnd());
+      cliente::anotar_enlaces();
     }
     const cliente::LecturaGuardados lectura = cliente::cargar_guardados(guardados_, carpeta_);
     se_puede_guardar_ = lectura == cliente::LecturaGuardados::leidos || lectura == cliente::LecturaGuardados::danados;
@@ -191,23 +194,33 @@ class Programa {
       poner(pantalla_.nombre, entrada[2]);
       poner(pantalla_.codigo, entrada.size() == 4 ? entrada[3] : std::string());
       entrar_con_formulario();
-    } else if (cliente::ajuste_o(guardados_, cliente::Ajuste::entrar_al_ultimo, 1) == 1 &&
+    } else if (!con_enlace && cliente::ajuste_o(guardados_, cliente::Ajuste::entrar_al_ultimo, 1) == 1 &&
                !guardados_.servidores.empty()) {
       entrar_a(guardados_.servidores[0]);
     }
   }
 
   void recibir_enlace(std::string enlace) {
-    mbedtls_platform_zeroize(enlace_pendiente_.data(), enlace_pendiente_.size());
-    enlace_pendiente_ = std::move(enlace);
+    if (enlace.empty()) {
+      return;
+    }
+    ui::llegar_enlace(pantalla_, std::move(enlace));
+    if (!sala_ && en_explorar_) {
+      en_explorar_ = false;
+      busqueda_.cancelar();
+    }
   }
 
   ~Programa() {
     mbedtls_platform_zeroize(pantalla_.contrasena.data(), pantalla_.contrasena.size());
-    mbedtls_platform_zeroize(enlace_pendiente_.data(), enlace_pendiente_.size());
+    mbedtls_platform_zeroize(pantalla_.enlace.data(), pantalla_.enlace.size());
+    mbedtls_platform_zeroize(&pantalla_.otro_enlace[0], pantalla_.otro_enlace.size());
+    primera_.reset();
     borrar_contrasenas();
     ui::borrar_contrasenas(pantalla_.dialogo);
     ui::borrar_contrasenas(hostear_);
+    ui::olvidar_invitacion(hostear_.invitar);
+    ui::olvidar_invitacion(invitar_);
     cerrar();
     soltar_clics_de_windows();
     if ((copia_ && !copia_->listo) || std::any_of(tocando_.begin(), tocando_.end(), [](const auto& sesion) {
@@ -282,6 +295,7 @@ class Programa {
     }
     sesion_.reset();
     sala_.reset();
+    un_solo_uso_ = false;
     hora_del_servidor_.reset();
     en_hostear_ = en_hostear_ && !hostear_.configurando;
     listas_de_susurro();
@@ -588,8 +602,99 @@ class Programa {
     pantalla.cargando = true;
     pantalla.cargando_archivos = true;
     abrir_hostear(std::move(pantalla));
+    const bool recien_creado = primera_ && !carpeta_de_primera_.empty() && carpeta_config_ == carpeta_de_primera_;
+    if (recien_creado) {
+      huella_de_primera_ = pendiente_.huella;
+      carpeta_de_primera_.clear();
+      hostear_.paso = Paso::invitar;
+    }
+    hostear_.invitar.idioma = servidor_.idioma;
+    preparar_invitar(hostear_.invitar);
     config_recibida_ = false;
-    ordenar({protocolo::PedirConfigSeguridad{}, protocolo::PedirRegistro{}, protocolo::PedirConfigDeArchivos{}});
+    ordenar({protocolo::PedirConfigSeguridad{}, protocolo::PedirRegistro{}, protocolo::PedirConfigDeArchivos{},
+             protocolo::PedirInvitaciones{}});
+  }
+
+  PantallaInvitar* invitar_abierta() {
+    return en_invitar_ ? &invitar_ : en_hostear_ && hostear_.configurando ? &hostear_.invitar : nullptr;
+  }
+
+  void a_la_vista(PantallaInvitar& pantalla, std::uint32_t id, const protocolo::SecretoInvitacion& secreto,
+                  const protocolo::CodigoCorto& codigo, const protocolo::Caminos& caminos,
+                  const protocolo::OpcionesDeInvitacion& opciones) {
+    const red::Direccion& donde = pendiente_.direccion;
+    const bool aca = donde.familia == red::Familia::ipv4 && donde.ipv4 >> 24 == 127;
+    const std::vector<red::Direccion> extra =
+        aca ? cliente::direcciones_para_invitar(red::placas(), donde.puerto) : std::vector<red::Direccion>{donde};
+    ui::olvidar_invitacion(pantalla);
+    pantalla.vista = InvitacionALaVista{id,
+                                        cliente::enlace_para_compartir(secreto, pendiente_.huella, caminos, extra),
+                                        protocolo::armar_enlace(protocolo::EnlaceCorto{codigo}),
+                                        protocolo::codigo_a_texto(codigo),
+                                        caminos.relay ? caminos.relay->nombre : std::string(),
+                                        opciones};
+  }
+
+  void preparar_invitar(PantallaInvitar& pantalla) {
+    ui::olvidar_invitacion(pantalla);
+    pantalla.solo_un_uso = un_solo_uso_;
+    pantalla.conectado = sala_ != nullptr;
+    pantalla.huella = cifrado::Huella(pendiente_.huella).a_texto();
+    pantalla.cargando = true;
+    pantalla.error.clear();
+    pantalla.activas.clear();
+    if (primera_ && huella_de_primera_ == pendiente_.huella) {
+      a_la_vista(pantalla, 0, primera_->secreto, primera_->codigo, protocolo::Caminos{}, primera_->opciones);
+    }
+  }
+
+  void abrir_invitar() {
+    invitar_.idioma = servidor_.idioma;
+    preparar_invitar(invitar_);
+    en_invitar_ = true;
+    ordenar({protocolo::PedirInvitaciones{}});
+  }
+
+  void atender_invitar(PantallaInvitar& pantalla, const PedidoInvitar& pedido) {
+    if (pedido.crear && sala_) {
+      pidiendo_invitacion_ = *pedido.crear;
+      pantalla.error.clear();
+      pantalla.cargando = true;
+      ordenar({protocolo::CrearInvitacion{*pedido.crear}});
+    }
+    if (pedido.anular && sala_) {
+      if (pantalla.vista && pantalla.vista->id == *pedido.anular) {
+        ui::olvidar_invitacion(pantalla);
+      }
+      pantalla.error.clear();
+      ordenar({protocolo::AnularInvitacion{*pedido.anular}, protocolo::PedirInvitaciones{}});
+    }
+  }
+
+  void atender_invitaciones(const cliente::Novedad& novedad) {
+    PantallaInvitar* pantalla = invitar_abierta();
+    if (const auto* config = std::get_if<protocolo::ConfigSeguridad>(&novedad)) {
+      un_solo_uso_ = config->seguridad.opciones[Opcion::invitaciones_de_un_uso] != 0;
+      if (pantalla != nullptr) {
+        pantalla->solo_un_uso = un_solo_uso_;
+      }
+    }
+    if (pantalla == nullptr) {
+      return;
+    }
+    if (const auto* creada = std::get_if<protocolo::InvitacionCreada>(&novedad)) {
+      a_la_vista(*pantalla, creada->id, creada->secreto, creada->codigo, creada->caminos, pidiendo_invitacion_);
+      pantalla->cargando = false;
+      ordenar({protocolo::PedirInvitaciones{}});
+    } else if (const auto* lista = std::get_if<protocolo::ListaDeInvitaciones>(&novedad)) {
+      pantalla->activas = lista->lista;
+      pantalla->cargando = false;
+    } else if (const auto* negado = std::get_if<protocolo::Negado>(&novedad);
+               negado != nullptr && (negado->pedido == protocolo::TipoMensaje::crear_invitacion ||
+                                     negado->pedido == protocolo::TipoMensaje::pedir_invitaciones ||
+                                     negado->pedido == protocolo::TipoMensaje::anular_invitacion)) {
+      ui::negar_invitacion(*pantalla, *negado);
+    }
   }
 
   void refrescar_mios() {
@@ -671,6 +776,11 @@ class Programa {
     nuevo.seguridad = creacion.seguridad;
     nuevo.archivos = creacion.archivos;
     nuevo.carpeta_archivos = creacion.carpeta_archivos;
+    nuevo.red.solo_con_invitacion = creacion.solo_con_invitacion;
+    PantallaInvitar reglas;
+    reglas.solo_un_uso = creacion.seguridad.opciones[Opcion::invitaciones_de_un_uso] != 0;
+    primera_ = cliente::primera_invitacion(ui::opciones_para_crear(reglas, false));
+    nuevo.invitacion = primera_;
     nuevo.dueno = identidad_ ? identidad_->publica() : en_llave() ? mis_llaves_->identidad : cifrado::ClavePublica{};
     nuevo.nombre_dueno = nombre_propio();
     nuevo.contrasena = std::move(creacion.contrasena);
@@ -741,11 +851,13 @@ class Programa {
           cliente::borrar_carpeta_vacia(hecho.carpeta);
           hostear_.aviso.clear();
           hostear_.error = texto(hostear_.idioma, Clave::hostear_no_se_creo);
+          primera_.reset();
           break;
         }
         ui::borrar_contrasenas(hostear_);
         en_hostear_ = false;
-        iniciar_mio(hecho.carpeta, std::move(hecho.arranque), false);
+        carpeta_de_primera_ = primera_ ? hecho.carpeta : std::wstring();
+        iniciar_mio(hecho.carpeta, std::move(hecho.arranque), primera_.has_value());
         break;
       case Encargo::arrancar:
         if (listo || codigo == protocolo::SalidaServidor::andando) {
@@ -965,6 +1077,9 @@ class Programa {
     }
     if (pedido.sacar_admin && en_vivo && *pedido.sacar_admin < hostear_.admins.size()) {
       ordenar({protocolo::SacarAdminGuardado{hostear_.admins[*pedido.sacar_admin].nombre}});
+    }
+    if (en_vivo) {
+      atender_invitar(hostear_.invitar, pedido.invitar);
     }
     if (pedido.exportar) {
       despues_del_cuadro_ = [this] { elegir_exportacion(); };
@@ -1807,6 +1922,7 @@ class Programa {
           avisos_.negado();
         } else if (sala_) {
           atender_configuracion(novedad);
+          atender_invitaciones(novedad);
           archivos_de(novedad);
           sonar(cliente::sonido_de_gente(*sala_, novedad));
           if (const auto* nuevos = std::get_if<protocolo::MensajesNuevos>(&novedad)) {
@@ -1871,7 +1987,21 @@ class Programa {
       en_hostear_ = !pedido.cerrar;
       atender_hostear(std::move(pedido));
       if (!en_hostear_) {
+        ui::olvidar_invitacion(hostear_.invitar);
         refrescar_mios();
+      }
+      return;
+    }
+    if (en_invitar_ && !sala_) {
+      en_invitar_ = false;
+      ui::olvidar_invitacion(invitar_);
+    }
+    if (en_invitar_) {
+      const PedidoInvitar pedido = dibujar_invitar(invitar_);
+      atender_invitar(invitar_, pedido);
+      en_invitar_ = !pedido.cerrar;
+      if (!en_invitar_) {
+        ui::olvidar_invitacion(invitar_);
       }
       return;
     }
@@ -1935,6 +2065,9 @@ class Programa {
       }
       if (pedido.configurar) {
         abrir_configuracion();
+      }
+      if (pedido.invitar) {
+        abrir_invitar();
       }
       return;
     }
@@ -2461,8 +2594,13 @@ class Programa {
     if (con_codigo) {
       quien.codigo_dueno = cifrado::leer_codigo_dueno(pantalla_.codigo.data());
     }
-    const Clave problema = !direccion                          ? Clave::conectar_direccion_invalida
-                           : !huella                           ? Clave::conectar_huella_invalida
+    const cliente::InvitacionLeida leida =
+        cliente::leer_invitacion(pantalla_.enlace.data(), cliente::reglas_de_esta_pc());
+    quien.invitacion = leida.uso;
+    const Clave problema = leida.lectura == cliente::LecturaDeInvitacion::ilegible ? Clave::inicio_enlace_roto
+                           : !direccion                          ? Clave::conectar_direccion_invalida
+                           : !huella                             ? Clave::conectar_huella_invalida
+                           : leida.huella && *leida.huella != huella->bytes() ? Clave::inicio_enlace_otra_huella
                            : !es_nombre_valido(quien.nombre)   ? Clave::conectar_nombre_invalido
                            : con_codigo && !quien.codigo_dueno ? Clave::conectar_codigo_invalido
                                                                : Clave::titulo_ventana;
@@ -2903,7 +3041,12 @@ class Programa {
   bool en_hostear_ = false;
   PantallaExplorar explorar_;
   bool en_explorar_ = false;
-  std::string enlace_pendiente_;
+  PantallaInvitar invitar_;
+  bool en_invitar_ = false;
+  protocolo::OpcionesDeInvitacion pidiendo_invitacion_;
+  std::optional<protocolo::PrimeraInvitacion> primera_;
+  std::wstring carpeta_de_primera_;
+  cifrado::Huella::Bytes huella_de_primera_{};
   bool mostrar_minimizada_ = true;
   std::unique_ptr<cliente::PruebaDeAudio> prueba_;
   std::optional<cliente::Teclas> eligiendo_desde_;
@@ -2930,6 +3073,7 @@ class Programa {
   bool ahorrando_ = false;
   bool intento_con_codigo_ = false;
   bool config_recibida_ = false;
+  bool un_solo_uso_ = false;
   bool midiendo_ = false;
   std::ofstream registro_;
   std::shared_ptr<cliente::PuenteVoz> puente_;
@@ -2985,7 +3129,7 @@ int abrir_programa(Idioma idioma, const std::wstring& titulo, int como_mostrar, 
                 MB_OK | MB_ICONERROR);
     return 3;
   }
-  Programa programa(idioma, ventana, carpeta, entrar);
+  Programa programa(idioma, ventana, carpeta, entrar, !enlace.empty());
   if (!registro.empty()) {
     programa.registrar(registro);
   }

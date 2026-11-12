@@ -296,30 +296,6 @@ std::vector<red::Direccion> Servidor::direcciones_de_relays() const {
   return direcciones;
 }
 
-void Servidor::crear_invitacion(Conexion& conexion, const protocolo::Marco& marco) {
-  if (!protocolo::leer_mensaje<protocolo::CrearInvitacion>(marco.cuerpo)) {
-    error_de_protocolo(conexion);
-    return;
-  }
-  negar(conexion, TipoMensaje::crear_invitacion, MotivoNegado::sin_permiso);
-}
-
-void Servidor::pedir_invitaciones(Conexion& conexion, const protocolo::Marco& marco) {
-  if (!protocolo::leer_mensaje<protocolo::PedirInvitaciones>(marco.cuerpo)) {
-    error_de_protocolo(conexion);
-    return;
-  }
-  negar(conexion, TipoMensaje::pedir_invitaciones, MotivoNegado::sin_permiso);
-}
-
-void Servidor::anular_invitacion(Conexion& conexion, const protocolo::Marco& marco) {
-  if (!protocolo::leer_mensaje<protocolo::AnularInvitacion>(marco.cuerpo)) {
-    error_de_protocolo(conexion);
-    return;
-  }
-  negar(conexion, TipoMensaje::anular_invitacion, MotivoNegado::sin_permiso);
-}
-
 void Servidor::cambiar_config_de_red(Conexion& conexion, const protocolo::Marco& marco) {
   if (!protocolo::leer_mensaje<protocolo::CambiarConfigDeRed>(marco.cuerpo)) {
     error_de_protocolo(conexion);

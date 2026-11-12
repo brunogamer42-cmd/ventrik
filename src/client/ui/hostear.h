@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "client/ui/piezas.h"
+#include "client/ui/invitar.h"
 #include "common/carpeta_de_archivos.h"
 #include "common/cifrado/secreto.h"
 #include "common/niveles.h"
@@ -87,6 +88,8 @@ struct PantallaHostear {
   std::uint64_t fecha_base_ms = 0;
   std::string version_antivirus;
   bool clamav_viejo = false;
+  bool solo_con_invitacion = false;
+  PantallaInvitar invitar;
 };
 
 struct Creacion {
@@ -96,6 +99,7 @@ struct Creacion {
   Seguridad seguridad;
   protocolo::ConfigDeArchivos archivos;
   std::string carpeta_archivos;
+  bool solo_con_invitacion = false;
 };
 
 struct PedidoHostear {
@@ -111,6 +115,7 @@ struct PedidoHostear {
   std::optional<Contrasenas> contrasenas;
   std::optional<protocolo::ConfigDeArchivos> archivos;
   bool elegir_carpeta = false;
+  PedidoInvitar invitar;
 };
 
 PantallaHostear asistente(Idioma idioma);

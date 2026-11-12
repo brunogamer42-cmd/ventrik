@@ -79,7 +79,9 @@ ResultadoDeUso Base::usar_invitacion(const std::array<std::uint8_t, 32>& hmac, b
                                   " FROM invitaciones WHERE secreto = ?1");
     c.bytes(1, hmac);
     paso = c.paso();
-    if (paso == SQLITE_ROW && c.columna_entero(4) == 0) {
+    if (paso == SQLITE_ROW && c.columna_entero(4) != 0) {
+      leido.uso = UsoDeInvitacion::gastada;
+    } else if (paso == SQLITE_ROW) {
       const std::int64_t id = c.columna_entero(0);
       usos_max = c.columna_entero(2);
       usos = c.columna_entero(3);

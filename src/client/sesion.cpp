@@ -273,6 +273,10 @@ bool Sesion::procesar(const protocolo::Marco& marco) {
       return publicar_si(protocolo::ConfigDeArchivosDelServidor{});
     case TipoMensaje::estado_de_archivo:
       return publicar_si(protocolo::EstadoDeArchivo{});
+    case TipoMensaje::invitacion_creada:
+      return publicar_si(protocolo::InvitacionCreada{});
+    case TipoMensaje::lista_de_invitaciones:
+      return publicar_si(protocolo::ListaDeInvitaciones{});
     case TipoMensaje::ping: {
       const auto ping = protocolo::leer_mensaje<protocolo::Ping>(marco.cuerpo);
       if (ping) {

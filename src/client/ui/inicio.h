@@ -11,6 +11,7 @@
 #include <imgui.h>
 
 #include "client/guardados.h"
+#include "client/invitacion.h"
 #include "client/ui/hostear.h"
 #include "client/ui/piezas.h"
 #include "common/red/red.h"
@@ -19,6 +20,7 @@
 namespace ventrik::ui {
 enum class Fase { quieta, conectando, error };
 enum class Copia : std::uint8_t { sin_saber, hecha, falta, problema };
+using CampoEnlace = std::array<char, 1025>;
 
 struct Intento {
   red::Direccion direccion;
@@ -44,6 +46,9 @@ struct PantallaInicio {
   std::string aviso;
   std::string error_formulario;
   Campo buscar{};
+  CampoEnlace enlace{};
+  cliente::LecturaDeInvitacion lectura = cliente::LecturaDeInvitacion::vacia;
+  std::string otro_enlace;
   Campo direccion{};
   Campo huella{};
   Campo nombre{};
@@ -87,5 +92,8 @@ struct Pedido {
 };
 
 Pedido dibujar_inicio(PantallaInicio& pantalla, const cliente::Guardados& guardados);
+void leer_enlace_escrito(PantallaInicio& pantalla);
+void llegar_enlace(PantallaInicio& pantalla, std::string enlace);
+void elegir_otro_enlace(PantallaInicio& pantalla, bool ver_el_nuevo);
 
 }

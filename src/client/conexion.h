@@ -39,6 +39,7 @@ struct Presentacion {
   std::uint32_t generacion = 0;
   std::shared_ptr<const MisLlaves> llaves;
   TocarLlave tocar_llave;
+  std::shared_ptr<const protocolo::UsarInvitacion> invitacion;
 };
 
 struct OpcionesConexion {

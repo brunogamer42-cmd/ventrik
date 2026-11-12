@@ -359,6 +359,14 @@ ResultadoConexion conectar(const red::Direccion& destino, const cifrado::Huella&
     return resultado;
   }
   salida.clear();
+  if (quien.invitacion) {
+    if (!protocolo::armar_mensaje(*quien.invitacion, salida) ||
+        !enviar_todo(*abierta, salida, limite, opciones.cancelar, resultado)) {
+      return resultado;
+    }
+    mbedtls_platform_zeroize(salida.data(), salida.size());
+    salida.clear();
+  }
   if (!protocolo::armar_mensaje(presentarse, salida) ||
       !enviar_todo(*abierta, salida, limite, opciones.cancelar, resultado)) {
     return resultado;

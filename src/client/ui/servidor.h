@@ -178,6 +178,7 @@ struct PedidoServidor {
   bool guardar = false;
   bool ajustes = false;
   bool configurar = false;
+  bool invitar = false;
   std::vector<cliente::Orden> ordenes;
   bool elegir_archivo = false;
   std::optional<std::pair<protocolo::Adjunto, std::uint32_t>> bajar;

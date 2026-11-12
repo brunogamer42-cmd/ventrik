@@ -5,12 +5,14 @@
 #include <vector>
 
 #include <windows.h>
+#include <mbedtls/platform_util.h>
 
 #include "client/horas.h"
 #include "client/ui/menu_avisos.h"
 #include "client/ui/piezas.h"
 #include "common/cifrado/huella.h"
 #include "common/cifrado/totp.h"
+#include "common/red/red.h"
 #include "common/texto.h"
 #include "common/utf.h"
 #include "common/version.h"
@@ -49,6 +51,7 @@ class Dibujo {
     pie();
     avisos();
     segundo_paso();
+    otro_enlace();
     if (auto contrasenas = dibujar_dialogo(pantalla_.idioma, pantalla_.dialogo)) {
       pantalla_.contrasenas = std::move(contrasenas);
     }
@@ -445,6 +448,21 @@ class Dibujo {
 
   float invitacion(ImVec2 desde) {
     return con_panel(desde, Clave::inicio_invitacion, false, [this](float x, float interior) {
+      if (campo("##enlace", t(Clave::inicio_enlace), pantalla_.enlace, ImVec2(interior, px(medida::alto_campo)))) {
+        leer_enlace_escrito(pantalla_);
+      }
+      const cliente::LecturaDeInvitacion lectura = pantalla_.lectura;
+      if (lectura != cliente::LecturaDeInvitacion::vacia) {
+        ImGui::SetCursorScreenPos(ImVec2(x, ImGui::GetItemRectMax().y + px(6)));
+        escribir_parrafo(t(lectura == cliente::LecturaDeInvitacion::enlace   ? Clave::inicio_enlace_leido
+                           : lectura == cliente::LecturaDeInvitacion::codigo ? Clave::inicio_enlace_codigo
+                                                                             : Clave::inicio_enlace_roto),
+                         lectura == cliente::LecturaDeInvitacion::enlace   ? color::verde
+                         : lectura == cliente::LecturaDeInvitacion::codigo ? color::amarillo
+                                                                           : color::rojo,
+                         interior, medida::letra_chica);
+      }
+      ImGui::SetCursorScreenPos(ImVec2(x, ImGui::GetItemRectMax().y + px(10)));
       escribir_parrafo(t(Clave::inicio_invitacion_ayuda), color::apagado, interior, medida::letra_chica);
       float y = ImGui::GetItemRectMax().y + px(12);
       bool enter = false;
@@ -531,6 +549,48 @@ class Dibujo {
     }
   }
 
+  void otro_enlace() {
+    if (!pantalla_.otro_enlace.empty() && !ImGui::IsPopupOpen("##otro_enlace")) {
+      ImGui::OpenPopup("##otro_enlace");
+    }
+    const float ancho = px(380);
+    const float interior = ancho - px(40);
+    const std::string_view ayuda = t(Clave::inicio_otro_enlace_ayuda);
+    const float alto_ayuda = alto_envuelto(ayuda, interior) + px(10);
+    const float alto = px(56) + alto_ayuda + px(56);
+    ImGui::SetNextWindowPos(ImVec2(ancho_ / 2, alto_ / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(ancho, alto));
+    if (!ImGui::BeginPopupModal("##otro_enlace", nullptr,
+                                ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                                    ImGuiWindowFlags_NoScrollbar)) {
+      return;
+    }
+    const ImVec2 desde = ImGui::GetWindowPos();
+    triangulos(*ImGui::GetWindowDrawList(), desde, ImVec2(desde.x + ancho, desde.y + alto));
+    const float x = desde.x + px(20);
+    float y = desde.y + px(20);
+    escribir_cortado(ImVec2(x, y), interior, t(Clave::inicio_otro_enlace), color::texto, Letra::titulo,
+                     medida::letra_tarjeta);
+    y += px(36);
+    escribir_envuelto(ImVec2(x, y), ayuda, color::texto2, interior);
+    y += alto_ayuda;
+    const std::string_view si = t(Clave::inicio_ver_el_nuevo);
+    const std::string_view no = t(Clave::inicio_seguir_con_este);
+    const float ancho_no = ancho_boton(no, Estilo::contorneado);
+    const float ancho_si = ancho_boton(si, Estilo::principal);
+    ImGui::SetCursorScreenPos(ImVec2(x + interior - ancho_no, y + px(6)));
+    const bool seguir = boton("##seguir", no, Estilo::contorneado, ImVec2(ancho_no, px(medida::alto_principal))) ||
+                        (!ImGui::IsWindowAppearing() && ImGui::IsKeyPressed(ImGuiKey_Escape)) ||
+                        pantalla_.otro_enlace.empty();
+    ImGui::SetCursorScreenPos(ImVec2(x + interior - ancho_no - px(10) - ancho_si, y + px(6)));
+    const bool ver = boton("##ver_nuevo", si, Estilo::principal, ImVec2(ancho_si, px(medida::alto_principal)));
+    if (ver || seguir) {
+      elegir_otro_enlace(pantalla_, ver && !seguir);
+      cerrar_ventana_emergente();
+    }
+    ImGui::EndPopup();
+  }
+
   PantallaInicio& pantalla_;
   const cliente::Guardados& guardados_;
   const float ancho_;
@@ -543,6 +603,41 @@ class Dibujo {
 
 Pedido dibujar_inicio(PantallaInicio& pantalla, const cliente::Guardados& guardados) {
   return Dibujo(pantalla, guardados).dibujar();
+}
+
+void leer_enlace_escrito(PantallaInicio& pantalla) {
+  const auto leida = cliente::leer_invitacion(pantalla.enlace.data(), cliente::reglas_de_esta_pc());
+  pantalla.lectura = leida.lectura;
+  if (leida.lectura == cliente::LecturaDeInvitacion::enlace) {
+    poner(pantalla.direccion, leida.direcciones.empty() ? std::string() : red::a_texto(leida.direcciones.front()));
+    poner(pantalla.huella, cifrado::Huella(*leida.huella).a_texto());
+  }
+}
+
+void llegar_enlace(PantallaInicio& pantalla, std::string enlace) {
+  if (enlace.size() >= pantalla.enlace.size()) {
+    mbedtls_platform_zeroize(enlace.data(), enlace.size());
+    return;
+  }
+  if (pantalla.enlace[0] == '\0') {
+    mbedtls_platform_zeroize(pantalla.enlace.data(), pantalla.enlace.size());
+    std::copy(enlace.begin(), enlace.end(), pantalla.enlace.begin());
+    leer_enlace_escrito(pantalla);
+  } else if (enlace != std::string_view(pantalla.enlace.data())) {
+    mbedtls_platform_zeroize(pantalla.otro_enlace.data(), pantalla.otro_enlace.size());
+    pantalla.otro_enlace = enlace;
+  }
+  mbedtls_platform_zeroize(enlace.data(), enlace.size());
+}
+
+void elegir_otro_enlace(PantallaInicio& pantalla, bool ver_el_nuevo) {
+  if (ver_el_nuevo && !pantalla.otro_enlace.empty()) {
+    mbedtls_platform_zeroize(pantalla.enlace.data(), pantalla.enlace.size());
+    std::copy(pantalla.otro_enlace.begin(), pantalla.otro_enlace.end(), pantalla.enlace.begin());
+    leer_enlace_escrito(pantalla);
+  }
+  mbedtls_platform_zeroize(pantalla.otro_enlace.data(), pantalla.otro_enlace.size());
+  pantalla.otro_enlace.clear();
 }
 
 }

@@ -172,7 +172,7 @@ target_include_directories(ventrik_comun PUBLIC src "${VENTRIK_GENERADO}")
 target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl mbedtls argon2 miniz ws2_32 shell32 crypt32 advapi32 iphlpapi)
 
 if(VENTRIK_VERSION STREQUAL "fuzzing")
-  foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_caminos fuzz_clamav fuzz_comprimidos fuzz_direcciones fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad
+  foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_caminos fuzz_clamav fuzz_comprimidos fuzz_direcciones fuzz_enlaces fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad
           fuzz_motor fuzz_nombres fuzz_paquete fuzz_protocolo fuzz_red_local fuzz_relay fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_tipos fuzz_upnp fuzz_utf
           fuzz_voz fuzz_voz_servidor)
     add_executable(${fuzzer} fuzz/${fuzzer}.cpp)
@@ -189,6 +189,7 @@ if(VENTRIK_VERSION STREQUAL "fuzzing")
   target_link_libraries(fuzz_archivos PRIVATE sqlite)
   target_sources(fuzz_guardados PRIVATE src/client/guardados.cpp src/client/silencios.cpp)
   target_sources(fuzz_identidad PRIVATE src/client/mi_identidad.cpp)
+  target_sources(fuzz_enlaces PRIVATE src/client/invitacion.cpp)
   target_sources(fuzz_comprimidos PRIVATE src/client/lista_de_7zip.cpp)
   target_sources(fuzz_motor PRIVATE src/client/motor_de_archivos.cpp src/client/descargas.cpp src/client/comprimidos.cpp
                  src/client/lista_de_7zip.cpp)
@@ -250,7 +251,7 @@ target_link_options(ventrik_carga_diferida INTERFACE /IGNORE:4199)
 
 add_library(ventrik_cliente_base STATIC
   src/client/arranque.cpp src/client/audio.cpp src/client/avisos.cpp src/client/buffer_voz.cpp src/client/canal_voz.cpp
-  src/client/conexion.cpp src/client/cuando_suena.cpp src/client/prueba_de_audio.cpp
+  src/client/conexion.cpp src/client/cuando_suena.cpp src/client/invitacion.cpp src/client/prueba_de_audio.cpp
   src/client/diagnostico.cpp src/client/guardados.cpp src/client/horas.cpp src/client/limpieza.cpp src/client/mi_identidad.cpp
   src/client/mis_servidores.cpp
   src/client/motor_voz.cpp src/client/paquete_de_sonidos.cpp src/client/sala.cpp src/client/salida_de_windows.cpp
@@ -264,7 +265,7 @@ target_sources(ventrik_cliente_base PRIVATE src/client/red_local.cpp src/client/
 target_link_libraries(ventrik_cliente_base PUBLIC ventrik_comun psapi opus miniaudio winmm rnnoise speexdsp ole32 miniz jsmn
                       comdlg32)
 add_library(ventrik_interfaz STATIC
-  src/client/ui/aviso_ventana.cpp src/client/ui/aviso_windows.cpp src/client/ui/dibujante.cpp src/client/ui/explorar.cpp src/client/ui/iconos.cpp src/client/ui/inicio.cpp
+  src/client/ui/aviso_ventana.cpp src/client/ui/aviso_windows.cpp src/client/ui/dibujante.cpp src/client/ui/explorar.cpp src/client/ui/iconos.cpp src/client/ui/inicio.cpp src/client/ui/invitar.cpp
   src/client/ui/ajustes.cpp src/client/ui/hostear.cpp src/client/ui/menu_avisos.cpp src/client/ui/piezas.cpp
   src/client/ui/programa.cpp src/client/ui/qr.cpp src/client/ui/servidor.cpp src/client/ui/ventana.cpp)
 target_link_libraries(ventrik_interfaz PUBLIC ventrik_cliente_base imgui qrcodegen d3d9 user32 gdi32)
@@ -309,6 +310,8 @@ add_executable(ventrik_pruebas
   tests/prueba_enlaces.cpp
   tests/prueba_combinaciones.cpp
   tests/prueba_conexion.cpp
+  tests/prueba_conexion_invitacion.cpp
+  tests/prueba_invitacion.cpp
   tests/prueba_motivos_nuevos.cpp
   tests/prueba_config_seguridad.cpp
   tests/prueba_contrasena.cpp
@@ -343,6 +346,7 @@ add_executable(ventrik_pruebas
   tests/prueba_firewall_y_relay.cpp
   tests/prueba_opus.cpp
   tests/prueba_pantallas.cpp
+  tests/prueba_invitar.cpp
   tests/prueba_explorar.cpp
   tests/prueba_enlace_del_programa.cpp
   tests/prueba_ventana_repintar.cpp
@@ -369,6 +373,7 @@ add_executable(ventrik_pruebas
   tests/prueba_rnnoise.cpp
   tests/prueba_sala.cpp
   tests/prueba_servidor_red.cpp
+  tests/prueba_servidor_invitaciones.cpp
   tests/prueba_sesion.cpp
   tests/prueba_sobre.cpp
   tests/prueba_sonidos.cpp
