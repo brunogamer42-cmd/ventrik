@@ -1611,7 +1611,7 @@ TEST_CASE("En Ajustes, Agregar susurro suma uno y abre a quién; con cuatro ya n
 TEST_CASE("En Ajustes, las secciones que llegan más adelante no tienen controles") {
   SinPantalla sin_pantalla(1.0f, ImVec2(1280, 900));
   const Guardados guardados = muchos();
-  for (const auto seccion : {ui::Seccion::apariencia, ui::Seccion::red, ui::Seccion::prestar, ui::Seccion::seguridad,
+  for (const auto seccion : {ui::Seccion::apariencia, ui::Seccion::prestar, ui::Seccion::seguridad,
                              ui::Seccion::amigos, ui::Seccion::copias, ui::Seccion::acerca}) {
     auto pantalla = pantalla_ajustes();
     pantalla.seccion = seccion;
@@ -2452,10 +2452,10 @@ TEST_CASE("En Hostear, Siguiente y Atrás recorren los pasos con clic, Dejar el 
   hostear(sin_pantalla, pantalla, ImVec2(5, 5));
   tocar(ImVec2(1170, 453));
   CHECK(pantalla.paso == ui::Paso::conexion);
-  tocar(ImVec2(350, 488));
+  tocar(ImVec2(350, 728));
   CHECK(pantalla.paso == ui::Paso::nombre);
   tocar(ImVec2(1170, 453));
-  tocar(ImVec2(1150, 488));
+  tocar(ImVec2(1150, 728));
   CHECK(pantalla.paso == ui::Paso::capacidad);
   tocar(ImVec2(350, 436));
   CHECK(pantalla.paso == ui::Paso::conexion);
@@ -2564,10 +2564,10 @@ TEST_CASE("En Hostear, lo que llega en otras etapas está apagado y no hace nada
 
   pantalla.paso = ui::Paso::revisar;
   hostear(sin_pantalla, pantalla, ImVec2(5, 5));
-  for (const float y : {601.0f, 647.0f, 693.0f}) {
+  for (const float y : {647.0f, 693.0f}) {
     tocar(ImVec2(338, y));
   }
-  for (const auto paso : {ui::Paso::conexion, ui::Paso::capacidad, ui::Paso::pantallas}) {
+  for (const auto paso : {ui::Paso::capacidad, ui::Paso::pantallas}) {
     pantalla.paso = paso;
     for (float y = 185; y < 380; y += 23) {
       for (float x = 320; x < 1260; x += 71) {
@@ -4224,10 +4224,12 @@ TEST_CASE("Invitar gente se dibuja, crea, anula y copia, y con la opción del ni
       CAPTURE(esperado);
       CHECK(std::find(copias_de_invitar.begin(), copias_de_invitar.end(), esperado) != copias_de_invitar.end());
     }
-    for (const std::uint32_t id : {3u, 4u, 6u}) {
+    for (const std::uint32_t id : {3u, 6u}) {
       CHECK(std::find(anuladas.begin(), anuladas.end(), id) != anuladas.end());
     }
-    CHECK(std::find(anuladas.begin(), anuladas.end(), 5u) == anuladas.end());
+    for (const std::uint32_t id : {4u, 5u}) {
+      CHECK(std::find(anuladas.begin(), anuladas.end(), id) == anuladas.end());
+    }
   }
 }
 

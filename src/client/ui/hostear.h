@@ -5,8 +5,10 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "client/probar_desde_internet.h"
 #include "client/ui/piezas.h"
 #include "client/ui/invitar.h"
 #include "common/carpeta_de_archivos.h"
@@ -14,6 +16,7 @@
 #include "common/niveles.h"
 #include "common/protocol/pedidos.h"
 #include "common/textos.h"
+#include "server/firewall.h"
 
 namespace ventrik::cliente {
 struct MiServidorEnDisco;
@@ -53,6 +56,23 @@ struct Contrasenas {
   cifrado::Secreto arranque;
 };
 
+struct RedDelPaso {
+  protocolo::ConfigDeRed config;
+  Campo puerto{};
+  std::vector<red::Placa> placas;
+  servidor::EstadoDelFirewall firewall = servidor::EstadoDelFirewall::no_se_sabe;
+  servidor::TipoDeRed tipo = servidor::TipoDeRed::no_se_sabe;
+  bool sin_upnp = false;
+  bool puerto_ocupado = false;
+  bool probando = false;
+  std::optional<cliente::PruebaDesdeInternet> prueba;
+};
+
+struct CambioDeRed {
+  bool cambio = false;
+  bool probar = false;
+};
+
 struct PantallaHostear {
   Idioma idioma{};
   bool configurando = false;
@@ -89,6 +109,7 @@ struct PantallaHostear {
   std::string version_antivirus;
   bool clamav_viejo = false;
   bool solo_con_invitacion = false;
+  RedDelPaso red;
   PantallaInvitar invitar;
 };
 
@@ -100,6 +121,7 @@ struct Creacion {
   protocolo::ConfigDeArchivos archivos;
   std::string carpeta_archivos;
   bool solo_con_invitacion = false;
+  protocolo::ConfigDeRed red;
 };
 
 struct PedidoHostear {
@@ -115,6 +137,9 @@ struct PedidoHostear {
   std::optional<Contrasenas> contrasenas;
   std::optional<protocolo::ConfigDeArchivos> archivos;
   bool elegir_carpeta = false;
+  bool probar = false;
+  bool pedir_ip = false;
+  std::optional<protocolo::ConfigDeRed> red;
   PedidoInvitar invitar;
 };
 
@@ -128,5 +153,13 @@ PedidoHostear dibujar_hostear(PantallaHostear& pantalla);
 std::string resumen_de_archivos(Idioma idioma, const Seguridad& seguridad, const protocolo::ConfigDeArchivos& archivos,
                                 bool largo);
 std::string pregunta_al_salir(Idioma idioma, const std::vector<cliente::MiServidorEnDisco>& andando);
+
+void poner_red(RedDelPaso& red, const protocolo::ConfigDeRed& config);
+std::string ip_local(const RedDelPaso& red);
+std::string resumen_de_red(Idioma idioma, const RedDelPaso& red, bool largo);
+float dibujar_puerto_y_placa(Idioma idioma, RedDelPaso& red, bool configurando, CambioDeRed& cambio, float x, float y,
+                             float ancho);
+float dibujar_desde_internet(Idioma idioma, RedDelPaso& red, CambioDeRed& cambio,
+                             std::optional<std::pair<ImVec2, ImVec2>>& caja, float x, float y, float ancho);
 
 }

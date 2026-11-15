@@ -187,6 +187,7 @@ enum class LecturaGuardados { leidos, danados, version_nueva, error };
 LecturaGuardados leer_guardados(gsl::span<const std::uint8_t> datos, Guardados& guardados);
 std::vector<std::uint8_t> armar_guardados(const Guardados& guardados);
 bool es_tecla_valida(std::uint8_t tecla);
+bool es_relay_valido(const protocolo::RelayConocido& relay);
 std::optional<std::uint8_t> ajuste_u8(const Guardados& guardados, Ajuste ajuste);
 std::uint8_t ajuste_o(const Guardados& guardados, Ajuste ajuste, std::uint8_t de_fabrica);
 std::string ajuste_texto(const Guardados& guardados, Ajuste ajuste);

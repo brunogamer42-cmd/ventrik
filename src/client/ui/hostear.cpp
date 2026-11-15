@@ -43,15 +43,7 @@ constexpr std::array<std::pair<Clave, Clave>, 3> kSinFilas = {{{kNada, kNada}, {
 
 constexpr std::array<DatosDePaso, kPasos> kDatos = {{
     {Clave::hostear_paso_nombre, Clave::hostear_nombre_ayuda, kNada, kNada, 0, kSinFilas, kNada},
-    {Clave::hostear_paso_conexion,
-     Clave::hostear_conexion_ayuda,
-     Clave::hostear_conexion_abajo,
-     Clave::hostear_conexion_resumen,
-     6,
-     {{{Clave::hostear_puerto, Clave::hostear_puerto_valor},
-       {Clave::hostear_placa, Clave::hostear_placa_valor},
-       {Clave::hostear_modem, Clave::hostear_modem_valor}}},
-     Clave::hostear_conexion_nota},
+    {Clave::hostear_paso_conexion, Clave::hostear_conexion_ayuda, Clave::hostear_conexion_abajo, Clave::hostear_conexion_resumen, 0, kSinFilas, kNada},
     {Clave::hostear_paso_capacidad,
      Clave::hostear_capacidad_ayuda,
      Clave::hostear_capacidad_abajo,
@@ -231,6 +223,9 @@ class Dibujo {
       return pantalla_.configurando && pantalla_.cargando_archivos ? std::string(t(Clave::hostear_cargando))
                                                                    : resumen_de_archivos(false);
     }
+    if (paso == Paso::conexion) {
+      return resumen_de_red(pantalla_.idioma, pantalla_.red, false);
+    }
     return std::string(t(paso != Paso::seguridad ? datos(paso).abajo
                          : pantalla_.cargando    ? Clave::hostear_cargando
                                                  : kNombreDeNivel[nivel()]));
@@ -298,7 +293,8 @@ class Dibujo {
     const float izquierda = px(kMargen + kAnchoLista);
     const float arriba = px(kAltoBarra) + 1;
     ImGui::SetCursorScreenPos(ImVec2(izquierda, arriba));
-    if (std::exchange(pantalla_.dibujado, pantalla_.paso) != pantalla_.paso) {
+    const bool entro = std::exchange(pantalla_.dibujado, pantalla_.paso) != pantalla_.paso;
+    if (entro) {
       ImGui::SetNextWindowScroll(ImVec2(0, 0));
     }
     ImGui::BeginChild("##contenido_hostear", ImVec2(ancho_ - izquierda, alto_ - arriba));
@@ -319,6 +315,10 @@ class Dibujo {
     switch (pantalla_.paso) {
       case Paso::nombre:
         y = nombre_y_acceso(x, y, ancho);
+        break;
+      case Paso::conexion:
+        pedido_.pedir_ip = pedido_.pedir_ip || entro;
+        y = conexion(x, y, ancho);
         break;
       case Paso::seguridad:
         y = seguridad(x, y, ancho);
@@ -406,6 +406,27 @@ class Dibujo {
       return cy + px(135);
     });
     return nota(ImVec2(x, y + px(20)), ancho, t(Clave::hostear_personalizar_nota));
+  }
+
+  float conexion(float x, float y, float ancho) {
+    CambioDeRed cambio;
+    const bool lado_a_lado = ancho >= px(900);
+    const float mitad = lado_a_lado ? (ancho - px(kHueco)) / 2 : ancho;
+    const float fin_puerto =
+        seccion(x, y, mitad, t(Clave::hostear_red_titulo), false, [&](float cx, float cy, float interior) {
+          return dibujar_puerto_y_placa(pantalla_.idioma, pantalla_.red, pantalla_.configurando, cambio, cx, cy, interior);
+        });
+    const float fin_internet = seccion(lado_a_lado ? x + mitad + px(kHueco) : x, lado_a_lado ? y : fin_puerto + px(28),
+                                       mitad, t(Clave::hostear_red_internet), false,
+                                       [&](float cx, float cy, float interior) {
+                                         return dibujar_desde_internet(pantalla_.idioma, pantalla_.red, cambio, caja_, cx,
+                                                                       cy, interior);
+                                       });
+    if (cambio.cambio) {
+      pedido_.red = pantalla_.red.config;
+    }
+    pedido_.probar = pedido_.probar || cambio.probar;
+    return std::max(fin_puerto, fin_internet);
   }
 
   void cambiar_nombre() {
@@ -891,6 +912,9 @@ class Dibujo {
     if (paso == Paso::chat) {
       return resumen_de_archivos(true);
     }
+    if (paso == Paso::conexion) {
+      return resumen_de_red(pantalla_.idioma, pantalla_.red, true);
+    }
     if (paso != Paso::seguridad) {
       return std::string(t(datos(paso).resumen));
     }
@@ -927,8 +951,13 @@ class Dibujo {
                   std::max(px(1), derecha - x - px(195)));
     }
     y = seccion(x, fin + px(28), ancho, t(Clave::hostear_al_iniciar), false, [&](float cx, float cy, float interior) {
-      for (const auto& [clave, etapa] : {std::make_pair(Clave::hostear_red_local, 6),
-                                         std::make_pair(Clave::hostear_lista_publica, 7),
+      bool& aparecer = pantalla_.red.config.aparecer_en_red_local;
+      if (casilla(t(Clave::hostear_red_local), ImVec2(cx, cy), aparecer)) {
+        aparecer = !aparecer;
+        pedido_.red = pantalla_.red.config;
+      }
+      cy += px(46);
+      for (const auto& [clave, etapa] : {std::make_pair(Clave::hostear_lista_publica, 7),
                                          std::make_pair(Clave::hostear_con_windows, 11)}) {
         apagado(llega_en(etapa), [&, clave = clave] { casilla(t(clave), ImVec2(cx, cy), false); });
         cy += px(46);
@@ -1034,7 +1063,8 @@ class Dibujo {
                              pantalla_.seguridad,
                              pantalla_.archivos,
                              pantalla_.carpeta,
-                             pantalla_.solo_con_invitacion};
+                             pantalla_.solo_con_invitacion,
+                             pantalla_.red.config};
     borrar_contrasenas(pantalla_);
   }
 

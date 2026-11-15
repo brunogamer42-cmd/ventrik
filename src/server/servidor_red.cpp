@@ -14,6 +14,20 @@ namespace ventrik::servidor {
 namespace {
 using protocolo::MotivoNegado;
 using protocolo::TipoMensaje;
+
+bool mismos_relays(const std::vector<protocolo::RelayConocido>& a, const std::vector<protocolo::RelayConocido>& b) {
+  if (a.size() != b.size()) return false;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    if (a[i].nombre != b[i].nombre ||
+        a[i].camino.tipo != b[i].camino.tipo ||
+        a[i].camino.nombre != b[i].camino.nombre ||
+        !(a[i].camino.direccion == b[i].camino.direccion) ||
+        a[i].huella != b[i].huella) {
+      return false;
+    }
+  }
+  return true;
+}
 }
 
 Servidor::PrimerByte Servidor::mirar_primer_byte(const red::Socket& socket, const red::Direccion& origen,
@@ -233,7 +247,9 @@ void Servidor::pedir_upnp() {
     return;
   }
   auto accion = config_red_.upnp ? protocolo::AccionUpnp::poner : protocolo::AccionUpnp::quitar;
-  if (upnp_->empezar(pedido_upnp(accion)) && config_red_.upnp && estado_upnp_ != protocolo::EstadoUpnp::abierto) {
+  if (!upnp_->empezar(pedido_upnp(accion))) {
+    renovar_upnp_ = Instante::min();
+  } else if (config_red_.upnp && estado_upnp_ != protocolo::EstadoUpnp::abierto) {
     estado_upnp_ = protocolo::EstadoUpnp::abriendo;
   }
 }
@@ -244,11 +260,14 @@ void Servidor::atender_upnp(Instante ahora) {
   }
   auto respuesta = upnp_->tomar();
   if (respuesta) {
+    const bool estaba_pendiente = renovar_upnp_ == Instante::min();
     guardar_upnp(*respuesta);
     estado_upnp_ = config_red_.upnp ? respuesta->estado : protocolo::EstadoUpnp::apagado;
     ip_del_modem_ = respuesta->ip_externa;
-    renovar_upnp_ = config_red_.upnp ? ahora + kRenovarUpnp : Instante::max();
-  } else if (ahora >= renovar_upnp_) {
+    renovar_upnp_ = estaba_pendiente ? Instante::min() : config_red_.upnp ? ahora + kRenovarUpnp : Instante::max();
+    avisar_config_de_red();
+  }
+  if (ahora >= renovar_upnp_) {
     pedir_upnp();
   }
 }
@@ -297,10 +316,47 @@ std::vector<red::Direccion> Servidor::direcciones_de_relays() const {
 }
 
 void Servidor::cambiar_config_de_red(Conexion& conexion, const protocolo::Marco& marco) {
-  if (!protocolo::leer_mensaje<protocolo::CambiarConfigDeRed>(marco.cuerpo)) {
+  const auto pedido = protocolo::leer_mensaje<protocolo::CambiarConfigDeRed>(marco.cuerpo);
+  if (!pedido) {
     error_de_protocolo(conexion);
     return;
   }
-  negar(conexion, TipoMensaje::cambiar_config_de_red, MotivoNegado::sin_permiso);
+  const auto quien = permiso_para_configurar(conexion, TipoMensaje::cambiar_config_de_red);
+  if (!quien) {
+    return;
+  }
+  const std::uint32_t id = *quien;
+  const protocolo::ConfigDeRed config = pedido->config;
+  const bool pedido_aceptado = base_.pedir([this, id, config](Base& base) -> std::function<void()> {
+    const bool hecho = base.guardar_config_de_red(config);
+    return [this, id, config, hecho] {
+      if (!hecho) {
+        avisar(Evento::error_base, red::Direccion{});
+        if (Conexion* conectada = buscar_conectada(id)) {
+          negar(*conectada, TipoMensaje::cambiar_config_de_red, MotivoNegado::lleno);
+        }
+        return;
+      }
+      const protocolo::ConfigDeRed vieja = config_red_;
+      config_red_ = config;
+      if (vieja.aparecer_en_red_local != config.aparecer_en_red_local) {
+        red_local_.abrir(config_red_);
+      }
+      if (vieja.usar_relay != config.usar_relay || !mismos_relays(vieja.relays, config.relays)) {
+        puente_.iniciar(config_red_, identidad_,
+                        [this](const red::Direccion& destino, gsl::span<const std::uint8_t> datos) {
+                          return red::enviar_a(udp_para(destino), destino, datos);
+                        },
+                        std::chrono::steady_clock::now());
+      }
+      if (vieja.upnp != config.upnp) {
+        pedir_upnp();
+      }
+      avisar_config_de_red();
+    };
+  });
+  if (!pedido_aceptado) {
+    negar(conexion, TipoMensaje::cambiar_config_de_red, MotivoNegado::lleno);
+  }
 }
 }

@@ -63,3 +63,23 @@ TEST_CASE("Invitar gente: olvidar la invitación a la vista la borra") {
   ui::olvidar_invitacion(pantalla);
   CHECK_FALSE(pantalla.vista);
 }
+
+TEST_CASE("Invitar gente: solo se puede anular una invitación que sigue andando") {
+  ventrik::protocolo::InvitacionInfo info;
+  CHECK(ui::se_puede_anular(info, 1000));
+  info.anulada = true;
+  CHECK_FALSE(ui::se_puede_anular(info, 1000));
+  info.anulada = false;
+  info.vence_ms = 1000;
+  CHECK_FALSE(ui::se_puede_anular(info, 1000));
+  CHECK(ui::se_puede_anular(info, 999));
+  info.vence_ms = 0;
+  info.usos_maximos = 3;
+  info.usos = 3;
+  CHECK_FALSE(ui::se_puede_anular(info, 1000));
+  info.usos = 2;
+  CHECK(ui::se_puede_anular(info, 1000));
+  info.usos_maximos = 0;
+  info.usos = 500;
+  CHECK(ui::se_puede_anular(info, 1000));
+}

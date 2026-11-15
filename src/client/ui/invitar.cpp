@@ -125,6 +125,7 @@ float dibujar_invitaciones(PantallaInvitar& pantalla, PedidoInvitar& pedido, flo
     escribir_envuelto(ImVec2(x, arriba), que, color_nota, ancho, medida::letra_chica);
     return arriba + alto_envuelto(que, ancho, medida::letra_chica) + px(8);
   };
+  const auto ahora = cliente::ahora_ms();
   if (!pantalla.conectado) {
     return nota(y, t(Clave::invitar_sin_conexion), color::apagado);
   }
@@ -227,8 +228,10 @@ float dibujar_invitaciones(PantallaInvitar& pantalla, PedidoInvitar& pedido, flo
     dibujo.AddRectFilled(ImVec2(x, y), ImVec2(x + ancho, y + alto), tono(color::pozo));
     ImGui::PushID(static_cast<int>(info.id));
     float derecha = x + ancho - px(10);
-    if (boton_a_la_izquierda("##anular", t(Clave::invitar_anular), Estilo::esquineros, derecha, medio - px(16), 32)) {
-      pedido.anular = info.id;
+    if (se_puede_anular(info, ahora)) {
+      if (boton_a_la_izquierda("##anular", t(Clave::invitar_anular), Estilo::esquineros, derecha, medio - px(16), 32)) {
+        pedido.anular = info.id;
+      }
     }
     ImGui::PopID();
     const std::string nombre = vista && vista->id == info.id && !vista->codigo.empty()

@@ -58,10 +58,11 @@ std::wstring nombre_de_carpeta(std::string_view nombre) {
 
 }
 
-std::optional<ProcesoDelServidor> ProcesoDelServidor::lanzar(const std::wstring& exe,
-                                                             const std::vector<std::wstring>& argumentos,
-                                                             gsl::span<const std::uint8_t> entrada,
-                                                             const std::wstring& carpeta) {
+std::optional<ProcesoDelServidor> ProcesoDelServidor::abrir(const std::wstring& exe,
+                                                            const std::vector<std::wstring>& argumentos,
+                                                            gsl::span<const std::uint8_t> entrada,
+                                                            const std::wstring& carpeta,
+                                                            bool leer_salida) {
   HANDLE leer = nullptr;
   HANDLE escribir = nullptr;
   if (entrada.size() > protocolo::kMaximoEntradaPorCano || CreatePipe(&leer, &escribir, nullptr, 65536) == 0) {
@@ -77,6 +78,12 @@ std::optional<ProcesoDelServidor> ProcesoDelServidor::lanzar(const std::wstring&
                                                   &escritos, nullptr) != 0 &&
                                         escritos == entrada.size());
   cerrar(escribir);
+  HANDLE salida_leer = nullptr;
+  HANDLE salida_escribir = nullptr;
+  if (leer_salida && CreatePipe(&salida_leer, &salida_escribir, nullptr, 0) == 0) {
+    cerrar(leer);
+    return std::nullopt;
+  }
   std::wstring linea = antivirus::argumento_con_comillas(exe);
   for (const std::wstring& argumento : argumentos) {
     linea += L" " + antivirus::argumento_con_comillas(argumento);
@@ -85,6 +92,7 @@ std::optional<ProcesoDelServidor> ProcesoDelServidor::lanzar(const std::wstring&
   inicio.inicio.cb = sizeof(inicio.inicio);
   inicio.inicio.dwFlags = STARTF_USESTDHANDLES;
   inicio.inicio.hStdInput = leer;
+  inicio.inicio.hStdOutput = salida_escribir;
   const HMODULE nucleo = GetModuleHandleW(L"kernel32.dll");
   const auto inicializar = reinterpret_cast<Inicializar>(GetProcAddress(nucleo, "InitializeProcThreadAttributeList"));
   const auto actualizar = reinterpret_cast<Actualizar>(GetProcAddress(nucleo, "UpdateProcThreadAttribute"));
@@ -101,11 +109,17 @@ std::optional<ProcesoDelServidor> ProcesoDelServidor::lanzar(const std::wstring&
   bool lanzado = false;
   {
     const antivirus::CandadoDeProcesos candado;
-    const bool heredable = SetHandleInformation(leer, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) != 0;
-    if (heredable && con_lista &&
-        actualizar(lista.data(), 0, kListaDeManijas, &leer, sizeof(leer), nullptr, nullptr) != 0) {
-      inicio.atributos = lista.data();
-      inicio.inicio.cb = sizeof(inicio);
+    bool heredable = SetHandleInformation(leer, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) != 0;
+    if (heredable && leer_salida) {
+      heredable = SetHandleInformation(salida_escribir, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) != 0;
+    }
+    if (heredable && con_lista) {
+      HANDLE manijas[2] = {leer, salida_escribir};
+      const DWORD cuantas = leer_salida ? 2 : 1;
+      if (actualizar(lista.data(), 0, kListaDeManijas, manijas, sizeof(HANDLE) * cuantas, nullptr, nullptr) != 0) {
+        inicio.atributos = lista.data();
+        inicio.inicio.cb = sizeof(inicio);
+      }
     }
     const bool extendido = inicio.inicio.cb == sizeof(inicio);
     lanzado = bien && heredable &&
@@ -116,13 +130,31 @@ std::optional<ProcesoDelServidor> ProcesoDelServidor::lanzar(const std::wstring&
       soltar(lista.data());
     }
     SetHandleInformation(leer, HANDLE_FLAG_INHERIT, 0);
+    if (leer_salida) {
+      SetHandleInformation(salida_escribir, HANDLE_FLAG_INHERIT, 0);
+    }
   }
   cerrar(leer);
+  cerrar(salida_escribir);
   if (!lanzado) {
+    cerrar(salida_leer);
     return std::nullopt;
   }
   CloseHandle(info.hThread);
-  return ProcesoDelServidor(info.hProcess);
+  return ProcesoDelServidor(info.hProcess, salida_leer);
+}
+
+std::optional<ProcesoDelServidor> ProcesoDelServidor::lanzar(const std::wstring& exe,
+                                                             const std::vector<std::wstring>& argumentos,
+                                                             gsl::span<const std::uint8_t> entrada,
+                                                             const std::wstring& carpeta) {
+  return abrir(exe, argumentos, entrada, carpeta, false);
+}
+
+std::optional<ProcesoDelServidor> ProcesoDelServidor::lanzar_con_salida(const std::wstring& exe,
+                                                                        const std::vector<std::wstring>& argumentos,
+                                                                        gsl::span<const std::uint8_t> entrada) {
+  return abrir(exe, argumentos, entrada, {}, true);
 }
 
 std::optional<protocolo::SalidaServidor> ProcesoDelServidor::salida() const {
@@ -132,6 +164,33 @@ std::optional<protocolo::SalidaServidor> ProcesoDelServidor::salida() const {
   }
   return codigo <= static_cast<DWORD>(protocolo::SalidaServidor::contrasena) ? static_cast<protocolo::SalidaServidor>(codigo)
                                                                               : protocolo::SalidaServidor::error;
+}
+
+std::optional<protocolo::SalidaServidor> ProcesoDelServidor::esperar(std::chrono::milliseconds plazo) const {
+  WaitForSingleObject(proceso_.get(), static_cast<DWORD>(plazo.count()));
+  return salida();
+}
+
+std::optional<std::uint8_t> ProcesoDelServidor::leer_byte() const {
+  if (!salida_) {
+    return std::nullopt;
+  }
+  std::uint8_t byte = 0;
+  DWORD leidos = 0;
+  if (ReadFile(salida_.get(), &byte, 1, &leidos, nullptr) == 0 || leidos != 1) {
+    return std::nullopt;
+  }
+  return byte;
+}
+
+bool ProcesoDelServidor::hay_byte() const {
+  DWORD hay = 0;
+  return salida_ && PeekNamedPipe(salida_.get(), nullptr, 0, nullptr, &hay, nullptr) != 0 && hay > 0;
+}
+
+void ProcesoDelServidor::terminar() const {
+  TerminateProcess(proceso_.get(), static_cast<UINT>(protocolo::SalidaServidor::error));
+  WaitForSingleObject(proceso_.get(), 5000);
 }
 
 std::wstring exe_del_servidor() {
@@ -238,6 +297,23 @@ bool pide_arranque(const std::wstring& carpeta) {
   return leer_archivo(carpeta + cifrado::kArchivoBoveda, cifrado::kMaximoArchivoBoveda, leido) ==
              LecturaArchivo::leido &&
          cifrado::pide_contrasena_de_arranque(leido.bytes());
+}
+
+servidor::EstadoDelFirewall firewall_del_servidor(std::uint16_t puerto, bool publicas) {
+  return servidor::reglas_puestas(servidor::reglas_de_firewall(puerto, publicas, true), exe_del_servidor());
+}
+
+std::optional<ProcesoDelServidor> pedir_firewall(std::uint16_t puerto, bool publicas) {
+  return ProcesoDelServidor::lanzar(exe_del_servidor(), {publicas ? L"--firewall-publicas" : L"--firewall", std::to_wstring(puerto)}, {});
+}
+
+bool puerto_libre(std::uint16_t puerto) {
+  if (puerto == 0 || puerto == red::kPuertoRedLocal) {
+    return false;
+  }
+  red::Direccion donde;
+  donde.puerto = puerto;
+  return red::escuchar(donde).valido() && red::abrir_udp(donde).valido();
 }
 
 DecisionAlSalir decidir_al_salir(const std::vector<MiServidorEnDisco>& andando, int respuesta) {

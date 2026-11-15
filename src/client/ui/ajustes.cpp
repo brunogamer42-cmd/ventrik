@@ -11,10 +11,13 @@
 #include <windows.h>
 
 #include "client/horas.h"
+#include "client/lista_de_relays.h"
 #include "client/mi_identidad.h"
 #include "client/silencios.h"
 #include "client/ui/menu_avisos.h"
 #include "client/ui/servidor.h"
+#include "common/cifrado/huella.h"
+#include "common/red/red.h"
 #include "common/utf.h"
 
 namespace ventrik::ui {
@@ -42,7 +45,7 @@ constexpr std::array<Item, kSecciones> kMenu = {{{Seccion::general, Clave::ajust
                                                  {Seccion::teclas, Clave::ajustes_teclas, kSinGrupo, 0},
                                                  {Seccion::audio, Clave::ajustes_audio, Clave::ajustes_grupo_audio, 0},
                                                  {Seccion::avisos, Clave::ajustes_avisos, kSinGrupo, 0},
-                                                 {Seccion::red, Clave::ajustes_red, Clave::ajustes_grupo_conexion, 6},
+                                                 {Seccion::red, Clave::ajustes_red, Clave::ajustes_grupo_conexion, 0},
                                                  {Seccion::descargas, Clave::ajustes_descargas, kSinGrupo, 0},
                                                  {Seccion::prestar, Clave::ajustes_prestar, kSinGrupo, 13},
                                                  {Seccion::seguridad, Clave::ajustes_seguridad, Clave::ajustes_grupo_privacidad, 0},
@@ -50,7 +53,7 @@ constexpr std::array<Item, kSecciones> kMenu = {{{Seccion::general, Clave::ajust
                                                  {Seccion::copias, Clave::ajustes_copias, kSinGrupo, 14},
                                                  {Seccion::acerca, Clave::ajustes_acerca, kSinGrupo, 11}}};
 
-constexpr std::array<std::pair<Seccion, Clave>, 42> kBuscables = {{
+constexpr std::array<std::pair<Seccion, Clave>, 45> kBuscables = {{
     {Seccion::general, Clave::ajustes_iniciar_con_windows},
     {Seccion::general, Clave::ajustes_entrar_al_ultimo},
     {Seccion::general, Clave::ajustes_al_cerrar},
@@ -92,7 +95,10 @@ constexpr std::array<std::pair<Seccion, Clave>, 42> kBuscables = {{
     {Seccion::descargas, Clave::descargas_carpeta},
     {Seccion::descargas, Clave::descargas_tope},
     {Seccion::descargas, Clave::descargas_velocidad_bajada},
-    {Seccion::descargas, Clave::descargas_velocidad_subida}}};
+    {Seccion::descargas, Clave::descargas_velocidad_subida},
+    {Seccion::red, Clave::ajustes_red_usar_relay},
+    {Seccion::red, Clave::ajustes_red_relays},
+    {Seccion::red, Clave::ajustes_red_buscar_local}}};
 
 struct Grupo {
   std::size_t primero;
@@ -273,10 +279,19 @@ class Dibujo {
   void fijar(Ajuste ajuste, std::uint8_t nuevo) { cliente::poner_ajuste(cambiar(), ajuste, nuevo); }
 
   void barra() {
+    const bool confirmando = pantalla_.relay_por_confirmar.has_value();
     pedido_.volver =
         barra_con_volver(t(Clave::ajustes_volver), t(Clave::ajustes_titulo), t(Clave::ajustes_se_guardan), {}) ||
         (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !pantalla_.ocupado && !pantalla_.eligiendo_tecla &&
-         !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
+         !confirmando && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
+    if (confirmando && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+      pantalla_.relay_por_confirmar.reset();
+    }
+    if (pedido_.volver) {
+      pantalla_.relay_por_confirmar.reset();
+      pantalla_.error_relay.clear();
+      poner(pantalla_.enlace_relay, "");
+    }
   }
 
   void buscar() {
@@ -403,6 +418,9 @@ class Dibujo {
       case Seccion::seguridad:
         fin = seguridad(ImVec2(x, y), ancho);
         break;
+      case Seccion::red:
+        fin = red(ImVec2(x, y), ancho);
+        break;
       case Seccion::descargas:
         fin = descargas(ImVec2(x, y), ancho);
         break;
@@ -462,6 +480,133 @@ class Dibujo {
     nota(ImVec2(x, y), interior, Clave::descargas_nota);
     y += alto_envuelto(t(Clave::descargas_nota), interior, medida::letra_chica) + px(8);
     nota(ImVec2(x, y), interior, Clave::descargas_nota_solos);
+    return desde.y + alto;
+  }
+
+  float red(ImVec2 desde, float ancho) {
+    ImDrawList& dibujo = *ImGui::GetWindowDrawList();
+    dibujo.ChannelsSplit(2);
+    dibujo.ChannelsSetCurrent(1);
+    const float x = desde.x + px(kRelleno);
+    const float interior = ancho - 2 * px(kRelleno);
+    const auto& relays = actuales().relays;
+    float y = titulo(desde, Clave::ajustes_red);
+    const std::string_view usar_relay = t(Clave::ajustes_red_usar_relay);
+    if (casilla(usar_relay, ImVec2(x, y), valor(Ajuste::usar_relay, cliente::kUsarRelayDeFabrica) != 0)) {
+      const bool prendida = valor(Ajuste::usar_relay, cliente::kUsarRelayDeFabrica) != 0;
+      fijar(Ajuste::usar_relay, prendida ? 0 : 1);
+    }
+    y += px(46);
+    etiqueta(ImVec2(x, y), Clave::ajustes_red_relays);
+    y += px(22);
+    const float alto_nota = alto_envuelto(t(Clave::ajustes_red_relays_nota), interior, medida::letra_chica);
+    nota(ImVec2(x, y), interior, Clave::ajustes_red_relays_nota);
+    y += alto_nota + px(12);
+    if (relays.empty()) {
+      nota(ImVec2(x, y), interior, Clave::ajustes_red_sin_relays);
+      y += px(28);
+    } else {
+      const std::string_view quitar = t(Clave::ajustes_red_quitar);
+      const float ancho_quitar = ancho_boton(quitar, Estilo::contorneado);
+      const float ancho_texto = interior - ancho_quitar - px(12);
+      for (std::size_t i = 0; i < relays.size(); ++i) {
+        ImGui::PushID(static_cast<int>(i));
+        const auto& relay = relays[i];
+        const std::string nombre = relay.nombre.empty() ? red::a_texto(relay.camino.direccion) : relay.nombre;
+        escribir_cortado(ImVec2(x, y + px(6)), ancho_texto, nombre, color::texto, Letra::fuerte);
+        const std::string huella_texto = cifrado::Huella(relay.huella).a_texto();
+        const std::string texto_huella = con_datos(t(Clave::explorar_huella), {huella_texto});
+        escribir_cortado(ImVec2(x, y + px(28)), ancho_texto, texto_huella, color::apagado, Letra::normal,
+                         medida::letra_chica);
+        ImGui::SetCursorScreenPos(ImVec2(x + interior - ancho_quitar, y + px(9)));
+        if (boton("##quitar_relay", quitar, Estilo::contorneado, ImVec2(ancho_quitar, px(34)))) {
+          const auto huella = relay.huella;
+          cliente::quitar_relay(cambiar(), huella);
+          ImGui::PopID();
+          break;
+        }
+        ImGui::PopID();
+        y += px(52);
+      }
+    }
+    y += px(10);
+    y += px(24);
+    if (!pantalla_.relay_por_confirmar) {
+      const std::string_view texto_agregar = t(Clave::ajustes_red_agregar);
+      const float ancho_agregar = ancho_boton(texto_agregar, Estilo::principal);
+      ImGui::SetCursorScreenPos(ImVec2(x, y));
+      campo("##enlace_relay", t(Clave::ajustes_red_pegar), pantalla_.enlace_relay,
+            ImVec2(interior - ancho_agregar - px(8), px(38)), Icono::ninguno, 0, color::pozo);
+      ImGui::SetCursorScreenPos(ImVec2(x + interior - ancho_agregar, y));
+      if (boton("##agregar_relay", texto_agregar, Estilo::principal, ImVec2(ancho_agregar, px(38)))) {
+        const auto relay = cliente::relay_de_enlace(pantalla_.enlace_relay.data());
+        if (!relay) {
+          pantalla_.error_relay = s(Clave::ajustes_red_enlace_roto);
+        } else if (std::any_of(actuales().relays.begin(), actuales().relays.end(),
+                               [&](const protocolo::RelayConocido& existente) { return existente.huella == relay->huella; })) {
+          pantalla_.error_relay = s(Clave::ajustes_red_repetido);
+        } else if (actuales().relays.size() >= protocolo::kMaximoRelays) {
+          pantalla_.error_relay = con_datos(t(Clave::ajustes_red_lleno), {std::to_string(protocolo::kMaximoRelays)});
+        } else {
+          pantalla_.error_relay.clear();
+          pantalla_.relay_por_confirmar = *relay;
+        }
+      }
+      y += px(38);
+      if (!pantalla_.error_relay.empty()) {
+        escribir_cortado(ImVec2(x, y + px(6)), interior, pantalla_.error_relay, color::rojo, Letra::normal,
+                         medida::letra_chica);
+        y += px(24);
+      }
+    } else {
+      const protocolo::RelayConocido nuevo = *pantalla_.relay_por_confirmar;
+      escribir_cortado(ImVec2(x, y), interior, t(Clave::ajustes_red_confirmar_titulo), color::naranja, Letra::fuerte,
+                       medida::letra_tarjeta);
+      y += px(28);
+      const std::string_view ayuda = t(Clave::ajustes_red_confirmar_ayuda);
+      escribir_envuelto(ImVec2(x, y), ayuda, color::texto2, interior, medida::letra_chica);
+      y += alto_envuelto(ayuda, interior, medida::letra_chica) + px(12);
+      const std::string nombre = nuevo.nombre.empty() ? red::a_texto(nuevo.camino.direccion) : nuevo.nombre;
+      escribir_cortado(ImVec2(x, y), interior, nombre, color::texto, Letra::fuerte);
+      y += px(24);
+      const std::string huella = con_datos(t(Clave::explorar_huella), {cifrado::Huella(nuevo.huella).a_texto()});
+      escribir_envuelto(ImVec2(x, y), huella, color::texto, interior, medida::letra);
+      y += alto_envuelto(huella, interior, medida::letra) + px(16);
+      const std::string_view texto_agregar = t(Clave::ajustes_red_agregar);
+      const std::string_view texto_cancelar = t(Clave::explorar_cancelar);
+      const float ancho_agregar = ancho_boton(texto_agregar, Estilo::principal);
+      const float ancho_cancelar = ancho_boton(texto_cancelar, Estilo::contorneado);
+      ImGui::SetCursorScreenPos(ImVec2(x, y));
+      if (boton("##confirmar_relay", texto_agregar, Estilo::principal, ImVec2(ancho_agregar, px(medida::alto_principal)))) {
+        cliente::agregar_relay(cambiar(), nuevo);
+        pantalla_.relay_por_confirmar.reset();
+        pantalla_.error_relay.clear();
+        poner(pantalla_.enlace_relay, "");
+      }
+      ImGui::SetCursorScreenPos(ImVec2(x + ancho_agregar + px(10), y));
+      if (boton("##cancelar_relay", texto_cancelar, Estilo::contorneado, ImVec2(ancho_cancelar, px(medida::alto_principal)))) {
+        pantalla_.relay_por_confirmar.reset();
+      }
+      y += px(medida::alto_principal);
+    }
+    y += px(24);
+    const std::string_view buscar_local = t(Clave::ajustes_red_buscar_local);
+    if (casilla(buscar_local, ImVec2(x, y), valor(Ajuste::buscar_red_local_al_abrir, cliente::kBuscarRedLocalDeFabrica) != 0)) {
+      const bool prendida = valor(Ajuste::buscar_red_local_al_abrir, cliente::kBuscarRedLocalDeFabrica) != 0;
+      fijar(Ajuste::buscar_red_local_al_abrir, prendida ? 0 : 1);
+    }
+    y += px(46);
+    etiqueta(ImVec2(x, y), Clave::ajustes_red_directorios);
+    const std::string_view directorios = t(Clave::ajustes_red_directorios);
+    const float ancho_directorios = medir(directorios, Letra::normal, medida::letra_chica).x;
+    chip(ImVec2(x + ancho_directorios + px(10), y - px(2)), t(Clave::servidor_chip_pronto));
+    y += px(24);
+    escribir(ImVec2(x, y), con_datos(t(Clave::ajustes_llega_en), {"7"}), color::texto2, Letra::normal, medida::letra_chica);
+    y += px(30);
+    const float alto = y - desde.y;
+    dibujo.ChannelsSetCurrent(0);
+    panel(desde, ImVec2(desde.x + ancho, desde.y + alto));
+    dibujo.ChannelsMerge();
     return desde.y + alto;
   }
 

@@ -331,6 +331,8 @@ class Servidor {
   const red::Socket& udp_para(const red::Direccion& destino) const;
   void cambiar_config_de_red(Conexion& conexion, const protocolo::Marco& marco);
   void pedir_config_de_red(Conexion& conexion, const protocolo::Marco& marco);
+  std::optional<std::uint32_t> permiso_para_configurar(Conexion& conexion, protocolo::TipoMensaje pedido);
+  void avisar_config_de_red();
   void esperar_prueba_de_puerto(Conexion& conexion, const protocolo::Marco& marco);
 
   template <typename Mensaje>

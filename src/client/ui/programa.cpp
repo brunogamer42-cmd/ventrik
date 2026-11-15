@@ -44,6 +44,7 @@ struct IUnknown;
 #include "client/horas.h"
 #include "client/mi_identidad.h"
 #include "client/mis_servidores.h"
+#include "client/probar_desde_internet.h"
 #include "client/motor_voz.h"
 #include "client/arranque.h"
 #include "client/prueba_de_audio.h"
@@ -269,6 +270,7 @@ class Programa {
   }
 
   void cerrar() {
+    prueba_red_.parar();
     if (archivos_) {
       cliente::poner_a_medias(guardados_, pendiente_, archivos_->parar());
       archivos_.reset();
@@ -561,16 +563,30 @@ class Programa {
   }
 
   void abrir_hostear(PantallaHostear pantalla) {
+    prueba_red_.parar();
+    prueba_red_.resultado();
     ui::borrar_contrasenas(hostear_);
     hostear_ = std::move(pantalla);
     hostear_.ocupado = ocupado();
     en_hostear_ = true;
   }
 
+  void red_inicial(PantallaHostear& pantalla, protocolo::ConfigDeRed config) {
+    pantalla.red.sin_upnp = !desde_windows(6, 2);
+    if (config.relays.empty()) {
+      config.relays = guardados_.relays;
+    }
+    poner_red(pantalla.red, config);
+  }
+
   void abrir_asistente() {
     PantallaHostear pantalla = asistente(pantalla_.idioma);
     pantalla.xp = !desde_windows(6, 0);
     pantalla.limitado = servidor_limitado();
+    protocolo::ConfigDeRed inicial;
+    inicial.upnp = desde_windows(6, 2);
+    inicial.usar_relay = !inicial.upnp && !guardados_.relays.empty();
+    red_inicial(pantalla, std::move(inicial));
     if (cliente::exe_del_servidor().empty()) {
       pantalla.error = texto(pantalla_.idioma, Clave::hostear_falta_servidor);
     }
@@ -599,6 +615,7 @@ class Programa {
     pantalla.exportada = aca && mio->exportada;
     pantalla.xp = aca && !desde_windows(6, 0);
     pantalla.limitado = aca && servidor_limitado();
+    red_inicial(pantalla, {});
     carpeta_config_ = aca ? mio->carpeta : std::wstring();
     pantalla.cargando = true;
     pantalla.cargando_archivos = true;
@@ -607,13 +624,14 @@ class Programa {
     if (recien_creado) {
       huella_de_primera_ = pendiente_.huella;
       carpeta_de_primera_.clear();
-      hostear_.paso = Paso::invitar;
     }
     hostear_.invitar.idioma = servidor_.idioma;
     preparar_invitar(hostear_.invitar);
     config_recibida_ = false;
+    red_recibida_ = false;
+    puerto_en_vivo_ = andando != mios_.end() ? andando->puerto : std::uint16_t{0};
     ordenar({protocolo::PedirConfigSeguridad{}, protocolo::PedirRegistro{}, protocolo::PedirConfigDeArchivos{},
-             protocolo::PedirInvitaciones{}});
+             protocolo::PedirInvitaciones{}, protocolo::PedirConfigDeRed{}});
   }
 
   PantallaInvitar* invitar_abierta() {
@@ -777,6 +795,7 @@ class Programa {
     nuevo.seguridad = creacion.seguridad;
     nuevo.archivos = creacion.archivos;
     nuevo.carpeta_archivos = creacion.carpeta_archivos;
+    nuevo.red = std::move(creacion.red);
     nuevo.red.solo_con_invitacion = creacion.solo_con_invitacion;
     PantallaInvitar reglas;
     reglas.solo_un_uso = creacion.seguridad.opciones[Opcion::invitaciones_de_un_uso] != 0;
@@ -1047,8 +1066,49 @@ class Programa {
     avisar_hostear(encargo_ ? Clave::hostear_espera : Clave::hostear_error_consola, true);
   }
 
+  void revisar_red() {
+    RedDelPaso& paso = hostear_.red;
+    if (hostear_.configurando && carpeta_config_.empty()) {
+      return;
+    }
+    const std::uint16_t puerto = paso.config.puerto;
+    paso.placas = red::placas();
+    paso.tipo = servidor::tipo_de_red();
+    paso.firewall = cliente::firewall_del_servidor(puerto, paso.config.abrir_en_redes_publicas);
+    paso.puerto_ocupado =
+        !(hostear_.configurando && cliente::esta_andando(carpeta_config_)) && !cliente::puerto_libre(puerto);
+  }
+
+  void probar_red(std::uint16_t puerto) {
+    RedDelPaso& paso = hostear_.red;
+    if (paso.config.relays.empty() || (hostear_.configurando && carpeta_config_.empty())) {
+      return;
+    }
+    cliente::PedidoDePrueba pedido;
+    pedido.relay = paso.config.relays.front();
+    pedido.puerto = puerto;
+    pedido.upnp = paso.config.upnp && !paso.sin_upnp;
+    pedido.publicas = paso.config.abrir_en_redes_publicas;
+    pedido.pedir_firewall = puerto != 0 && paso.firewall == servidor::EstadoDelFirewall::faltan;
+    pedido.carpeta = carpeta_config_.empty() ? raiz_servidores_ : carpeta_config_;
+    if (puerto != 0 && hostear_.configurando && sala_ && sesion_ && cliente::esta_andando(carpeta_config_)) {
+      pedido.puerto = puerto_en_vivo_ != 0 ? puerto_en_vivo_ : puerto;
+      pedido.abrir = [sesion = sesion_.get(), upnp = upnp_del_servidor_](
+                         const protocolo::NumeroDePrueba& numero,
+                         const red::Direccion&) -> std::optional<protocolo::EstadoUpnp> {
+        sesion->ordenar(cliente::Orden{protocolo::EsperarPruebaDePuerto{numero}});
+        return upnp;
+      };
+    }
+    paso.probando = prueba_red_.empezar(std::move(pedido)) || paso.probando;
+  }
+
   void atender_hostear(PedidoHostear pedido) {
     if (pedido.crear) {
+      revisar_red();
+      if (hostear_.red.firewall == servidor::EstadoDelFirewall::faltan) {
+        cliente::pedir_firewall(pedido.crear->red.puerto, pedido.crear->red.abrir_en_redes_publicas);
+      }
       crear_mi_servidor(std::move(*pedido.crear));
     }
     const bool en_vivo = hostear_.configurando && sala_ != nullptr;
@@ -1076,8 +1136,18 @@ class Programa {
       hostear_.error.clear();
       ordenar({protocolo::CambiarConfigDeArchivos{*pedido.archivos}});
     }
+    if (pedido.red && en_vivo && red_recibida_) {
+      hostear_.error.clear();
+      ordenar({protocolo::CambiarConfigDeRed{*pedido.red}});
+    }
     if (pedido.sacar_admin && en_vivo && *pedido.sacar_admin < hostear_.admins.size()) {
       ordenar({protocolo::SacarAdminGuardado{hostear_.admins[*pedido.sacar_admin].nombre}});
+    }
+    if (pedido.pedir_ip || pedido.red || pedido.probar) {
+      revisar_red();
+    }
+    if (pedido.pedir_ip || pedido.probar) {
+      probar_red(pedido.probar ? hostear_.red.config.puerto : std::uint16_t{0});
     }
     if (en_vivo) {
       atender_invitar(hostear_.invitar, pedido.invitar);
@@ -1985,6 +2055,11 @@ class Programa {
       return;
     }
     if (en_hostear_) {
+      if (auto hecho = prueba_red_.resultado()) {
+        hostear_.red.prueba = std::move(*hecho);
+        hostear_.red.probando = false;
+        revisar_red();
+      }
       PedidoHostear pedido = dibujar_hostear(hostear_);
       en_hostear_ = !pedido.cerrar;
       atender_hostear(std::move(pedido));
@@ -2535,6 +2610,18 @@ class Programa {
       hostear_.version_antivirus = archivos->version_antivirus;
       hostear_.clamav_viejo = archivos->freshclam_avisa_vieja;
       hostear_.cargando_archivos = false;
+    } else if (negado != nullptr && (negado->pedido == protocolo::TipoMensaje::pedir_config_de_red ||
+                                     negado->pedido == protocolo::TipoMensaje::cambiar_config_de_red)) {
+      hostear_.error = cliente::explicar(pantalla_.idioma, negado->motivo);
+      if (negado->pedido == protocolo::TipoMensaje::cambiar_config_de_red) {
+        ordenar({protocolo::PedirConfigDeRed{}});
+      }
+    } else if (const auto* de_red = std::get_if<protocolo::ConfigDeRedDelServidor>(&novedad);
+               de_red != nullptr && en_hostear_ && hostear_.configurando) {
+      red_inicial(hostear_, de_red->config);
+      upnp_del_servidor_ = de_red->estado.upnp;
+      red_recibida_ = true;
+      hostear_.solo_con_invitacion = de_red->config.solo_con_invitacion;
     }
   }
 
@@ -3153,7 +3240,11 @@ class Programa {
   std::wstring importar_de_;
   bool guardando_contrasena_ = false;
   bool confirmar_quitar_ = false;
+  protocolo::EstadoUpnp upnp_del_servidor_ = protocolo::EstadoUpnp::apagado;
+  bool red_recibida_ = false;
+  std::uint16_t puerto_en_vivo_ = 0;
   cliente::BusquedaRedLocal busqueda_{[this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};
+  cliente::PruebaEnCurso prueba_red_{[this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};
 };
 
 }

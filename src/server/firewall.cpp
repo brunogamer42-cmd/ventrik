@@ -300,4 +300,27 @@ std::optional<int> atender_opciones_de_firewall(int cantidad, const wchar_t* con
   }
   return std::nullopt;
 }
+
+TipoDeRed tipo_de_red_de(long perfiles) {
+  if ((perfiles & NET_FW_PROFILE2_PUBLIC) != 0) {
+    return TipoDeRed::publica;
+  }
+  if ((perfiles & (NET_FW_PROFILE2_DOMAIN | NET_FW_PROFILE2_PRIVATE)) != 0) {
+    return TipoDeRed::privada;
+  }
+  return TipoDeRed::no_se_sabe;
+}
+
+TipoDeRed tipo_de_red() {
+  const ConCom com;
+  const auto politica = crear<INetFwPolicy2>(__uuidof(NetFwPolicy2));
+  if (!politica) {
+    return TipoDeRed::no_se_sabe;
+  }
+  long perfiles = 0;
+  if (!SUCCEEDED(politica->get_CurrentProfileTypes(&perfiles))) {
+    return TipoDeRed::no_se_sabe;
+  }
+  return tipo_de_red_de(perfiles);
+}
 }

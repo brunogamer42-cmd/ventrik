@@ -432,6 +432,8 @@ std::wstring ruta(const std::wstring& carpeta) {
 
 }
 
+bool es_relay_valido(const protocolo::RelayConocido& relay) { return es_relay_guardable(relay); }
+
 LecturaGuardados leer_guardados(gsl::span<const std::uint8_t> datos, Guardados& guardados) {
   protocolo::Lector lector(datos);
   if (lector.leer_u32() != kMarca) {

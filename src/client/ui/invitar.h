@@ -39,6 +39,19 @@ struct PedidoInvitar {
   std::optional<std::uint32_t> anular;
 };
 
+inline bool se_puede_anular(const protocolo::InvitacionInfo& info, std::uint64_t ahora_ms) {
+  if (info.anulada) {
+    return false;
+  }
+  if (info.vence_ms != 0 && info.vence_ms <= ahora_ms) {
+    return false;
+  }
+  if (info.usos_maximos != 0 && info.usos >= info.usos_maximos) {
+    return false;
+  }
+  return true;
+}
+
 void olvidar_invitacion(PantallaInvitar& pantalla);
 std::vector<std::uint8_t> vencimientos_que_se_ofrecen(bool solo_un_uso);
 std::vector<std::uint8_t> usos_que_se_ofrecen(bool solo_un_uso);

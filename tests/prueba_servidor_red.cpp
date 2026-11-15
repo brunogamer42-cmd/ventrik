@@ -148,16 +148,59 @@ TEST_CASE("Sin nada guardado, el dueño recibe la configuración de red de fábr
   CHECK(config->estado.relay == EstadoRelay::apagado);
 }
 
-TEST_CASE("Cambiar la red se le niega a todos por ahora, crear una invitación a quien no manda, y con el cuerpo roto cortan") {
+TEST_CASE("Cambiar la red: el dueño la cambia en vivo y se guarda, a los demás se les niega, y con una inválida o el cuerpo roto cortan") {
+  const std::wstring archivo = base_de_prueba();
+  auto opciones = opciones_de_prueba();
+  opciones.archivo_base = archivo;
+  ConfigDeRed nueva;
+  nueva.puerto = 7800;
+  nueva.aparecer_en_red_local = false;
+  nueva.solo_con_invitacion = true;
+  nueva.abrir_en_redes_publicas = true;
+  {
+    ServidorDePrueba servidor(opciones);
+    Manual duena(servidor);
+    REQUIRE(duena.presentarse("Ana", opciones.codigo_dueno));
+    Manual mirona(servidor);
+    REQUIRE(mirona.presentarse("Mirta"));
+    duena.mandar(CambiarConfigDeRed{nueva});
+    const auto respuesta = duena.esperar<ConfigDeRedDelServidor>();
+    REQUIRE(respuesta);
+    CHECK(bytes_de(respuesta->config) == bytes_de(nueva));
+    CHECK_FALSE(mirona.esperar<ConfigDeRedDelServidor>(300ms));
+    duena.mandar(PedirConfigDeRed{});
+    const auto leida = duena.esperar<ConfigDeRedDelServidor>();
+    REQUIRE(leida);
+    CHECK(bytes_de(leida->config) == bytes_de(nueva));
+    Manual nadie(servidor);
+    const auto rechazo = nadie.entrar("Nora");
+    REQUIRE(rechazo);
+    CHECK(rechazo->motivo == MotivoPresentacion::solo_con_invitacion);
+    mirona.mandar(CambiarConfigDeRed{ConfigDeRed{}});
+    const auto a_mirta = mirona.negado_de(TipoMensaje::cambiar_config_de_red);
+    REQUIRE(a_mirta);
+    CHECK(a_mirta->motivo == MotivoNegado::sin_permiso);
+    auto mala = bytes_de(nueva);
+    mala[0] = 80;
+    mala[1] = 0;
+    duena.mandar_crudo(TipoMensaje::cambiar_config_de_red, mala);
+    CHECK(duena.cortada());
+  }
+  {
+    auto base = ventrik::servidor::Base::abrir(archivo, "General");
+    REQUIRE(base);
+    const auto guardada = base->leer_config_de_red();
+    REQUIRE(guardada);
+    CHECK(bytes_de(*guardada) == bytes_de(nueva));
+  }
+  for (const auto* final : {L"", L"-wal", L"-shm"}) {
+    DeleteFileW((archivo + final).c_str());
+  }
+}
+
+TEST_CASE("Crear una invitación se le niega a quien no manda, y con el cuerpo roto cortan") {
   const auto opciones = opciones_de_prueba();
   ServidorDePrueba servidor(opciones);
-  Manual duena(servidor);
-  REQUIRE(duena.presentarse("Ana", opciones.codigo_dueno));
-  duena.mandar(CambiarConfigDeRed{ConfigDeRed{}});
-  const auto a_la_duena = duena.negado_de(TipoMensaje::cambiar_config_de_red);
-  REQUIRE(a_la_duena);
-  CHECK(a_la_duena->motivo == MotivoNegado::sin_permiso);
-  CHECK_FALSE(duena.cortada(200ms));
   Manual beto(servidor);
   REQUIRE(beto.presentarse("Beto"));
   beto.mandar(CrearInvitacion{});
@@ -587,6 +630,70 @@ TEST_CASE("Con UPnP marcado el servidor abre su puerto en el modem al arrancar, 
     CHECK(ventrik::red::a_texto(*leida->estado.ip_del_modem) == "203.0.113.7:" + std::to_string(puerto));
   }
   CHECK(modem.cantidad_de_reenvios() == 0);
+  {
+    auto base = ventrik::servidor::Base::abrir(archivo, "General");
+    REQUIRE(base);
+    CHECK(base->reenvios_upnp().empty());
+  }
+  for (const auto* final : {L"", L"-wal", L"-shm"}) {
+    DeleteFileW((archivo + final).c_str());
+  }
+}
+
+TEST_CASE("Marcar UPnP en vivo mientras el modem todavía trabaja queda pendiente, abre el puerto y le avisa al dueño, y desmarcarlo lo quita") {
+  ModemDePrueba modem;
+  REQUIRE(modem.ok());
+  ventrik::antivirus::falso::CarpetaTemporal carpeta(L"servidor_upnp_vivo");
+  ventrik::protocolo::PedidoUpnp abrir;
+  abrir.puerto = 40160;
+  abrir.descripcion_url = modem.url_de_descripcion();
+  REQUIRE(ventrik::servidor::trabajar_upnp(abrir).estado == EstadoUpnp::abierto);
+  const std::wstring archivo = base_de_prueba();
+  {
+    auto base = ventrik::servidor::Base::abrir(archivo, "General");
+    REQUIRE(base);
+    REQUIRE(base->anotar_reenvio_upnp({40160, false, "127.0.0.1", 40160, 0}));
+    REQUIRE(base->anotar_reenvio_upnp({40160, true, "127.0.0.1", 40160, 0}));
+  }
+  {
+    auto opciones = opciones_de_prueba();
+    opciones.archivo_base = archivo;
+    opciones.programa_upnp = ventrik::cliente::exe_del_servidor();
+    REQUIRE_FALSE(opciones.programa_upnp.empty());
+    opciones.carpeta_upnp = carpeta.ruta;
+    opciones.upnp_descripcion_url = modem.url_de_descripcion();
+    ServidorDePrueba servidor(opciones);
+    const auto puerto = servidor.direccion().puerto;
+    Manual duena(servidor);
+    REQUIRE(duena.presentarse("Ana", opciones.codigo_dueno));
+    ConfigDeRed con_upnp;
+    con_upnp.upnp = true;
+    duena.mandar(CambiarConfigDeRed{con_upnp});
+    REQUIRE(duena.esperar<ConfigDeRedDelServidor>());
+    CHECK(esperar_que(
+        [&] {
+          const auto aviso = duena.esperar<ConfigDeRedDelServidor>(1s);
+          return aviso && aviso->estado.upnp == EstadoUpnp::abierto;
+        },
+        20s));
+    CHECK(esperar_que(
+        [&] {
+          return !modem.reenvio(40160, "TCP") && modem.reenvio(puerto, "TCP").has_value() &&
+                 modem.reenvio(puerto, "UDP").has_value();
+        },
+        20s));
+    duena.mandar(CambiarConfigDeRed{ConfigDeRed{}});
+    REQUIRE(duena.esperar<ConfigDeRedDelServidor>());
+    CHECK(esperar_que([&] { return modem.cantidad_de_reenvios() == 0; }, 20s));
+    std::optional<ConfigDeRedDelServidor> leida;
+    CHECK(esperar_que(
+        [&] {
+          duena.mandar(PedirConfigDeRed{});
+          leida = duena.esperar<ConfigDeRedDelServidor>();
+          return leida && leida->estado.upnp == EstadoUpnp::apagado;
+        },
+        20s));
+  }
   {
     auto base = ventrik::servidor::Base::abrir(archivo, "General");
     REQUIRE(base);

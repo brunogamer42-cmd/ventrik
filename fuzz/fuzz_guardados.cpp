@@ -7,6 +7,7 @@
 #include <gsl/gsl>
 
 #include "client/guardados.h"
+#include "client/lista_de_relays.h"
 
 namespace {
 
@@ -77,6 +78,25 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
       }
     }
     exigir(!ventrik::cliente::armar_guardados(copia).empty());
+  }
+  {
+    auto copia = guardados;
+    for (const auto& relay : guardados.relays) {
+      exigir(ventrik::cliente::agregar_relay(copia, relay) == ventrik::cliente::AgregarRelay::repetido);
+    }
+    for (const auto& relay : guardados.relays) {
+      while (ventrik::cliente::quitar_relay(copia, relay.huella)) {
+      }
+    }
+    exigir(copia.relays.empty());
+    for (const auto& relay : guardados.relays) {
+      exigir(ventrik::cliente::agregar_relay(copia, relay) != ventrik::cliente::AgregarRelay::lleno);
+      exigir(copia.relays.size() <= ventrik::protocolo::kMaximoRelays);
+    }
+    ventrik::cliente::Guardados de_nuevo;
+    exigir(ventrik::cliente::leer_guardados(ventrik::cliente::armar_guardados(copia), de_nuevo) ==
+               ventrik::cliente::LecturaGuardados::leidos &&
+           de_nuevo.relays.size() == copia.relays.size());
   }
   for (auto& servidor : guardados.servidores) {
     ventrik::cliente::cambiar_huella(

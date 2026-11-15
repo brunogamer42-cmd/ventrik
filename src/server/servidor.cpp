@@ -3412,6 +3412,29 @@ void Servidor::atender_invitaciones(Conexion& conexion, const protocolo::Marco& 
   }
 }
 
+std::optional<std::uint32_t> Servidor::permiso_para_configurar(Conexion& conexion, TipoMensaje pedido) {
+  const auto yo = registrado_de(conexion.clave);
+  if (!conexion.es_dueno() || (yo != registrados_.end() && pide_segundo_paso(yo->guardado) &&
+                               !conexion.segundo_paso_listo(*yo) && !conexion.puede_configurar)) {
+    negar(conexion, pedido, MotivoNegado::sin_permiso);
+    return std::nullopt;
+  }
+  return conexion.id;
+}
+
+void Servidor::avisar_config_de_red() {
+  protocolo::ConfigDeRedDelServidor respuesta;
+  respuesta.config = config_red_;
+  respuesta.estado.relay = puente_.estado();
+  respuesta.estado.upnp = estado_upnp_;
+  respuesta.estado.ip_del_modem = ip_del_modem_;
+  for (auto& otra : conexiones_) {
+    if (otra->estado == Estado::conectada && !otra->terminar && otra->es_dueno()) {
+      encolar(*otra, respuesta);
+    }
+  }
+}
+
 void Servidor::pedir_config_de_red(Conexion& conexion, const protocolo::Marco& marco) {
   if (!protocolo::leer_mensaje<protocolo::PedirConfigDeRed>(marco.cuerpo)) {
     error_de_protocolo(conexion);

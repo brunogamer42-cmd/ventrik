@@ -169,9 +169,10 @@ add_library(ventrik_comun STATIC
   src/common/tipos_de_archivo.cpp
   src/common/utf.cpp
   src/common/velocidad.cpp
+  src/server/firewall.cpp
   "${VENTRIK_GENERADO}/textos_generados.h")
 target_include_directories(ventrik_comun PUBLIC src "${VENTRIK_GENERADO}")
-target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl mbedtls argon2 miniz ws2_32 shell32 crypt32 advapi32 iphlpapi)
+target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl mbedtls argon2 miniz ws2_32 shell32 crypt32 advapi32 iphlpapi ole32 oleaut32)
 
 if(VENTRIK_VERSION STREQUAL "fuzzing")
   foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_caminos fuzz_clamav fuzz_comprimidos fuzz_direcciones fuzz_enlaces fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad
@@ -212,7 +213,7 @@ if(VENTRIK_VERSION STREQUAL "fuzzing")
                  src/relay/voz.cpp src/relay/voz_caminos.cpp src/relay/puentes.cpp src/relay/puentes_admitir.cpp src/relay/bombeo.cpp
                  src/relay/prueba.cpp src/relay/prueba_avanzar.cpp src/relay/consultas.cpp src/relay/consultas_programa.cpp
                  src/relay/consultas_servidor.cpp src/relay/consultas_anotar.cpp src/relay/consultas_aviso.cpp
-                 src/server/firewall.cpp src/server/proteccion.cpp src/server/registro.cpp)
+                 src/server/proteccion.cpp src/server/registro.cpp)
   target_compile_definitions(fuzz_relay PRIVATE FD_SETSIZE=2048)
   target_link_libraries(fuzz_upnp PRIVATE miniupnpc)
   target_sources(fuzz_voz PRIVATE src/client/buffer_voz.cpp src/client/canal_voz.cpp src/client/limpieza.cpp
@@ -231,7 +232,7 @@ add_library(ventrik_servidor_base STATIC
   src/server/almacen.cpp src/server/base.cpp src/server/base_red.cpp src/server/base_upnp.cpp src/server/base_invitaciones.cpp src/server/base_invitaciones_uso.cpp src/server/comprobador.cpp src/server/contrasena.cpp src/server/crear.cpp src/server/invitaciones.cpp src/server/permisos.cpp
   src/server/mudanza.cpp src/server/proteccion.cpp src/server/registro.cpp src/server/respaldo.cpp
   src/server/servidor.cpp src/server/servidor_red.cpp src/server/voz.cpp src/server/voz_numeros.cpp src/server/archivos.cpp src/server/puesto_base.cpp
-  src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp src/server/upnp.cpp src/server/prueba_de_puerto.cpp src/server/puente_anotar.cpp src/server/puente_eleccion.cpp src/server/puente_consulta.cpp src/server/puente_consulta_leer.cpp src/server/puente_datos.cpp src/server/puente_relay_personas.cpp src/server/puente_relay.cpp src/server/puente_relay_avisos.cpp src/server/servidor_relay.cpp src/server/firewall.cpp)
+  src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp src/server/upnp.cpp src/server/prueba_de_puerto.cpp src/server/puente_anotar.cpp src/server/puente_eleccion.cpp src/server/puente_consulta.cpp src/server/puente_consulta_leer.cpp src/server/puente_datos.cpp src/server/puente_relay_personas.cpp src/server/puente_relay.cpp src/server/puente_relay_avisos.cpp src/server/servidor_relay.cpp)
 target_link_libraries(ventrik_servidor_base PUBLIC ventrik_comun sqlite miniupnpc ole32 oleaut32)
 target_compile_definitions(ventrik_servidor_base PRIVATE FD_SETSIZE=1024)
 
@@ -355,6 +356,8 @@ add_executable(ventrik_pruebas
   tests/prueba_opus.cpp
   tests/prueba_pantallas.cpp
   tests/prueba_pantallas_relay.cpp
+  tests/prueba_pantallas_red.cpp
+  tests/prueba_hostear_red.cpp
   tests/prueba_invitar.cpp
   tests/prueba_explorar.cpp
   tests/prueba_enlace_del_programa.cpp
@@ -372,6 +375,7 @@ add_executable(ventrik_pruebas
   tests/prueba_relay_partes.cpp
   tests/prueba_firmas_relay.cpp
   tests/prueba_relay_elegido.cpp
+  tests/prueba_lista_de_relays.cpp
   tests/prueba_codigo_por_relay.cpp
   tests/prueba_transferencias.cpp
   tests/prueba_tipos.cpp
@@ -389,6 +393,7 @@ add_executable(ventrik_pruebas
   tests/prueba_servidor_red.cpp
   tests/prueba_servidor_invitaciones.cpp
   tests/prueba_sesion.cpp
+  tests/prueba_sesion_red.cpp
   tests/prueba_sobre.cpp
   tests/prueba_sonidos.cpp
   tests/prueba_speexdsp.cpp
@@ -415,3 +420,7 @@ target_sources(ventrik_pruebas PRIVATE tests/prueba_motor_de_archivos.cpp tests/
 add_dependencies(ventrik_pruebas clamav_falso)
 add_dependencies(ventrik_pruebas ventrik_servidor ventrik_relay)
 add_test(NAME pruebas COMMAND ventrik_pruebas)
+target_sources(ventrik_cliente_base PRIVATE src/client/probar_desde_internet.cpp)
+target_sources(ventrik_interfaz PRIVATE src/client/ui/hostear_red.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/prueba_en_curso.cpp)
+target_sources(ventrik_interfaz PRIVATE src/client/ui/hostear_internet.cpp)
