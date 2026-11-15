@@ -17,6 +17,7 @@
 #include "common/cifrado/sobre.h"
 #include "common/niveles.h"
 #include "common/protocol/pedidos.h"
+#include "common/protocol/relay.h"
 #include "common/red/red.h"
 
 struct sqlite3;
@@ -107,6 +108,8 @@ struct InvitacionNueva {
   bool sin_contrasena = false;
   bool temporal = false;
   bool un_solo_uso = false;
+  std::optional<std::array<std::uint8_t, protocolo::kBytesHuellaLenta>> huella_lenta;
+  std::array<std::uint8_t, protocolo::kBytesPruebaLenta> prueba_lenta{};
 };
 
 struct InvitacionGuardada {
@@ -121,6 +124,12 @@ struct InvitacionGuardada {
   bool temporal = false;
   bool un_solo_uso = false;
   bool anulada = false;
+};
+
+struct HuellaLentaGuardada {
+  std::array<std::uint8_t, protocolo::kBytesHuellaLenta> huella_lenta{};
+  std::uint64_t vence_ms = 0;
+  std::array<std::uint8_t, protocolo::kBytesPruebaLenta> prueba{};
 };
 
 enum class UsoDeInvitacion : std::uint8_t { usada, no_existe, vencida, gastada, error };
@@ -220,6 +229,7 @@ class Base {
   ResultadoDeUso usar_invitacion(const std::array<std::uint8_t, 32>& hmac, bool es_codigo,
                                  const ClaveDeUsuario& quien, std::uint64_t ahora_ms);
   std::size_t borrar_invitaciones_vencidas(std::uint64_t ahora_ms);
+  std::vector<HuellaLentaGuardada> huellas_lentas(std::uint64_t ahora_ms);
   LecturaDeRed leer_config_de_red();
   bool guardar_config_de_red(const protocolo::ConfigDeRed& config);
   std::vector<ReenvioUpnp> reenvios_upnp();

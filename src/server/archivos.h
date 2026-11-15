@@ -472,7 +472,6 @@ class Archivos {
   struct Abierta {
     std::uint32_t id = 0;
     std::uint32_t control = 0;
-    IpDeTope ip{};
     red::Socket socket;
     std::unique_ptr<cifrado::SesionTls> tls;
     protocolo::Ensamblador ensamblador{protocolo::kMaximoCuerpo};

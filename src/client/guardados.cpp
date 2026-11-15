@@ -405,13 +405,17 @@ void escribir_bajadas(protocolo::Escritor& escritor, const std::vector<BajadaRec
   }
 }
 
+bool chocan(const ServidorGuardado& a, const ServidorGuardado& b) {
+  return a.direccion == b.direccion && (!a.caminos.relay || !b.caminos.relay || conoce_huella(a, b.huella) ||
+                                        conoce_huella(b, a.huella));
+}
+
 bool son_validos(const Guardados& guardados) {
   const auto& servidores = guardados.servidores;
   for (auto servidor = servidores.begin(); servidor != servidores.end(); ++servidor) {
     if (!es_valido(*servidor) ||
-        std::any_of(servidores.begin(), servidor, [&servidor](const ServidorGuardado& otro) {
-          return otro.direccion == servidor->direccion;
-        })) {
+        std::any_of(servidores.begin(), servidor,
+                    [&servidor](const ServidorGuardado& otro) { return chocan(otro, *servidor); })) {
       return false;
     }
   }
@@ -722,7 +726,21 @@ ServidorGuardado* buscar_guardado(Guardados& guardados, const red::Direccion& di
   return encontrado == guardados.servidores.end() ? nullptr : &*encontrado;
 }
 
-bool recordar(Guardados& guardados, ServidorGuardado servidor) {
+ServidorGuardado* buscar_guardado(Guardados& guardados, const red::Direccion& direccion,
+                                  const cifrado::Huella::Bytes& huella) {
+  const red::Direccion buscada = red::normalizada(direccion);
+  const auto encontrado =
+      std::find_if(guardados.servidores.begin(), guardados.servidores.end(),
+                   [&buscada, &huella](const ServidorGuardado& servidor) {
+                     return servidor.direccion == buscada && (!servidor.caminos.relay || conoce_huella(servidor, huella));
+                   });
+  return encontrado == guardados.servidores.end() ? nullptr : &*encontrado;
+}
+
+bool recordar(Guardados& guardados, ServidorGuardado servidor, bool solo_por_relay) {
+  if (solo_por_relay && (!servidor.caminos.relay || !es_relay_guardable(*servidor.caminos.relay))) {
+    return false;
+  }
   servidor.direccion = red::normalizada(servidor.direccion);
   limpiar(servidor.caminos);
   if (!nombre_opcional(servidor.nombre_servidor)) {
@@ -732,17 +750,25 @@ bool recordar(Guardados& guardados, ServidorGuardado servidor) {
     return false;
   }
   auto& servidores = guardados.servidores;
-  if (ServidorGuardado* anterior = buscar_guardado(guardados, servidor.direccion)) {
+  for (auto anterior = servidores.begin(); anterior != servidores.end();) {
+    if (!chocan(*anterior, servidor)) {
+      ++anterior;
+      continue;
+    }
     if (servidor.leidos.empty() && anterior->huella == servidor.huella) {
       servidor.leidos = std::move(anterior->leidos);
     }
-    servidores.erase(servidores.begin() + (anterior - servidores.data()));
+    anterior = servidores.erase(anterior);
   }
   servidores.insert(servidores.begin(), std::move(servidor));
   if (servidores.size() > kMaximoServidoresGuardados) {
     servidores.resize(kMaximoServidoresGuardados);
   }
   return true;
+}
+
+bool recordar(Guardados& guardados, ServidorGuardado servidor) {
+  return recordar(guardados, std::move(servidor), false);
 }
 
 void cambiar_huella(ServidorGuardado& servidor, const cifrado::CadenaSeguida& cambio) {

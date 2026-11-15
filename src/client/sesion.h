@@ -29,6 +29,8 @@ struct IntentoDeConexion {
   std::optional<cifrado::CadenaSeguida> cambio;
   std::optional<cifrado::Huella> original;
   red::Direccion destino;
+  bool por_relay = false;
+  std::optional<cifrado::Huella::Bytes> huella_del_codigo;
 };
 
 struct PingMedido {
@@ -71,6 +73,8 @@ struct OpcionesSesion {
   std::chrono::milliseconds cada_cuanto_ping_ahorrando{15000};
   std::chrono::milliseconds sin_respuesta{30000};
   std::function<void()> al_haber_novedades;
+  std::optional<protocolo::CodigoCorto> buscar_codigo;
+  std::optional<protocolo::RelayConocido> relay_del_codigo;
 };
 
 std::string explicar(Idioma idioma, const IntentoDeConexion& intento);
@@ -105,7 +109,7 @@ class Sesion {
   red::Direccion destino_;
   cifrado::Huella huella_;
   Presentacion quien_;
-  const OpcionesSesion opciones_;
+  OpcionesSesion opciones_;
   red::Despertador despertador_;
   red::Despertador cancelar_;
   std::mutex candado_;

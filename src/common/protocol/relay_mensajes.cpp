@@ -220,11 +220,13 @@ void leer(Lector& lector, RelayResultadoDePrueba& mensaje) {
 void escribir(Escritor& escritor, const RelayAnotarCodigo& mensaje) {
   escritor.escribir_bytes(gsl::span<const std::uint8_t>(mensaje.huella_lenta));
   escritor.escribir_u64(mensaje.vence_ms);
+  escritor.escribir_bytes(gsl::span<const std::uint8_t>(mensaje.prueba));
 }
 
 void leer(Lector& lector, RelayAnotarCodigo& mensaje) {
   leer_fijos(lector, mensaje.huella_lenta);
   mensaje.vence_ms = lector.leer_u64();
+  leer_fijos(lector, mensaje.prueba);
 }
 
 void escribir(Escritor& escritor, const RelayQuitarCodigo& mensaje) {
@@ -245,10 +247,12 @@ void leer(Lector& lector, RelayBuscarCodigo& mensaje) {
 
 void escribir(Escritor& escritor, const RelayCodigo& mensaje) {
   escritor.escribir_bytes(gsl::span<const std::uint8_t>(mensaje.huella_servidor));
+  escritor.escribir_bytes(gsl::span<const std::uint8_t>(mensaje.prueba));
 }
 
 void leer(Lector& lector, RelayCodigo& mensaje) {
   leer_fijos(lector, mensaje.huella_servidor);
+  leer_fijos(lector, mensaje.prueba);
 }
 
 void escribir(Escritor& escritor, const RelayNegado& mensaje) {

@@ -4,6 +4,7 @@
 #include <iterator>
 
 namespace ventrik::relay {
+
 namespace {
 
 void pedir_prueba(Consulta& consulta, const protocolo::Marco& marco, Contexto& contexto, Instante ahora) {
@@ -78,6 +79,7 @@ void buscar_codigo(Consulta& consulta, const protocolo::Marco& marco, Contexto& 
 
   protocolo::RelayCodigo respuesta;
   respuesta.huella_servidor = encontrado->huella;
+  respuesta.prueba = contexto.codigos.prueba_de(pedido->huella_lenta);
   consulta.conexion.mandar(respuesta);
 }
 

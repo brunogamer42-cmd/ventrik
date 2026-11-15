@@ -200,7 +200,7 @@ bool Servidor::atender_control_udp(gsl::span<const std::uint8_t> datagrama, cons
       red::enviar_a(udp_para(origen), origen, *respuesta);
     }
   } else {
-    puente_.atender_udp(*control, origen, ahora);
+    puente_.atender_control(*control, origen, ahora);
   }
   return true;
 }
@@ -209,7 +209,7 @@ void Servidor::atender_red(Instante ahora) {
   if (red_local_.socket() != nullptr) {
     red_local_.atender([this] { return datos_para_red_local(); }, ahora);
   }
-  puente_.atender(ahora);
+  atender_puente(ahora);
   prueba_.revisar(ahora);
   atender_upnp(ahora);
 }

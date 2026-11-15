@@ -49,6 +49,7 @@ struct PantallaInicio {
   CampoEnlace enlace{};
   cliente::LecturaDeInvitacion lectura = cliente::LecturaDeInvitacion::vacia;
   std::string otro_enlace;
+  std::string relay_del_codigo;
   Campo direccion{};
   Campo huella{};
   Campo nombre{};
@@ -97,3 +98,4 @@ void llegar_enlace(PantallaInicio& pantalla, std::string enlace);
 void elegir_otro_enlace(PantallaInicio& pantalla, bool ver_el_nuevo);
 
 }
+

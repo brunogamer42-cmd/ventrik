@@ -26,7 +26,7 @@ namespace {
 constexpr std::size_t kPedidosPorTanda = 64;
 constexpr std::chrono::hours kCadaCuantoLimpiar{1};
 constexpr std::chrono::minutes kCadaCuantoAsentar{1};
-constexpr int kVersionEsquema = 9;
+constexpr int kVersionEsquema = 10;
 constexpr int kMaximoFila = 64 * 1024;
 
 const char kAjustes[] =
@@ -92,7 +92,7 @@ const char kEsquema[] =
     "CREATE TABLE IF NOT EXISTS invitaciones(id INTEGER PRIMARY KEY, secreto BLOB NOT NULL UNIQUE, codigo BLOB UNIQUE,"
     " creador BLOB NOT NULL, creada INTEGER NOT NULL, vence INTEGER NOT NULL, usos_maximos INTEGER NOT NULL,"
     " usos INTEGER NOT NULL DEFAULT 0, sin_contrasena INTEGER NOT NULL, temporal INTEGER NOT NULL,"
-    " un_solo_uso INTEGER NOT NULL, anulada INTEGER NOT NULL DEFAULT 0);"
+    " un_solo_uso INTEGER NOT NULL, anulada INTEGER NOT NULL DEFAULT 0, huella_lenta BLOB, prueba_lenta BLOB);"
     "CREATE TABLE IF NOT EXISTS usos_de_invitaciones(invitacion INTEGER NOT NULL, usuario BLOB NOT NULL,"
     " cuando INTEGER NOT NULL);"
     "CREATE INDEX IF NOT EXISTS usos_por_invitacion ON usos_de_invitaciones(invitacion);"
@@ -150,6 +150,13 @@ const char kMigrarA8[] =
     "BEGIN;"
     "ALTER TABLE mensajes ADD COLUMN archivo BLOB;"
     "PRAGMA user_version=8;"
+    "COMMIT;";
+
+const char kMigrarA10[] =
+    "BEGIN;"
+    "ALTER TABLE invitaciones ADD COLUMN huella_lenta BLOB;"
+    "ALTER TABLE invitaciones ADD COLUMN prueba_lenta BLOB;"
+    "PRAGMA user_version=10;"
     "COMMIT;";
 
 const char kCifrarViejos[] =
@@ -304,7 +311,7 @@ std::unique_ptr<Base> Base::abrir(const std::wstring& archivo, const std::string
       sqlite3_db_config(abierta, SQLITE_DBCONFIG_ENABLE_VIEW, 0, nullptr) != SQLITE_OK ||
       guardada < 0 || guardada > kVersionEsquema || !ejecutar(abierta, kEsquema) ||
       (guardada == 1 && !ejecutar(abierta, kMigrarDe1)) || (guardada >= 1 && guardada < 5 && !ejecutar(abierta, kMigrarA5)) ||
-      (guardada >= 1 && guardada < 8 && !ejecutar(abierta, kMigrarA8)) || !ejecutar(abierta, "PRAGMA user_version=9")) {
+      (guardada >= 1 && guardada < 8 && !ejecutar(abierta, kMigrarA8)) || (guardada == 9 && !ejecutar(abierta, kMigrarA10)) || !ejecutar(abierta, "PRAGMA user_version=10")) {
     return nullptr;
   }
   Consulta general(abierta,

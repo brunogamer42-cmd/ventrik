@@ -8,6 +8,7 @@
 #include <gsl/gsl>
 #include <mbedtls/md.h>
 
+#include "common/protocol/huella_lenta.h"
 #include "server/consulta.h"
 #include "server/invitaciones.h"
 #include <doctest/doctest.h>
@@ -185,4 +186,41 @@ TEST_CASE("La invitación nueva lleva los dos HMAC, las fechas, los usos y las o
   CHECK(uso.temporal);
   CHECK(base->buscar_invitacion(*hmac_del_secreto(clave, secreto_de_prueba()), false, ahora + 1)->usos == 1);
   CHECK(base->usar_invitacion(*codigo, true, creador_de_prueba(), ahora + 3600000).uso == UsoDeInvitacion::vencida);
+}
+
+static_assert(std::is_same_v<decltype(&sumar_huella_lenta),
+                             void (*)(InvitacionNueva&, const CodigoCorto&, const ventrik::protocolo::ConfigDeRed&,
+                                      const ventrik::cifrado::Huella::Bytes&)>);
+
+TEST_CASE("Filtro6674 huella lenta de la invitacion: busqueda del codigo y prueba atada a la huella del servidor") {
+  ventrik::protocolo::ConfigDeRed red;
+  red.usar_relay = true;
+  red.relays.resize(2);
+  red.relays[0].huella.fill(5);
+  red.relays[1].huella.fill(6);
+  ventrik::cifrado::Huella::Bytes huella_servidor{};
+  huella_servidor.fill(9);
+  ventrik::cifrado::Huella::Bytes otra_huella{};
+  otra_huella.fill(8);
+  InvitacionNueva nueva;
+  sumar_huella_lenta(nueva, codigo_de_prueba(), red, huella_servidor);
+  const auto lento = ventrik::protocolo::huella_lenta(codigo_de_prueba());
+  REQUIRE(lento);
+  REQUIRE(nueva.huella_lenta);
+  CHECK(*nueva.huella_lenta == lento->busqueda);
+  CHECK(ventrik::protocolo::prueba_lenta_valida(*lento, huella_servidor, nueva.prueba_lenta));
+  CHECK_FALSE(ventrik::protocolo::prueba_lenta_valida(*lento, otra_huella, nueva.prueba_lenta));
+  const std::array<std::uint8_t, 32> en_cero{};
+  auto apagado = red;
+  apagado.usar_relay = false;
+  InvitacionNueva sin_usar;
+  sumar_huella_lenta(sin_usar, codigo_de_prueba(), apagado, huella_servidor);
+  CHECK_FALSE(sin_usar.huella_lenta);
+  CHECK(sin_usar.prueba_lenta == en_cero);
+  auto vacio = red;
+  vacio.relays.clear();
+  InvitacionNueva sin_relays;
+  sumar_huella_lenta(sin_relays, codigo_de_prueba(), vacio, huella_servidor);
+  CHECK_FALSE(sin_relays.huella_lenta);
+  CHECK(sin_relays.prueba_lenta == en_cero);
 }

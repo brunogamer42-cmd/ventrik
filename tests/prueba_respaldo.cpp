@@ -328,3 +328,54 @@ TEST_CASE("La revisión rechaza una base dañada, de otra versión, vacía, que 
   CHECK(revisar_base(temporal(L"no_existe")) == RevisionBase::error);
   CHECK(revisar_base(L"") == RevisionBase::error);
 }
+
+namespace {
+std::string primer_valor(const std::wstring& archivo, const char* sql) {
+  sqlite3* base = nullptr;
+  std::string valor;
+  if (sqlite3_open_v2(ventrik::a_utf8(archivo).c_str(), &base, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK) {
+    sqlite3_exec(
+        base, sql,
+        [](void* destino, int, char** valores, char**) {
+          *static_cast<std::string*>(destino) = valores[0] != nullptr ? valores[0] : "";
+          return 0;
+        },
+        &valor, nullptr);
+  }
+  sqlite3_close(base);
+  return valor;
+}
+}
+
+TEST_CASE("Base esquema 10: el respaldo y la mudanza aceptan una base 9 migrada, y la copia lleva las dos columnas") {
+  const std::wstring archivo = base_nueva(L"esquema9");
+  const std::wstring destino = temporal(L"esquema9_copia");
+  borrar_base(destino);
+  ejecutar(archivo,
+           "DROP TABLE invitaciones;"
+           "CREATE TABLE invitaciones(id INTEGER PRIMARY KEY, secreto BLOB NOT NULL UNIQUE, codigo BLOB UNIQUE,"
+           " creador BLOB NOT NULL, creada INTEGER NOT NULL, vence INTEGER NOT NULL, usos_maximos INTEGER NOT NULL,"
+           " usos INTEGER NOT NULL DEFAULT 0, sin_contrasena INTEGER NOT NULL, temporal INTEGER NOT NULL,"
+           " un_solo_uso INTEGER NOT NULL, anulada INTEGER NOT NULL DEFAULT 0);"
+           "INSERT INTO invitaciones(secreto, creador, creada, vence, usos_maximos, sin_contrasena, temporal,"
+           " un_solo_uso) VALUES (randomblob(32), zeroblob(32), 1, 0, 0, 0, 0, 0);"
+           "PRAGMA user_version=9;");
+  CHECK(revisar_base(archivo) == RevisionBase::version_vieja);
+  REQUIRE(Base::abrir(archivo, "General"));
+  CHECK(revisar_base(archivo) == RevisionBase::buena);
+  ejecutar(archivo,
+           "INSERT INTO invitaciones(secreto, creador, creada, vence, usos_maximos, sin_contrasena, temporal,"
+           " un_solo_uso, huella_lenta, prueba_lenta) VALUES (randomblob(32), zeroblob(32), 2, 0, 0, 0, 0, 0,"
+           " X'1111111111111111111111111111111111111111111111111111111111111111',"
+           " X'2222222222222222222222222222222222222222222222222222222222222222');");
+  REQUIRE(copiar_base(archivo, destino));
+  CHECK(revisar_base(destino) == RevisionBase::buena);
+  CHECK(primer_valor(destino, "SELECT hex(huella_lenta) || '/' || hex(prueba_lenta) FROM invitaciones WHERE creada = 2") ==
+        std::string(64, '1') + "/" + std::string(64, '2'));
+  CHECK(primer_valor(destino, "SELECT COUNT(*) FROM invitaciones WHERE huella_lenta IS NULL AND prueba_lenta IS NULL") ==
+        "1");
+  REQUIRE(Base::abrir(destino, "General"));
+  CHECK(revisar_base(destino) == RevisionBase::buena);
+  borrar_base(archivo);
+  borrar_base(destino);
+}

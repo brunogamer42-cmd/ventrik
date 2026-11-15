@@ -1218,7 +1218,11 @@ placa_tailscale = The server listens on the Tailscale adapter: it can only be re
 # Invitations in Home and in Invite people (step 6.5)
 inicio_enlace = Invitation link or code
 inicio_enlace_leido = Link read: the address and fingerprint are already filled in below.
-inicio_enlace_codigo = Short code: also type the server's address and fingerprint. Finding the server from the code alone comes later.
+inicio_enlace_codigo = Short code: the server is looked up on the relay {1}. The server's fingerprint comes from that relay.
+inicio_enlace_codigo_sin_relay = Short code: you have no saved relay. Also type the server's address and fingerprint.
+servidor_por_relay = via relay
+conectar_codigo_no_esta = That relay doesn't know this code. Check the letters or ask for a new invitation.
+conectar_sin_relay = The relay could not be used: it doesn't answer or its fingerprint is wrong.
 inicio_enlace_roto = This link is broken or points somewhere that isn't accepted, so it won't connect. Ask whoever invited you for a new one.
 inicio_enlace_otra_huella = The fingerprint you typed isn't the one in the link, so it won't connect. Paste the whole link again.
 inicio_otro_enlace = Another link arrived

@@ -21,6 +21,7 @@
 #include "common/protocol/mensajes.h"
 #include "common/protocol/negociacion.h"
 #include "common/protocol/pedidos.h"
+#include "common/protocol/relay.h"
 #include "common/protocol/transferencias.h"
 #include "common/utf.h"
 #include "common/version.h"
@@ -340,6 +341,24 @@ void probar_escritor(gsl::span<const std::uint8_t> entrada) {
   exigir(lector.terminado());
 }
 
+void probar_control_de_voz(gsl::span<const std::uint8_t> entrada) {
+  const auto separado = separar_numero(entrada);
+  if (!separado) {
+    return;
+  }
+  const auto control = leer_control_de_voz(separado->resto);
+  if (!control) {
+    exigir(entrada.size() != kBytesControlDeVoz || separado->resto[0] != 0 ||
+           (separado->resto[1] != static_cast<std::uint8_t>(TipoDeControlUdp::ida_y_vuelta) &&
+            separado->resto[1] != static_cast<std::uint8_t>(TipoDeControlUdp::eco)));
+    return;
+  }
+  exigir(entrada.size() == kBytesControlDeVoz);
+  exigir(control->tipo == TipoDeControlUdp::ida_y_vuelta || control->tipo == TipoDeControlUdp::eco);
+  const auto armado = armar_control_de_voz(separado->numero, *control);
+  exigir(std::equal(armado.begin(), armado.end(), entrada.begin(), entrada.end()));
+}
+
 std::unique_ptr<ventrik::cifrado::Inicio> cifrado_listo;
 
 }
@@ -364,5 +383,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
   }
   probar_lector(entrada);
   probar_escritor(entrada);
+  probar_control_de_voz(entrada);
   return 0;
 }

@@ -1,5 +1,7 @@
 #include "relay/voz.h"
 #include "relay/filtros.h"
+#include "common/cifrado/inicio.h"
+#include "common/cifrado/huella.h"
 #include "common/cifrado/secreto.h"
 #include <algorithm>
 #include <iterator>
@@ -87,7 +89,20 @@ Reenvio VozDelRelay::de_servidor(Camino& camino, Numero& numero,
 Reenvio VozDelRelay::de_persona(Numero& numero, const red::Direccion& origen,
                                 gsl::span<const std::uint8_t> datagrama, Instante ahora) {
   const auto separado = protocolo::separar_numero(datagrama);
-  if (!separado || !parece_dtls(separado->resto)) {
+  if (!separado) {
+    return Reenvio{};
+  }
+  if (const auto control_voz = protocolo::leer_control_de_voz(separado->resto)) {
+    if (control_voz->tipo == protocolo::TipoDeControlUdp::eco && numero.esperando_eco && numero.direccion &&
+        *numero.direccion == origen && ahora - numero.ida_en < kEsperaDeEco &&
+        cifrado::Huella(numero.ida) == cifrado::Huella(control_voz->valor)) {
+      numero.comprobada = true;
+      numero.esperando_eco = false;
+      cifrado::borrar(numero.ida);
+    }
+    return Reenvio{};
+  }
+  if (!parece_dtls(separado->resto)) {
     return Reenvio{};
   }
   Camino* destino = camino(numero.servidor);
@@ -97,12 +112,38 @@ Reenvio VozDelRelay::de_persona(Numero& numero, const red::Direccion& origen,
   if (!numero.direccion || *numero.direccion != origen) {
     numero.direccion = origen;
     numero.comprobada = red::misma_ip(origen, numero.ip_persona);
+    numero.esperando_eco = false;
     numero.recibidos = 0;
     numero.enviados = 0;
   }
   numero.recibidos += static_cast<std::uint64_t>(datagrama.size());
   numero.ultimo = ahora;
+  if (!numero.comprobada && datagrama.size() >= protocolo::kBytesControlDeVoz) {
+    const auto ida = comprobar(numero, separado->numero, origen, datagrama.size(), ahora);
+    if (ida.destino) {
+      return ida;
+    }
+  }
   return Reenvio{destino->confirmado, datagrama, numero.servidor, true};
+}
+
+Reenvio VozDelRelay::comprobar(Numero& numero, std::uint64_t cual, const red::Direccion& origen, std::size_t largo,
+                               Instante ahora) {
+  if (numero.esperando_eco && ahora - numero.ida_en < kEsperaDeEco) {
+    return Reenvio{};
+  }
+  if (cifrado::aleatorio(nullptr, numero.ida.data(), numero.ida.size()) != 0) {
+    return Reenvio{};
+  }
+  numero.ida_en = ahora;
+  numero.esperando_eco = true;
+  control_ = protocolo::armar_control_de_voz(
+      cual,
+      protocolo::ControlUdp{protocolo::TipoDeControlUdp::ida_y_vuelta, numero.ida});
+  if (control_.empty() || control_.size() > largo) {
+    return Reenvio{};
+  }
+  return Reenvio{origen, gsl::span<const std::uint8_t>(control_), numero.servidor, false};
 }
 
 }

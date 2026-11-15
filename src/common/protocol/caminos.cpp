@@ -470,4 +470,23 @@ bool es_direccion_aceptable(const red::Direccion& direccion, const ReglasDeEnlac
   return true;
 }
 
+std::vector<red::Direccion> direcciones_para_invitar(const std::vector<red::Placa>& placas, std::uint16_t puerto) {
+  std::vector<red::Direccion> resultado;
+  for (const auto& placa : placas) {
+    for (const auto& ip : placa.ips) {
+      if (ip.para_invitar) {
+        red::Direccion direccion = ip.red.direccion;
+        direccion.puerto = puerto;
+        bool repetida = std::any_of(resultado.begin(), resultado.end(), [&direccion](const red::Direccion& existente) {
+          return red::normalizada(existente) == red::normalizada(direccion);
+        });
+        if (!repetida) {
+          resultado.push_back(direccion);
+        }
+      }
+    }
+  }
+  return resultado;
+}
+
 }

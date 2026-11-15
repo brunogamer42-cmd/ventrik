@@ -550,7 +550,10 @@ TEST_CASE("Los mensajes de consultas del relay tienen bytes fijos y van y vuelve
   RelayAnotarCodigo anotar_codigo;
   anotar_codigo.huella_lenta = lleno_de(9);
   anotar_codigo.vence_ms = 0x10;
-  CHECK(ida_y_vuelta(anotar_codigo) == con(Bytes(32, 9), {0x10, 0, 0, 0, 0, 0, 0, 0}));
+  anotar_codigo.prueba = lleno_de(13);
+  Bytes bytes_anotar = con(Bytes(32, 9), {0x10, 0, 0, 0, 0, 0, 0, 0});
+  bytes_anotar.insert(bytes_anotar.end(), 32, 13);
+  CHECK(ida_y_vuelta(anotar_codigo) == bytes_anotar);
   RelayQuitarCodigo quitar;
   quitar.huella_lenta = lleno_de(10);
   CHECK(ida_y_vuelta(quitar) == Bytes(32, 10));
@@ -559,7 +562,10 @@ TEST_CASE("Los mensajes de consultas del relay tienen bytes fijos y van y vuelve
   CHECK(ida_y_vuelta(buscar) == Bytes(32, 11));
   RelayCodigo codigo;
   codigo.huella_servidor = lleno_de(12);
-  CHECK(ida_y_vuelta(codigo) == Bytes(32, 12));
+  codigo.prueba = lleno_de(14);
+  Bytes bytes_codigo = Bytes(32, 12);
+  bytes_codigo.insert(bytes_codigo.end(), 32, 14);
+  CHECK(ida_y_vuelta(codigo) == bytes_codigo);
 
   CHECK(ida_y_vuelta(RelayNegado{TipoMensaje::relay_anotar, MotivoRelay::prueba_de_trabajo}) == Bytes{0x5D, 0, 5});
   for (std::uint8_t motivo = 1; motivo <= 8; ++motivo) {
@@ -575,4 +581,39 @@ TEST_CASE("Los mensajes de consultas del relay tienen bytes fijos y van y vuelve
   CHECK_FALSE(se_escribe(RelayNegado{TipoMensaje::presentarse, MotivoRelay::lleno}));
   CHECK_FALSE(se_escribe(RelayNegado{TipoMensaje::relay_negado, MotivoRelay::lleno}));
   CHECK_FALSE(se_escribe(RelayNegado{TipoMensaje::relay_anotar, static_cast<MotivoRelay>(9)}));
+}
+
+TEST_CASE("Filtro6660 la prueba lenta mide 32 bytes y viaja al anotar y al encontrar un código") {
+  static_assert(kBytesPruebaLenta == 32, "prueba lenta de 32 bytes");
+  RelayAnotarCodigo anotar;
+  RelayCodigo codigo;
+  CHECK(anotar.prueba.size() == kBytesPruebaLenta);
+  CHECK(codigo.prueba.size() == kBytesPruebaLenta);
+  CHECK(std::all_of(anotar.prueba.begin(), anotar.prueba.end(), [](std::uint8_t b) { return b == 0; }));
+  CHECK(std::all_of(codigo.prueba.begin(), codigo.prueba.end(), [](std::uint8_t b) { return b == 0; }));
+}
+
+TEST_CASE("Filtro6661 anotar lleva 72 bytes y el código encontrado 64, y otro largo se rechaza") {
+  RelayAnotarCodigo anotar;
+  anotar.huella_lenta = lleno_de(1);
+  anotar.vence_ms = 0x0102030405060708u;
+  anotar.prueba = lleno_de(2);
+  const Bytes anotado = ida_y_vuelta(anotar);
+  REQUIRE(anotado.size() == 72);
+  CHECK(Bytes(anotado.begin() + 40, anotado.end()) == Bytes(32, 2));
+  const auto anotado_leido = leer_mensaje<RelayAnotarCodigo>(anotado);
+  REQUIRE(anotado_leido);
+  CHECK(anotado_leido->prueba == anotar.prueba);
+  CHECK(anotado_leido->vence_ms == anotar.vence_ms);
+  RelayCodigo codigo;
+  codigo.huella_servidor = lleno_de(3);
+  codigo.prueba = lleno_de(4);
+  const Bytes hallado = ida_y_vuelta(codigo);
+  REQUIRE(hallado.size() == 64);
+  const auto hallado_leido = leer_mensaje<RelayCodigo>(hallado);
+  REQUIRE(hallado_leido);
+  CHECK(hallado_leido->huella_servidor == codigo.huella_servidor);
+  CHECK(hallado_leido->prueba == codigo.prueba);
+  CHECK_FALSE(leer_mensaje<RelayAnotarCodigo>(Bytes(40, 1)));
+  CHECK_FALSE(leer_mensaje<RelayCodigo>(Bytes(32, 3)));
 }

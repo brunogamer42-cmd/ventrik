@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <algorithm>
 #include <array>
 #include <memory>
@@ -22,7 +23,6 @@
 namespace ventrik::servidor {
 struct OpcionesVoz {
   std::chrono::seconds rotacion{3600};
-  std::size_t pendientes_por_ip = 4;
   std::size_t pendientes_en_total = 64;
   std::chrono::seconds plazo_saludo{10};
   std::chrono::seconds sin_datos{60};
@@ -49,8 +49,8 @@ class Voz {
     return std::all_of(configs_.begin(), configs_.end(), [](const auto& config) { return config != nullptr; });
   }
   void ajustar(std::chrono::seconds rotacion, Algoritmo algoritmo, bool fija, Instante ahora);
-  std::optional<protocolo::ClaveVoz> alta(std::uint32_t id, IpDeTope ip, std::uint32_t canal,
-                                          Instante ahora, const Derivar& derivar);
+  std::optional<protocolo::ClaveVoz> alta(std::uint32_t id, std::uint32_t canal, Instante ahora, const Derivar& derivar);
+  std::uint64_t numero_de(std::uint32_t id) const;
   std::optional<protocolo::ClaveVoz> renovar(std::uint32_t id, Instante ahora,
                                              const Derivar& derivar);
   void mover(std::uint32_t id, std::uint32_t canal);
@@ -68,7 +68,7 @@ class Voz {
  private:
   struct Persona {
     std::uint32_t id = 0;
-    IpDeTope ip{};
+    std::uint64_t numero = 0;
     std::uint32_t canal = 0;
     std::uint8_t silencio = 0;
     std::vector<std::uint32_t> silenciados;
@@ -84,7 +84,11 @@ class Voz {
     Instante ultimo;
   };
   struct Pendiente {
+    Pendiente() = default;
+    Pendiente(const red::Direccion& origen, std::unique_ptr<cifrado::SesionTls>&& sesion, Instante limite)
+        : origen(origen), sesion(std::move(sesion)), limite(limite) {}
     red::Direccion origen;
+    std::uint64_t numero = 0;
     std::unique_ptr<cifrado::SesionTls> sesion;
     Instante limite;
   };
@@ -99,10 +103,17 @@ class Voz {
   std::optional<std::uint32_t> saludar(gsl::span<const std::uint8_t> datagrama,
                                        const red::Direccion& origen, Instante ahora);
   Persona* buscar(std::uint32_t id);
+  Persona* por_numero(std::uint64_t numero);
+  bool nuevo_numero(Persona& persona);
+  void reindexar();
+  void atender(Persona& persona, const red::Direccion& origen, gsl::span<const std::uint8_t> registro, Instante ahora);
+  std::optional<std::uint32_t> saludar(Persona& persona, gsl::span<const std::uint8_t> registro,
+                                       const red::Direccion& origen, Instante ahora);
   Instante proxima_rotacion(Instante ahora) const;
 
   OpcionesVoz opciones_;
   cifrado::EnviarDatagrama enviar_;
+  cifrado::EnviarDatagrama con_numero_;
   std::array<std::unique_ptr<cifrado::ConfigTls>, 3> configs_;
   std::size_t algoritmo_ = 0;
   bool fija_ = false;
@@ -111,6 +122,9 @@ class Voz {
   std::vector<Persona> personas_;
   std::vector<std::uint8_t> datagrama_;
   std::vector<Pendiente> pendientes_;
+  std::map<std::uint64_t, std::size_t> numeros_;
+  const Persona* en_curso_ = nullptr;
+  std::vector<std::uint8_t> salida_;
 };
 
 }

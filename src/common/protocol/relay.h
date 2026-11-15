@@ -53,6 +53,9 @@ struct ControlUdp {
 
 std::vector<std::uint8_t> armar_control_udp(const ControlUdp& control);
 std::optional<ControlUdp> leer_control_udp(gsl::span<const std::uint8_t> datos);
+constexpr std::size_t kBytesControlDeVoz = kBytesNumeroDeVoz + 2 + kBytesValorDeSaludo;
+std::vector<std::uint8_t> armar_control_de_voz(std::uint64_t numero, const ControlUdp& control);
+std::optional<ControlUdp> leer_control_de_voz(gsl::span<const std::uint8_t> resto);
 
 constexpr std::array<std::uint8_t, 4> kMarcaRedLocal = {'V', 'K', 'R', 'L'};
 constexpr std::uint8_t kVersionRedLocal = 1;
@@ -82,6 +85,7 @@ std::optional<RespuestaRedLocal> leer_respuesta(gsl::span<const std::uint8_t> da
 constexpr std::size_t kBytesDesafioRelay = 32;
 constexpr std::size_t kBytesTestigo = 32;
 constexpr std::size_t kBytesHuellaLenta = 32;
+constexpr std::size_t kBytesPruebaLenta = 32;
 constexpr std::uint8_t kDificultadMaxima = 24;
 constexpr char kEtiquetaAnotarse[] = "ventrik relay v1";
 
@@ -199,6 +203,7 @@ struct RelayAnotarCodigo {
   static constexpr TipoMensaje kTipo = TipoMensaje::relay_anotar_codigo;
   std::array<std::uint8_t, kBytesHuellaLenta> huella_lenta{};
   std::uint64_t vence_ms = 0;
+  std::array<std::uint8_t, kBytesPruebaLenta> prueba{};
 };
 
 struct RelayQuitarCodigo {
@@ -214,6 +219,7 @@ struct RelayBuscarCodigo {
 struct RelayCodigo {
   static constexpr TipoMensaje kTipo = TipoMensaje::relay_codigo;
   cifrado::Huella::Bytes huella_servidor{};
+  std::array<std::uint8_t, kBytesPruebaLenta> prueba{};
 };
 
 struct RelayNegado {

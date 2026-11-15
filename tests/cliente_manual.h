@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gsl/gsl>
@@ -27,7 +28,9 @@ class ClienteManual {
  public:
   explicit ClienteManual(const ServidorDePrueba& servidor) : ClienteManual(servidor, servidor.direccion()) {}
   ClienteManual(const ServidorDePrueba& servidor, const ventrik::red::Direccion& destino)
-      : config_(ventrik::cifrado::ConfigTls::para_programa()), canal_(ventrik::red::conectar(destino, 2s)) {
+      : ClienteManual(servidor, ventrik::red::conectar(destino, 2s)) {}
+  ClienteManual(const ServidorDePrueba& servidor, ventrik::red::Socket canal)
+      : config_(ventrik::cifrado::ConfigTls::para_programa()), canal_(std::move(canal)) {
     REQUIRE(config_);
     REQUIRE(canal_.valido());
     tls_ = std::make_unique<ventrik::cifrado::SesionTls>(*config_, canal_.get());
@@ -151,6 +154,10 @@ class ClienteManual {
       leer(std::chrono::duration_cast<std::chrono::milliseconds>(hasta - std::chrono::steady_clock::now()));
     }
     return cortada_;
+  }
+
+  bool exportar(gsl::span<const std::uint8_t> contexto, gsl::span<std::uint8_t> salida) {
+    return tls_->exportar(contexto, salida);
   }
 
  private:

@@ -1398,7 +1398,10 @@ class Dibujo {
     const float medio = arriba + px(medida::alto_estado) / 2;
     dibujo.AddRectFilled(ImVec2(px(12), medio - px(4.5f)), ImVec2(px(21), medio + px(4.5f)), tono(color::verde));
     float x = escribir_en(px(27), medio, t(Clave::servidor_conectado), color::texto) + px(24);
-    x = escribir_en(x, medio, pantalla_.direccion, color::texto2) + px(24);
+    x = escribir_en(x, medio, pantalla_.direccion, color::texto2) + px(pantalla_.por_relay ? 8.0f : 24.0f);
+    if (pantalla_.por_relay) {
+      x = escribir_en(x, medio, t(Clave::servidor_por_relay), color::apagado) + px(24);
+    }
     const std::string& ping = guardar(pantalla_.textos.ping, sala_.ping() ? *sala_.ping() : 1ull << 32, [&] {
       return sala_.ping() ? con_datos(t(Clave::servidor_ping), {std::to_string(*sala_.ping())})
                           : std::string(t(Clave::servidor_sin_ping));

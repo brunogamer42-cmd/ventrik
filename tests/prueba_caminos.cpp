@@ -604,3 +604,22 @@ TEST_CASE("Una IPv6 que lleva una IPv4 adentro se juzga por esa IPv4, y fec0::/1
   CHECK_FALSE(es_direccion_aceptable(ip("[::1]"), nada));
   CHECK(es_direccion_aceptable(ip("[::1]"), esta_pc));
 }
+
+TEST_CASE("Direcciones para invitar en comun: solo las marcadas, con el puerto pedido y sin repetir") {
+  using ventrik::red::IpDePlaca;
+  using ventrik::red::Placa;
+  const auto dir = [](const char* texto) {
+    const auto direccion = ventrik::red::leer_direccion(texto);
+    REQUIRE(direccion);
+    return *direccion;
+  };
+  Placa comun;
+  comun.ips = {IpDePlaca{{dir("192.168.1.5:1"), 24}, true}, IpDePlaca{{dir("169.254.3.4:1"), 16}, false}};
+  Placa zerotier;
+  zerotier.tipo = ventrik::red::TipoDePlaca::zerotier;
+  zerotier.ips = {IpDePlaca{{dir("10.147.17.9:1"), 24}, true}, IpDePlaca{{dir("192.168.1.5:9"), 24}, true}};
+  const auto direcciones = ventrik::protocolo::direcciones_para_invitar({comun, zerotier}, 7712);
+  CHECK(direcciones == std::vector<ventrik::red::Direccion>{dir("192.168.1.5:7712"), dir("10.147.17.9:7712")});
+  CHECK(ventrik::protocolo::direcciones_para_invitar({}, 7712).empty());
+  CHECK(ventrik::protocolo::direcciones_para_invitar({Placa{}}, 7712).empty());
+}

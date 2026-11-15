@@ -67,6 +67,9 @@ class VozDelRelay {
     red::Direccion ip_persona;
     std::optional<red::Direccion> direccion;
     bool comprobada = false;
+    std::array<std::uint8_t, protocolo::kBytesValorDeSaludo> ida{};
+    Instante ida_en{};
+    bool esperando_eco = false;
     std::uint64_t recibidos = 0;
     std::uint64_t enviados = 0;
     Instante ultimo{};
@@ -77,11 +80,13 @@ class VozDelRelay {
   Reenvio de_servidor(Camino& camino, Numero& numero, gsl::span<const std::uint8_t> datagrama, Instante ahora);
   Reenvio de_persona(Numero& numero, const red::Direccion& origen, gsl::span<const std::uint8_t> datagrama,
                      Instante ahora);
+  Reenvio comprobar(Numero& numero, std::uint64_t cual, const red::Direccion& origen, std::size_t largo, Instante ahora);
 
   std::size_t por_servidor_;
   std::vector<std::unique_ptr<Camino>> caminos_;
   std::unordered_map<std::uint64_t, Numero> numeros_;
   std::array<std::uint8_t, 41> respuesta_{};
+  std::vector<std::uint8_t> control_;
 };
 
 }

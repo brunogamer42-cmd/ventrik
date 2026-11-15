@@ -142,6 +142,7 @@ add_library(ventrik_comun STATIC
   src/common/proceso.cpp
   src/common/protocol/bytes.cpp
   src/common/protocol/caminos.cpp
+  src/common/protocol/huella_lenta.cpp
   src/common/protocol/enlaces.cpp
   src/common/protocol/marcos.cpp
   src/common/protocol/mensajes.cpp
@@ -150,6 +151,7 @@ add_library(ventrik_comun STATIC
   src/common/protocol/pedidos.cpp
   src/common/protocol/pedidos_de_red.cpp
   src/common/protocol/relay.cpp
+  src/relay/consulta.cpp
   src/common/protocol/relay_mensajes.cpp
   src/common/protocol/transferencias.cpp
   src/common/antivirus/base.cpp
@@ -201,12 +203,12 @@ if(VENTRIK_VERSION STREQUAL "fuzzing")
   target_sources(fuzz_respaldo PRIVATE src/server/almacen.cpp src/server/base.cpp src/server/contrasena.cpp src/server/mudanza.cpp src/server/respaldo.cpp)
   target_link_libraries(fuzz_base PRIVATE sqlite)
   target_link_libraries(fuzz_respaldo PRIVATE sqlite)
-  target_sources(fuzz_voz_servidor PRIVATE src/server/proteccion.cpp src/server/voz.cpp)
+  target_sources(fuzz_voz_servidor PRIVATE src/server/proteccion.cpp src/server/voz.cpp src/server/voz_numeros.cpp)
   target_sources(fuzz_upnp PRIVATE src/server/upnp.cpp)
   target_sources(fuzz_red_local PRIVATE src/server/proteccion.cpp src/client/red_local.cpp src/client/guardados.cpp
                  src/client/silencios.cpp)
   target_sources(fuzz_relay PRIVATE src/relay/opciones.cpp src/relay/filtros.cpp src/relay/enchufes.cpp src/relay/registro_relay.cpp
-                 src/relay/consulta.cpp src/relay/anotar.cpp src/relay/servidores.cpp src/relay/servidores_lista.cpp src/relay/codigos.cpp
+                 src/relay/anotar.cpp src/relay/servidores.cpp src/relay/servidores_lista.cpp src/relay/codigos.cpp
                  src/relay/voz.cpp src/relay/voz_caminos.cpp src/relay/puentes.cpp src/relay/puentes_admitir.cpp src/relay/bombeo.cpp
                  src/relay/prueba.cpp src/relay/prueba_avanzar.cpp src/relay/consultas.cpp src/relay/consultas_programa.cpp
                  src/relay/consultas_servidor.cpp src/relay/consultas_anotar.cpp src/relay/consultas_aviso.cpp
@@ -228,8 +230,8 @@ endif()
 add_library(ventrik_servidor_base STATIC
   src/server/almacen.cpp src/server/base.cpp src/server/base_red.cpp src/server/base_upnp.cpp src/server/base_invitaciones.cpp src/server/base_invitaciones_uso.cpp src/server/comprobador.cpp src/server/contrasena.cpp src/server/crear.cpp src/server/invitaciones.cpp src/server/permisos.cpp
   src/server/mudanza.cpp src/server/proteccion.cpp src/server/registro.cpp src/server/respaldo.cpp
-  src/server/servidor.cpp src/server/servidor_red.cpp src/server/voz.cpp src/server/archivos.cpp src/server/puesto_base.cpp
-  src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp src/server/upnp.cpp src/server/prueba_de_puerto.cpp src/server/firewall.cpp)
+  src/server/servidor.cpp src/server/servidor_red.cpp src/server/voz.cpp src/server/voz_numeros.cpp src/server/archivos.cpp src/server/puesto_base.cpp
+  src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp src/server/upnp.cpp src/server/prueba_de_puerto.cpp src/server/puente_anotar.cpp src/server/puente_eleccion.cpp src/server/puente_consulta.cpp src/server/puente_consulta_leer.cpp src/server/puente_datos.cpp src/server/puente_relay_personas.cpp src/server/puente_relay.cpp src/server/puente_relay_avisos.cpp src/server/servidor_relay.cpp src/server/firewall.cpp)
 target_link_libraries(ventrik_servidor_base PUBLIC ventrik_comun sqlite miniupnpc ole32 oleaut32)
 target_compile_definitions(ventrik_servidor_base PRIVATE FD_SETSIZE=1024)
 
@@ -251,7 +253,7 @@ target_link_options(ventrik_carga_diferida INTERFACE /IGNORE:4199)
 
 add_library(ventrik_cliente_base STATIC
   src/client/arranque.cpp src/client/audio.cpp src/client/avisos.cpp src/client/buffer_voz.cpp src/client/canal_voz.cpp
-  src/client/conexion.cpp src/client/cuando_suena.cpp src/client/invitacion.cpp src/client/prueba_de_audio.cpp
+  src/client/conexion.cpp src/client/conexion_relay.cpp src/client/relay_elegido.cpp src/client/codigo_por_relay.cpp src/client/cuando_suena.cpp src/client/invitacion.cpp src/client/prueba_de_audio.cpp
   src/client/diagnostico.cpp src/client/guardados.cpp src/client/horas.cpp src/client/limpieza.cpp src/client/mi_identidad.cpp
   src/client/mis_servidores.cpp
   src/client/motor_voz.cpp src/client/paquete_de_sonidos.cpp src/client/sala.cpp src/client/salida_de_windows.cpp
@@ -278,7 +280,7 @@ add_executable(ventrik_servidor src/server/main.cpp)
 target_link_libraries(ventrik_servidor PRIVATE ventrik_servidor_base ventrik_carga_diferida)
 
 add_library(ventrik_relay_base STATIC
-  src/relay/opciones.cpp src/relay/filtros.cpp src/relay/enchufes.cpp src/relay/registro_relay.cpp src/relay/consulta.cpp src/relay/anotar.cpp src/relay/servidores.cpp src/relay/codigos.cpp src/relay/voz.cpp src/relay/voz_caminos.cpp src/relay/puentes.cpp src/relay/bombeo.cpp src/relay/prueba.cpp src/relay/prueba_avanzar.cpp src/relay/consultas.cpp src/relay/consultas_programa.cpp src/relay/consultas_servidor.cpp src/relay/consultas_anotar.cpp src/relay/relay.cpp src/relay/relay_aceptar.cpp src/relay/relay_puentes.cpp src/relay/servidores_lista.cpp src/relay/relay_armar.cpp src/relay/relay_vencer.cpp src/relay/puentes_admitir.cpp src/relay/consultas_aviso.cpp src/relay/arranque.cpp)
+  src/relay/opciones.cpp src/relay/filtros.cpp src/relay/enchufes.cpp src/relay/registro_relay.cpp src/relay/anotar.cpp src/relay/servidores.cpp src/relay/codigos.cpp src/relay/voz.cpp src/relay/voz_caminos.cpp src/relay/puentes.cpp src/relay/bombeo.cpp src/relay/prueba.cpp src/relay/prueba_avanzar.cpp src/relay/consultas.cpp src/relay/consultas_programa.cpp src/relay/consultas_servidor.cpp src/relay/consultas_anotar.cpp src/relay/relay.cpp src/relay/relay_aceptar.cpp src/relay/relay_puentes.cpp src/relay/servidores_lista.cpp src/relay/relay_armar.cpp src/relay/relay_vencer.cpp src/relay/puentes_admitir.cpp src/relay/consultas_aviso.cpp src/relay/arranque.cpp)
 target_compile_definitions(ventrik_relay_base PUBLIC FD_SETSIZE=2048)
 target_link_libraries(ventrik_relay_base PUBLIC ventrik_servidor_base)
 
@@ -307,12 +309,17 @@ add_executable(ventrik_pruebas
   tests/prueba_base32.cpp
   tests/prueba_cadena.cpp
   tests/prueba_caminos.cpp
+  tests/prueba_huella_lenta.cpp
+  tests/prueba_puente.cpp
+  tests/prueba_servidor_relay.cpp
   tests/prueba_enlaces.cpp
   tests/prueba_combinaciones.cpp
   tests/prueba_conexion.cpp
+  tests/prueba_conexion_relay.cpp
   tests/prueba_conexion_invitacion.cpp
   tests/prueba_servidor_real_invitaciones.cpp
   tests/prueba_invitacion.cpp
+  tests/prueba_invitacion_relay.cpp
   tests/prueba_motivos_nuevos.cpp
   tests/prueba_config_seguridad.cpp
   tests/prueba_contrasena.cpp
@@ -347,9 +354,11 @@ add_executable(ventrik_pruebas
   tests/prueba_firewall_y_relay.cpp
   tests/prueba_opus.cpp
   tests/prueba_pantallas.cpp
+  tests/prueba_pantallas_relay.cpp
   tests/prueba_invitar.cpp
   tests/prueba_explorar.cpp
   tests/prueba_enlace_del_programa.cpp
+  tests/prueba_programa_relay.cpp
   tests/prueba_ventana_repintar.cpp
   tests/prueba_pedidos.cpp
   tests/prueba_pedidos_de_red.cpp
@@ -361,11 +370,15 @@ add_executable(ventrik_pruebas
   tests/prueba_relay.cpp
   tests/prueba_relay_formatos.cpp
   tests/prueba_relay_partes.cpp
+  tests/prueba_firmas_relay.cpp
+  tests/prueba_relay_elegido.cpp
+  tests/prueba_codigo_por_relay.cpp
   tests/prueba_transferencias.cpp
   tests/prueba_tipos.cpp
   tests/prueba_velocidad.cpp
   tests/prueba_almacen.cpp
   tests/prueba_archivos.cpp
+  tests/prueba_archivos_por_relay.cpp
   tests/prueba_qr.cpp
   tests/prueba_red.cpp
   tests/prueba_red_local.cpp

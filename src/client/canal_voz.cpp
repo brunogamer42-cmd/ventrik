@@ -29,7 +29,12 @@ std::uint64_t milisegundos(CanalVoz::Reloj::time_point momento) {
 }
 
 CanalVoz::CanalVoz(const red::Direccion& servidor, PuenteVoz& puente, std::optional<red::Direccion> origen)
-    : servidor_(servidor), origen_(origen), puente_(puente) {}
+    : servidor_(servidor), origen_(origen), puente_(puente),
+      enviar_([this](const red::Direccion& destino, gsl::span<const std::uint8_t> registro) {
+        if (clave_ && protocolo::poner_numero(clave_->numero, registro, salida_)) {
+          red::enviar_a(socket_, destino, salida_);
+        }
+      }) {}
 
 void CanalVoz::clave(const protocolo::ClaveVoz& nueva, cifrado::Secreto secreto) {
   sesion_.reset();
@@ -38,6 +43,10 @@ void CanalVoz::clave(const protocolo::ClaveVoz& nueva, cifrado::Secreto secreto)
   lista_ = false;
   espera_ = kPrimeraEspera;
   reintentar_en_ = {};
+  if (nueva.numero == protocolo::kSinNumero) {
+    clave_.reset();
+    puente_.cambiar(puente_.estado, EstadoVoz::sin_conexion);
+  }
 }
 
 std::chrono::milliseconds CanalVoz::hasta_lo_proximo(Reloj::time_point ahora) const {
@@ -67,25 +76,17 @@ void CanalVoz::atender(Reloj::time_point ahora) {
   if (clave_ && !sesion_ && ahora >= reintentar_en_) {
     empezar(ahora);
   }
+  if (sesion_) {
+    escuchar(ahora);
+  }
   if (sesion_ && !lista_) {
-    const auto paso = sesion_->apreton();
-    if (paso == cifrado::Paso::listo) {
-      lista_ = true;
-      puente_.cambiar(puente_.estado, EstadoVoz::lista);
-      ultimo_dato_ = ahora;
-      ultimo_ping_ = ahora - cada_ping();
-      espera_ = kPrimeraEspera;
-    } else if (paso == cifrado::Paso::error || paso == cifrado::Paso::cerrado ||
-               ahora - inicio_saludo_ > kPlazoSaludo) {
-      fallar(ahora);
-    }
+    apretar(ahora);
   }
   if (!lista_) {
     while (puente_.subida.sacar(paquete)) {
     }
     return;
   }
-  leer(ahora);
   while (lista_ && puente_.subida.sacar(paquete)) {
     subida_.medio.flujo = paquete.flujo;
     subida_.medio.numero = paquete.numero;
@@ -103,6 +104,53 @@ void CanalVoz::atender(Reloj::time_point ahora) {
   }
 }
 
+void CanalVoz::apretar(Reloj::time_point ahora) {
+  const auto paso = sesion_->apreton();
+  if (paso == cifrado::Paso::listo) {
+    lista_ = true;
+    puente_.cambiar(puente_.estado, EstadoVoz::lista);
+    ultimo_dato_ = ahora;
+    ultimo_ping_ = ahora - cada_ping();
+    espera_ = kPrimeraEspera;
+  } else if (paso == cifrado::Paso::error || paso == cifrado::Paso::cerrado ||
+             ahora - inicio_saludo_ > kPlazoSaludo) {
+    fallar(ahora);
+  }
+}
+
+void CanalVoz::escuchar(Reloj::time_point ahora) {
+  std::array<std::uint8_t, protocolo::kMaximoDatagrama + 8> llegado{};
+  for (int vuelta = 0; vuelta < kLecturasPorVuelta && sesion_; ++vuelta) {
+    const auto recibido = red::recibir_de(socket_, llegado);
+    if (!recibido) {
+      return;
+    }
+    const auto separado = protocolo::separar_numero(gsl::span<const std::uint8_t>(llegado).first(recibido->largo));
+    if (!separado || separado->numero != clave_->numero || !(recibido->origen == servidor_)) {
+      continue;
+    }
+    if (const auto control = protocolo::leer_control_de_voz(separado->resto)) {
+      if (control->tipo == protocolo::TipoDeControlUdp::ida_y_vuelta) {
+        responder_control(*control);
+      }
+      continue;
+    }
+    sesion_->entregar(separado->resto);
+    if (lista_) {
+      leer(ahora);
+    } else {
+      apretar(ahora);
+    }
+  }
+}
+
+void CanalVoz::responder_control(const protocolo::ControlUdp& control) {
+  const auto eco = protocolo::armar_control_de_voz(clave_->numero, protocolo::ControlUdp{protocolo::TipoDeControlUdp::eco, control.valor});
+  if (!eco.empty()) {
+    red::enviar_a(socket_, servidor_, eco);
+  }
+}
+
 template <typename Mensaje>
 void CanalVoz::enviar(const Mensaje& mensaje) {
   std::size_t escritos = 0;
@@ -116,7 +164,7 @@ void CanalVoz::empezar(Reloj::time_point ahora) {
   socket_ = red::conectar_udp(servidor_, origen_ ? &*origen_ : nullptr);
   if (config_ && socket_.valido()) {
     prioridad_.marcar(socket_, servidor_);
-    sesion_ = std::make_unique<cifrado::SesionTls>(*config_, socket_.get());
+    sesion_ = std::make_unique<cifrado::SesionTls>(*config_, enviar_, servidor_);
   }
   if (!sesion_ || !sesion_->ok()) {
     fallar(ahora);

@@ -37,6 +37,11 @@ const std::string kSelectBuscarSecreto =
 const std::string kSelectBuscarCodigo =
     std::string("SELECT ") + kColumnas + " FROM invitaciones WHERE codigo = ?2 AND (" + kActiva + ")";
 
+const std::string kSelectHuellasLentas =
+    std::string("SELECT huella_lenta, prueba_lenta, vence FROM invitaciones WHERE length(huella_lenta) = 32 AND"
+                " length(prueba_lenta) = 32 AND (") +
+    kActiva + ") ORDER BY creada DESC, id DESC LIMIT ?2";
+
 std::optional<InvitacionGuardada> leida(Consulta& consulta) {
   const std::int64_t id = consulta.columna_entero(0);
   if (id < 1 || id > 4294967295ll) {
@@ -130,4 +135,36 @@ std::optional<InvitacionGuardada> Base::buscar_invitacion(const std::array<std::
   }
   return leida(consulta);
 }
+
+std::vector<HuellaLentaGuardada> Base::huellas_lentas(std::uint64_t ahora_ms) {
+  if (!es_su_hilo()) {
+    return {};
+  }
+  const std::uint64_t a = std::min(ahora_ms, kMaximoMs);
+  Consulta consulta(base_, kSelectHuellasLentas.c_str());
+  consulta.entero(1, static_cast<std::int64_t>(a))
+      .entero(2, static_cast<std::int64_t>(protocolo::kMaximoInvitaciones));
+  std::vector<HuellaLentaGuardada> resultado;
+  int paso = SQLITE_ROW;
+  while ((paso = consulta.paso()) == SQLITE_ROW) {
+    HuellaLentaGuardada h;
+    if (!consulta.columna_bytes(0, h.huella_lenta)) {
+      continue;
+    }
+    if (!consulta.columna_bytes(1, h.prueba)) {
+      continue;
+    }
+    const std::int64_t vence = consulta.columna_entero(2);
+    if (vence < 0) {
+      continue;
+    }
+    h.vence_ms = static_cast<std::uint64_t>(vence);
+    resultado.push_back(std::move(h));
+  }
+  if (paso != SQLITE_DONE) {
+    return {};
+  }
+  return resultado;
+}
+
 }

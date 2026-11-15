@@ -227,6 +227,10 @@ SesionTls::~SesionTls() {
 }
 
 bool SesionTls::reiniciar(const red::Direccion& otro) {
+  return reiniciar(otro, 0);
+}
+
+bool SesionTls::reiniciar(const red::Direccion& otro, std::uint64_t numero) {
   if (!ok_) {
     return false;
   }
@@ -234,11 +238,14 @@ bool SesionTls::reiniciar(const red::Direccion& otro) {
   canal_.entrada = {};
   a_medias_ = 0;
   marca_ = 0;
-  std::array<unsigned char, 18> id{};
+  std::array<unsigned char, 26> id{};
   const auto clave = red::clave_de_ip(otro);
   std::copy(clave.begin(), clave.end(), id.begin());
   id[16] = static_cast<unsigned char>(otro.puerto >> 8);
   id[17] = static_cast<unsigned char>(otro.puerto);
+  for (std::size_t i = 0; i < 8u; ++i) {
+    id[18 + i] = static_cast<unsigned char>((numero >> (8u * i)) & 0xFFu);
+  }
   const bool servidor = mbedtls_ssl_conf_get_endpoint(mbedtls_ssl_context_get_config(&ssl_)) ==
                         MBEDTLS_SSL_IS_SERVER;
   return mbedtls_ssl_session_reset(&ssl_) == 0 &&

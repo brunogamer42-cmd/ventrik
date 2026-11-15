@@ -40,6 +40,7 @@ InvitacionLeida leer_invitacion(std::string_view texto, const protocolo::ReglasD
   if (auto* invitacion = std::get_if<protocolo::EnlaceDeInvitacion>(&*enlace)) {
     resultado.lectura = LecturaDeInvitacion::enlace;
     resultado.huella = invitacion->huella;
+    resultado.relay = invitacion->caminos.relay;
     for (const auto& camino : invitacion->caminos.directos) {
       if (camino.tipo != protocolo::TipoDeCamino::nombre) {
         resultado.direcciones.push_back(camino.direccion);
@@ -118,22 +119,7 @@ std::string enlace_para_compartir(const protocolo::SecretoInvitacion& secreto, c
   return protocolo::armar_enlace(enlace);
 }
 std::vector<red::Direccion> direcciones_para_invitar(const std::vector<red::Placa>& placas, std::uint16_t puerto) {
-  std::vector<red::Direccion> resultado;
-  for (const auto& placa : placas) {
-    for (const auto& ip : placa.ips) {
-      if (ip.para_invitar) {
-        red::Direccion direccion = ip.red.direccion;
-        direccion.puerto = puerto;
-        bool repetida = std::any_of(resultado.begin(), resultado.end(), [&direccion](const red::Direccion& existente) {
-          return red::normalizada(existente) == red::normalizada(direccion);
-        });
-        if (!repetida) {
-          resultado.push_back(direccion);
-        }
-      }
-    }
-  }
-  return resultado;
+  return protocolo::direcciones_para_invitar(placas, puerto);
 }
 
 }

@@ -4,12 +4,12 @@
 
 #include "common/cifrado/inicio.h"
 #include "common/pendiente.h"
+#include "common/protocol/relay.h"
 
 extern "C" {
 #include <mbedtls/constant_time.h>
 }
 
-VENTRIK_PENDIENTE("el UDP de la voz tiene que venir de la misma IP que el TCP: revisarlo con el relay (etapa 6)")
 VENTRIK_PENDIENTE("voz y saludos TLS en el mismo hilo de red: un hilo por nucleo en la etapa 8")
 
 namespace ventrik::servidor {
@@ -40,6 +40,11 @@ bool solo_datos_cifrados(gsl::span<const std::uint8_t> datagrama) {
 Voz::Voz(OpcionesVoz opciones, cifrado::EnviarDatagrama enviar)
     : opciones_(opciones),
       enviar_(std::move(enviar)),
+      con_numero_([this](const red::Direccion& destino, gsl::span<const std::uint8_t> registro) {
+        if (en_curso_ != nullptr && protocolo::poner_numero(en_curso_->numero, registro, salida_)) {
+          enviar_(destino, salida_);
+        }
+      }),
       cubeta_escucha_(opciones_.rafaga_escucha, opciones_.escucha_por_segundo) {
   for (std::size_t cual = 0; cual < configs_.size(); ++cual) {
     configs_[cual] = cifrado::ConfigTls::para_voz_servidor(
@@ -67,22 +72,6 @@ Instante Voz::proxima_rotacion(Instante ahora) const {
   cifrado::aleatorio(nullptr, &azar, 1);
   const auto periodo = std::chrono::duration_cast<std::chrono::milliseconds>(opciones_.rotacion);
   return ahora + periodo * 9 / 10 + periodo * azar / 1275;
-}
-
-std::optional<protocolo::ClaveVoz> Voz::alta(std::uint32_t id, IpDeTope ip,
-                                             std::uint32_t canal, Instante ahora,
-                                             const Derivar& derivar) {
-  baja(id);
-  Persona persona;
-  persona.id = id;
-  persona.ip = ip;
-  persona.canal = canal;
-  persona.saludos = Cubeta(opciones_.rafaga_saludos_por_ip, opciones_.saludos_por_segundo_por_ip, ahora);
-  const auto clave = nueva_clave(persona, ahora, derivar);
-  if (clave) {
-    personas_.push_back(std::move(persona));
-  }
-  return clave;
 }
 
 std::optional<protocolo::ClaveVoz> Voz::renovar(std::uint32_t id, Instante ahora,
@@ -120,39 +109,43 @@ void Voz::susurros(std::uint32_t id, const Susurros& susurros) {
 }
 
 void Voz::baja(std::uint32_t id) {
+  const std::uint64_t numero = numero_de(id);
   personas_.erase(std::remove_if(personas_.begin(), personas_.end(),
                                  [id](const Persona& persona) { return persona.id == id; }),
                   personas_.end());
   pendientes_.erase(std::remove_if(pendientes_.begin(), pendientes_.end(),
-                                   [id](const Pendiente& pendiente) { return pendiente.sesion->marca() == id; }),
+                                   [numero](const Pendiente& pendiente) { return pendiente.numero == numero; }),
                     pendientes_.end());
+  reindexar();
 }
 
 std::optional<std::uint32_t> Voz::recibir(const red::Direccion& origen,
                                           gsl::span<const std::uint8_t> datagrama, Instante ahora) {
-  if (datagrama.empty() || datagrama.size() > protocolo::kMaximoDatagrama || !ok()) {
+  const auto separado = ok() ? protocolo::separar_numero(datagrama) : std::nullopt;
+  Persona* persona = separado ? por_numero(separado->numero) : nullptr;
+  if (persona == nullptr || separado->resto[0] == 0) {
     return std::nullopt;
   }
-  const auto propia = std::find_if(personas_.begin(), personas_.end(), [&](const Persona& persona) {
-    return persona.sesion && persona.direccion == origen;
+  const auto registro = separado->resto;
+  const bool saludando = std::any_of(pendientes_.begin(), pendientes_.end(), [&](const Pendiente& pendiente) {
+    return pendiente.numero == persona->numero && pendiente.origen == origen;
   });
-  const bool saludando =
-      std::any_of(pendientes_.begin(), pendientes_.end(),
-                  [&origen](const Pendiente& pendiente) { return pendiente.origen == origen; });
-  if (propia == personas_.end() || saludando || !solo_datos_cifrados(datagrama)) {
-    return saludar(datagrama, origen, ahora);
+  if (!persona->sesion || saludando || !solo_datos_cifrados(registro)) {
+    return saludar(*persona, registro, origen, ahora);
   }
-  if (propia->datagramas.tomar(ahora)) {
-    atender(*propia, datagrama, ahora);
+  if (persona->datagramas.tomar(ahora)) {
+    atender(*persona, origen, registro, ahora);
   }
   return std::nullopt;
 }
 
 std::vector<std::uint32_t> Voz::revisar(Instante ahora) {
   for (auto& pendiente : pendientes_) {
-    if (ahora >= pendiente.limite || pendiente.sesion->apreton() != cifrado::Paso::esperar_lectura) {
+    en_curso_ = por_numero(pendiente.numero);
+    if (en_curso_ == nullptr || ahora >= pendiente.limite || pendiente.sesion->apreton() != cifrado::Paso::esperar_lectura) {
       pendiente.sesion.reset();
     }
+    en_curso_ = nullptr;
   }
   pendientes_.erase(std::remove_if(pendientes_.begin(), pendientes_.end(),
                                    [](const Pendiente& pendiente) { return !pendiente.sesion; }),
@@ -183,32 +176,39 @@ std::optional<protocolo::ClaveVoz> Voz::nueva_clave(Persona& persona, Instante a
     return std::nullopt;
   }
   persona.rotar_en = proxima_rotacion(ahora);
-  return protocolo::ClaveVoz{persona.identidad, fija_};
+  return protocolo::ClaveVoz{persona.identidad, fija_, persona.numero};
 }
 
 gsl::span<const std::uint8_t> Voz::elegir(cifrado::SesionTls& sesion,
                                           gsl::span<const std::uint8_t> identidad) {
-  for (auto& persona : personas_) {
-    if (identidad.size() == persona.identidad.size() && persona.ip == ip_de_tope(sesion.otro_lado()) &&
-        mbedtls_ct_memcmp(persona.identidad.data(), identidad.data(), identidad.size()) == 0) {
-      sesion.marcar(persona.id);
-      return persona.clave.bytes();
-    }
+  Persona* persona = en_curso_ != nullptr ? por_numero(en_curso_->numero) : nullptr;
+  if (persona != nullptr && identidad.size() == persona->identidad.size() &&
+      mbedtls_ct_memcmp(persona->identidad.data(), identidad.data(), identidad.size()) == 0) {
+    sesion.marcar(persona->id);
+    return persona->clave.bytes();
   }
   return {};
 }
 
-void Voz::atender(Persona& persona, gsl::span<const std::uint8_t> datagrama, Instante ahora) {
-  persona.sesion->entregar(datagrama);
+void Voz::atender(Persona& persona, const red::Direccion& origen, gsl::span<const std::uint8_t> registro, Instante ahora) {
+  bool otro_origen = !(origen == persona.direccion);
+  persona.sesion->entregar(registro);
   std::array<std::uint8_t, protocolo::kMaximoDatagrama> leido{};
   for (int vuelta = 0; vuelta < kLecturasPorDatagrama; ++vuelta) {
     std::size_t largo = 0;
+    en_curso_ = &persona;
     const auto paso = persona.sesion->leer(leido, largo);
+    en_curso_ = nullptr;
     if (paso != cifrado::Paso::listo) {
-      if (paso != cifrado::Paso::esperar_lectura) {
+      if (paso != cifrado::Paso::esperar_lectura && !otro_origen) {
         persona.sesion.reset();
       }
       return;
+    }
+    if (otro_origen) {
+      persona.direccion = origen;
+      persona.sesion->cambiar_otro(origen);
+      otro_origen = false;
     }
     persona.ultimo = ahora;
     const auto marco = protocolo::separar_datagrama(gsl::span<const std::uint8_t>(leido).first(largo));
@@ -225,10 +225,16 @@ void Voz::atender(Persona& persona, gsl::span<const std::uint8_t> datagrama, Ins
       std::vector<std::uint8_t> respuesta;
       const auto ping = protocolo::leer_mensaje<protocolo::Ping>(marco->cuerpo);
       if (ping && protocolo::armar_datagrama(protocolo::Pong{ping->marca}, respuesta)) {
+        en_curso_ = &persona;
         escribir(*persona.sesion, respuesta);
+        en_curso_ = nullptr;
       }
     }
   }
+}
+
+void Voz::atender(Persona& persona, gsl::span<const std::uint8_t> datagrama, Instante ahora) {
+  atender(persona, persona.direccion, datagrama, ahora);
 }
 
 void Voz::reenviar(const Persona& hablante, protocolo::Medio medio) {
@@ -248,7 +254,9 @@ void Voz::reenviar(const Persona& hablante, protocolo::Medio medio) {
     if (oyente.id != hablante.id && le_llega(oyente) && oyente.sesion &&
         (oyente.silencio & protocolo::kSilencioAudio) == 0 &&
         !std::binary_search(oyente.silenciados.begin(), oyente.silenciados.end(), hablante.id)) {
+      en_curso_ = &oyente;
       escribir(*oyente.sesion, datagrama_);
+      en_curso_ = nullptr;
     }
   }
 }
@@ -258,57 +266,56 @@ void Voz::escribir(cifrado::SesionTls& sesion, const std::vector<std::uint8_t>& 
   sesion.escribir(datagrama, escritos);
 }
 
-std::optional<std::uint32_t> Voz::saludar(gsl::span<const std::uint8_t> datagrama,
+std::optional<std::uint32_t> Voz::saludar(Persona& persona, gsl::span<const std::uint8_t> registro,
                                           const red::Direccion& origen, Instante ahora) {
-  const IpDeTope ip = ip_de_tope(origen);
-  const auto de_la_ip = std::find_if(personas_.begin(), personas_.end(), [&ip](const Persona& persona) {
-    return persona.ip == ip;
-  });
-  if (de_la_ip == personas_.end() || !de_la_ip->saludos.tomar(ahora)) {
+  if (!persona.saludos.tomar(ahora)) {
     return std::nullopt;
   }
-  const auto pendiente =
-      std::find_if(pendientes_.begin(), pendientes_.end(),
-                   [&](const Pendiente& cual) { return cual.origen == origen; });
+  const auto pendiente = std::find_if(pendientes_.begin(), pendientes_.end(), [&](const Pendiente& cual) {
+    return cual.numero == persona.numero && cual.origen == origen;
+  });
   if (pendiente != pendientes_.end()) {
-    pendiente->sesion->entregar(datagrama);
+    pendiente->sesion->entregar(registro);
+    en_curso_ = &persona;
     const auto paso = pendiente->sesion->apreton();
+    en_curso_ = nullptr;
     if (paso == cifrado::Paso::esperar_lectura) {
       return std::nullopt;
     }
-    Persona* persona = paso == cifrado::Paso::listo ? buscar(pendiente->sesion->marca()) : nullptr;
     std::optional<std::uint32_t> atada;
-    if (persona != nullptr && persona->ip == ip) {
-      persona->sesion = std::move(pendiente->sesion);
-      persona->direccion = origen;
-      persona->paquetes = Cubeta(opciones_.rafaga_paquetes, opciones_.paquetes_por_segundo, ahora);
-      persona->datagramas =
-          Cubeta(opciones_.rafaga_datagramas, opciones_.datagramas_por_segundo, ahora);
-      persona->ultimo = ahora;
-      atada = persona->id;
+    if (paso == cifrado::Paso::listo && pendiente->sesion->marca() == persona.id) {
+      persona.sesion = std::move(pendiente->sesion);
+      persona.direccion = origen;
+      persona.paquetes = Cubeta(opciones_.rafaga_paquetes, opciones_.paquetes_por_segundo, ahora);
+      persona.datagramas = Cubeta(opciones_.rafaga_datagramas, opciones_.datagramas_por_segundo, ahora);
+      persona.ultimo = ahora;
+      atada = persona.id;
     }
     pendientes_.erase(pendiente);
     return atada;
   }
-  if (static_cast<std::size_t>(std::count_if(pendientes_.begin(), pendientes_.end(),
-                                              [&ip](const Pendiente& cual) {
-                                                return ip_de_tope(cual.origen) == ip;
-                                              })) >= opciones_.pendientes_por_ip ||
-      pendientes_.size() >= opciones_.pendientes_en_total || !cubeta_escucha_.tomar(ahora)) {
+  pendientes_.erase(std::remove_if(pendientes_.begin(), pendientes_.end(),
+                                   [&](const Pendiente& cual) { return cual.numero == persona.numero; }),
+                    pendientes_.end());
+  if (pendientes_.size() >= opciones_.pendientes_en_total || !cubeta_escucha_.tomar(ahora)) {
     return std::nullopt;
   }
   if (!escucha_) {
-    escucha_ = std::make_unique<cifrado::SesionTls>(*configs_[algoritmo_], enviar_, origen);
+    escucha_ = std::make_unique<cifrado::SesionTls>(*configs_[algoritmo_], con_numero_, origen);
   }
-  if (!escucha_->reiniciar(origen)) {
+  if (!escucha_->reiniciar(origen, persona.numero)) {
     escucha_.reset();
     return std::nullopt;
   }
   const auto antes = escucha_->datagramas_enviados();
-  escucha_->entregar(datagrama);
-  if (escucha_->apreton() == cifrado::Paso::esperar_lectura &&
-      escucha_->datagramas_enviados() > antes) {
-    pendientes_.push_back(Pendiente{origen, std::move(escucha_), ahora + opciones_.plazo_saludo});
+  escucha_->entregar(registro);
+  en_curso_ = &persona;
+  const auto paso = escucha_->apreton();
+  en_curso_ = nullptr;
+  if (paso == cifrado::Paso::esperar_lectura && escucha_->datagramas_enviados() > antes) {
+    Pendiente nuevo(origen, std::move(escucha_), ahora + opciones_.plazo_saludo);
+    nuevo.numero = persona.numero;
+    pendientes_.push_back(std::move(nuevo));
   }
   return std::nullopt;
 }

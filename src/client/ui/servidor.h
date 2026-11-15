@@ -94,6 +94,7 @@ struct PantallaServidor {
   Idioma idioma{};
   ImTextureID logo{};
   std::string direccion;
+  bool por_relay = false;
   std::string nombre_servidor;
   bool calidad_alta = true;
   bool hay_audio = true;

@@ -235,10 +235,19 @@ ResultadoConexion conectar(const red::Direccion& destino, const cifrado::Huella&
   }
   protocolo::Hola hola = opciones.hola;
   hola.funciones |= con_llave ? protocolo::kFuncionLlave : 0;
-  std::vector<red::Direccion> destinos{destino};
-  destinos.insert(destinos.end(), opciones.otras.begin(), opciones.otras.end());
-  auto ganado = red::conectar_a_alguna(destinos, opciones.tiempo_para_conectar, opciones.cancelar,
-                                       opciones.origen ? &*opciones.origen : nullptr);
+  std::optional<red::Conectado> ganado;
+  if (!opciones.sin_directos) {
+    std::vector<red::Direccion> destinos{destino};
+    destinos.insert(destinos.end(), opciones.otras.begin(), opciones.otras.end());
+    ganado = red::conectar_a_alguna(destinos, opciones.tiempo_para_conectar, opciones.cancelar,
+                                    opciones.origen ? &*opciones.origen : nullptr);
+  }
+  if (!ganado && opciones.relay) {
+    ganado = abrir_por_relay(*opciones.relay, huella, opciones);
+    if (ganado) {
+      resultado.por_relay = true;
+    }
+  }
   if (!ganado) {
     resultado.estado = EstadoConexion::sin_respuesta;
     return resultado;
@@ -386,8 +395,16 @@ std::unique_ptr<ConexionAbierta> abrir_conexion_de_archivos(const red::Direccion
                                                             const protocolo::Pase32& pase,
                                                             const OpcionesConexion& opciones,
                                                             std::uint8_t& pedazos_en_vuelo) {
-  red::Socket nuevo = red::conectar(destino, opciones.tiempo_para_conectar, opciones.cancelar,
-                                    opciones.origen ? &*opciones.origen : nullptr);
+  red::Socket nuevo;
+  if (opciones.relay && opciones.sin_directos) {
+    auto por_relay = abrir_por_relay(*opciones.relay, huella, opciones);
+    if (por_relay) {
+      nuevo = std::move(por_relay->socket);
+    }
+  } else {
+    nuevo = red::conectar(destino, opciones.tiempo_para_conectar, opciones.cancelar,
+                          opciones.origen ? &*opciones.origen : nullptr);
+  }
   if (!nuevo.valido()) {
     return nullptr;
   }

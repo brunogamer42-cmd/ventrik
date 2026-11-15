@@ -90,6 +90,8 @@ class SesionTls {
 
   void entregar(gsl::span<const std::uint8_t> datagrama) { canal_.entrada = datagrama; }
   bool reiniciar(const red::Direccion& otro);
+  bool reiniciar(const red::Direccion& otro, std::uint64_t numero);
+  void cambiar_otro(const red::Direccion& otro) { canal_.otro = otro; }
   bool exportar(gsl::span<const std::uint8_t> contexto, gsl::span<std::uint8_t> salida);
   bool valor_para_identidad(gsl::span<std::uint8_t> salida, bool para_llave = false);
   std::size_t datagramas_enviados() const { return canal_.enviados; }

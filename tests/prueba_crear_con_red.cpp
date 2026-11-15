@@ -13,6 +13,7 @@
 #include "common/cifrado/boveda.h"
 #include "common/cifrado/identidad.h"
 #include "common/protocol/hostear.h"
+#include "common/protocol/huella_lenta.h"
 #include "identidad_de_prueba.h"
 #include "server/base.h"
 #include "server/consulta.h"
@@ -79,7 +80,7 @@ ServidorNuevo servidor_nuevo() {
 PrimeraInvitacion primera_invitacion() {
   PrimeraInvitacion invitacion;
   invitacion.secreto.fill(0x31);
-  invitacion.codigo = {'H', 'K', '4', 'T', 'Z', '9', 'W', 'C'};
+  invitacion.codigo = {'H', 'K', '4', 'T', 'Z', '7', 'W', 'C'};
   invitacion.opciones.vence = 1;
   invitacion.opciones.usos = 2;
   invitacion.opciones.temporal = true;
@@ -189,5 +190,55 @@ TEST_CASE("Crear sin invitación no guarda ninguna, y con la red o las opciones 
     rota.invitacion = invitacion;
     CHECK(ventrik::servidor::crear_servidor(raiz.ruta() + L"\\Opciones", rota, "General") == Creado::datos_rotos);
     CHECK_FALSE(existe(raiz.ruta() + L"\\Opciones"));
+  }
+}
+
+TEST_CASE("Filtro6675 primera invitacion: un codigo invalido no crea nada, y con relay la busqueda y la prueba quedan atadas a la huella del servidor") {
+  Carpeta raiz;
+  REQUIRE(ventrik::crear_carpetas(raiz.ruta()));
+  const auto relay = caminos_de_prueba::relay_de_prueba();
+  for (const std::uint8_t letra : {std::uint8_t{'9'}, std::uint8_t{'1'}, std::uint8_t{'a'}, std::uint8_t{0}}) {
+    auto rota = servidor_nuevo();
+    auto invitacion = primera_invitacion();
+    invitacion.codigo[5] = letra;
+    rota.invitacion = invitacion;
+    CHECK(ventrik::servidor::crear_servidor(raiz.ruta() + L"\\Codigo", rota, "General") == Creado::datos_rotos);
+    CHECK_FALSE(existe(raiz.ruta() + L"\\Codigo"));
+  }
+  {
+    auto nuevo = servidor_nuevo();
+    nuevo.red.usar_relay = true;
+    nuevo.red.relays = {relay};
+    auto invitacion = primera_invitacion();
+    invitacion.codigo[5] = '3';
+    nuevo.invitacion = invitacion;
+    const std::wstring carpeta = raiz.ruta() + L"\\Lenta";
+    REQUIRE(ventrik::servidor::crear_servidor(carpeta, nuevo, "General") == Creado::hecho);
+    auto cargada = ventrik::cifrado::cargar_o_crear_identidad(carpeta, std::nullopt, true);
+    REQUIRE(cargada.identidad);
+    const ventrik::cifrado::Huella::Bytes huella_servidor = cargada.identidad->huella().bytes();
+    ventrik::cifrado::Huella::Bytes otra_huella = huella_servidor;
+    otra_huella[0] ^= 1;
+    auto abierta = abrir(carpeta);
+    const auto lentas = abierta.base->huellas_lentas(ventrik::servidor::ahora_ms());
+    REQUIRE(lentas.size() == 1);
+    const auto lento = ventrik::protocolo::huella_lenta(invitacion.codigo);
+    REQUIRE(lento);
+    CHECK(lentas[0].huella_lenta == lento->busqueda);
+    CHECK(ventrik::protocolo::prueba_lenta_valida(*lento, huella_servidor, lentas[0].prueba));
+    CHECK_FALSE(ventrik::protocolo::prueba_lenta_valida(*lento, otra_huella, lentas[0].prueba));
+    CHECK(lentas[0].vence_ms != 0);
+  }
+  {
+    auto nuevo = servidor_nuevo();
+    auto invitacion = primera_invitacion();
+    invitacion.codigo[5] = '3';
+    nuevo.invitacion = invitacion;
+    const std::wstring carpeta = raiz.ruta() + L"\\SinRelay";
+    REQUIRE(ventrik::servidor::crear_servidor(carpeta, nuevo, "General") == Creado::hecho);
+    auto abierta = abrir(carpeta);
+    const auto ahora = ventrik::servidor::ahora_ms();
+    CHECK(abierta.base->invitaciones_activas(ahora) == 1);
+    CHECK(abierta.base->huellas_lentas(ahora).empty());
   }
 }

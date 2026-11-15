@@ -47,6 +47,7 @@ struct IUnknown;
 #include "client/motor_voz.h"
 #include "client/arranque.h"
 #include "client/prueba_de_audio.h"
+#include "client/relay_elegido.h"
 #include "client/sala.h"
 #include "client/salida_de_windows.h"
 #include "client/sesion.h"
@@ -276,7 +277,7 @@ class Programa {
     recordados_.reset();
     servidor_.protegido.id = 0;
     servidor_.protegido.en_cola.clear();
-    if (auto* guardado = sala_ ? cliente::buscar_guardado(guardados_, pendiente_.direccion) : nullptr) {
+    if (auto* guardado = sala_ ? cliente::buscar_guardado(guardados_, pendiente_.direccion, pendiente_.huella) : nullptr) {
       guardado->leidos = sala_->leidos();
       guardado->texto = sala_->ultimo_texto();
       if (const auto* canal = sala_->canal(servidor_.ultima_voz)) {
@@ -1103,7 +1104,7 @@ class Programa {
     if (const auto* nombre = std::get_if<protocolo::NombreServidor>(&novedad)) {
       servidor_.nombre_servidor = nombre->nombre;
       pendiente_.nombre_servidor = nombre->nombre;
-      if (auto* guardado = sala_ ? cliente::buscar_guardado(guardados_, pendiente_.direccion) : nullptr;
+      if (auto* guardado = sala_ ? cliente::buscar_guardado(guardados_, pendiente_.direccion, pendiente_.huella) : nullptr;
           guardado != nullptr && guardado->huella == pendiente_.huella && es_nombre_valido(nombre->nombre)) {
         guardado->nombre_servidor = nombre->nombre;
         guardar();
@@ -1184,7 +1185,8 @@ class Programa {
       probar(false, true);
     }
     if (pedido.avisos) {
-      cambiar_avisos(guardados_.servidores[pedido.avisos->first].direccion, std::move(pedido.avisos->second));
+      cambiar_avisos(guardados_.servidores[pedido.avisos->first].direccion, guardados_.servidores[pedido.avisos->first].huella,
+                     std::move(pedido.avisos->second));
     }
     if (pedido.probar_sonido) {
       sonar_ya(static_cast<cliente::Sonido>(*pedido.probar_sonido));
@@ -2042,7 +2044,7 @@ class Programa {
       }
       aplicar_audio();
       if (pedido.persona) {
-        if (auto* guardado = cliente::buscar_guardado(guardados_, pendiente_.direccion)) {
+        if (auto* guardado = cliente::buscar_guardado(guardados_, pendiente_.direccion, pendiente_.huella)) {
           cliente::ajustar_persona(guardado->personas, *pedido.persona);
         }
         aplicar_personas();
@@ -2052,7 +2054,7 @@ class Programa {
         avisos_.visto(canal);
       }
       if (pedido.avisos) {
-        cambiar_avisos(pendiente_.direccion, std::move(*pedido.avisos));
+        cambiar_avisos(pendiente_.direccion, pendiente_.huella, std::move(*pedido.avisos));
       }
       if (pedido.por_voz || pedido.silencio || pedido.guardar) {
         guardar();
@@ -2101,9 +2103,11 @@ class Programa {
       }
       return;
     }
+    pantalla_.relay_del_codigo = guardados_.relays.empty() ? std::string() : guardados_.relays.front().nombre;
     Pedido pedido = dibujar_inicio(pantalla_, guardados_);
     if (pedido.avisos) {
-      cambiar_avisos(guardados_.servidores[pedido.cual].direccion, std::move(*pedido.avisos));
+      cambiar_avisos(guardados_.servidores[pedido.cual].direccion, guardados_.servidores[pedido.cual].huella,
+                     std::move(*pedido.avisos));
     }
     if (pedido.guardar) {
       guardar();
@@ -2196,20 +2200,20 @@ class Programa {
 
   void ordenar(std::vector<cliente::Orden> ordenes) { sesion_->ordenar(std::move(ordenes)); }
 
-  void cambiar_avisos(red::Direccion direccion, cliente::AvisosDelServidor avisos) {
+  void cambiar_avisos(red::Direccion direccion, cifrado::Huella::Bytes huella, cliente::AvisosDelServidor avisos) {
     cliente::normalizar(avisos, cliente::ahora_ms());
-    if (auto* guardado = cliente::buscar_guardado(guardados_, direccion)) {
+    if (auto* guardado = cliente::buscar_guardado(guardados_, direccion, huella)) {
       guardado->avisos = avisos;
       sin_guardar_ = true;
     }
-    if (sala_ && direccion == pendiente_.direccion) {
+    if (sala_ && direccion == pendiente_.direccion && huella == pendiente_.huella) {
       avisos_.ajustes(avisos);
       servidor_.avisos = pendiente_.avisos = std::move(avisos);
     }
   }
 
   void aplicar_personas() {
-    const auto* guardado = cliente::buscar_guardado(guardados_, pendiente_.direccion);
+    const auto* guardado = cliente::buscar_guardado(guardados_, pendiente_.direccion, pendiente_.huella);
     servidor_.personas = guardado != nullptr ? guardado->personas : std::vector<cliente::PersonaGuardada>();
     const cliente::AjustesDeVoz ajustes = cliente::ajustes_de_voz(servidor_.personas, sala_->usuarios());
     if (motor_) {
@@ -2235,6 +2239,9 @@ class Programa {
     cliente::OpcionesHilo opciones;
     opciones.destino = por_donde_;
     opciones.huella = cifrado::Huella(pendiente_.huella);
+    if (servidor_.por_relay) {
+      opciones.relay = relay_usado_;
+    }
     opciones.motor.carpeta = carpeta_de_descargas();
     opciones.bajada_por_segundo = cliente::velocidad_de(guardados_, cliente::Ajuste::descargas_velocidad);
     opciones.subida_por_segundo = cliente::velocidad_de(guardados_, cliente::Ajuste::subidas_velocidad);
@@ -2360,7 +2367,7 @@ class Programa {
         !ventana_.situacion().dibuja() || sala_->chat().canal != mensaje.canal) {
       return;
     }
-    cliente::ServidorGuardado* guardado = cliente::buscar_guardado(guardados_, pendiente_.direccion);
+    cliente::ServidorGuardado* guardado = cliente::buscar_guardado(guardados_, pendiente_.direccion, pendiente_.huella);
     if (guardado == nullptr) {
       return;
     }
@@ -2597,10 +2604,15 @@ class Programa {
     const cliente::InvitacionLeida leida =
         cliente::leer_invitacion(pantalla_.enlace.data(), cliente::reglas_de_esta_pc());
     quien.invitacion = leida.uso;
+    const auto para_codigo = leida.lectura == cliente::LecturaDeInvitacion::codigo && !direccion && !huella
+                                 ? cliente::relay_para_codigo(guardados_)
+                                 : std::nullopt;
+    const auto relay = para_codigo ? para_codigo : leida.relay;
+    const bool solo_relay = !direccion && relay.has_value();
     const Clave problema = leida.lectura == cliente::LecturaDeInvitacion::ilegible ? Clave::inicio_enlace_roto
-                           : !direccion                          ? Clave::conectar_direccion_invalida
-                           : !huella                             ? Clave::conectar_huella_invalida
-                           : leida.huella && *leida.huella != huella->bytes() ? Clave::inicio_enlace_otra_huella
+                           : !direccion && !solo_relay           ? Clave::conectar_direccion_invalida
+                           : !huella && !para_codigo             ? Clave::conectar_huella_invalida
+                           : leida.huella && huella && *leida.huella != huella->bytes() ? Clave::inicio_enlace_otra_huella
                            : !es_nombre_valido(quien.nombre)   ? Clave::conectar_nombre_invalido
                            : con_codigo && !quien.codigo_dueno ? Clave::conectar_codigo_invalido
                                                                : Clave::titulo_ventana;
@@ -2618,7 +2630,10 @@ class Programa {
       mbedtls_platform_zeroize(pantalla_.contrasena.data(), pantalla_.contrasena.size());
       olvidar_lo_escrito();
     }
-    entrar(*direccion, *huella, std::move(quien), true);
+    relay_de_entrada_ = relay;
+    codigo_de_entrada_ = para_codigo ? std::optional<protocolo::CodigoCorto>(leida.uso->codigo) : std::nullopt;
+    entrar(direccion.value_or(red::Direccion{}), huella.value_or(cifrado::Huella(cifrado::Huella::Bytes{})),
+           std::move(quien), true);
   }
 
   void entrar_a(const cliente::ServidorGuardado& servidor) {
@@ -2646,6 +2661,8 @@ class Programa {
     }
     cerrar();
     reintentar_con_ = si_no_sigue;
+    const auto relay = std::exchange(relay_de_entrada_, std::nullopt);
+    const auto codigo = std::exchange(codigo_de_entrada_, std::nullopt);
     intento_con_codigo_ = quien.segundo_paso.has_value();
     quien.identidad = identidad_;
     quien.equipo = equipo_;
@@ -2663,9 +2680,13 @@ class Programa {
     pantalla_.intento = {direccion, desde_formulario, Fase::conectando, {}};
     pendiente_ = {red::normalizada(direccion), huella.bytes(), quien.nombre, 0, {}, 0};
     por_donde_ = pendiente_.direccion;
+    pendiente_.caminos.relay = relay;
     cliente::OpcionesSesion opciones;
-    if (const auto* guardado = cliente::buscar_guardado(guardados_, direccion);
-        guardado != nullptr && cliente::conoce_huella(*guardado, huella.bytes())) {
+    const cliente::ServidorGuardado* guardado = cliente::buscar_guardado(guardados_, direccion, huella.bytes());
+    if (guardado != nullptr && !cliente::conoce_huella(*guardado, huella.bytes())) {
+      guardado = nullptr;
+    }
+    if (guardado != nullptr) {
       pendiente_.huella = guardado->huella;
       pendiente_.atras = guardado->atras;
       opciones.conexion.original = cifrado::Huella(guardado->original);
@@ -2676,6 +2697,15 @@ class Programa {
           opciones.conexion.otras.push_back(camino.direccion);
         }
       }
+    }
+    opciones.conexion.relay = cliente::elegir_relay(guardados_, relay, guardado);
+    opciones.conexion.sin_directos =
+        direccion.puerto == 0 ||
+        (opciones.conexion.relay && red::normalizada(opciones.conexion.relay->direccion) == pendiente_.direccion);
+    relay_usado_ = codigo && relay ? std::optional<protocolo::Camino>(relay->camino) : opciones.conexion.relay;
+    if (codigo) {
+      opciones.buscar_codigo = codigo;
+      opciones.relay_del_codigo = relay;
     }
     opciones.conexion.atras = cliente::huellas_atras(pendiente_);
     opciones.al_haber_novedades = [this] { avisar(); };
@@ -2712,8 +2742,10 @@ class Programa {
       if (intento.estado == cliente::EstadoConexion::falta_contrasena ||
           intento.estado == cliente::EstadoConexion::contrasena_incorrecta ||
           intento.estado == cliente::EstadoConexion::esperar || intento.estado == cliente::EstadoConexion::ocupado) {
-        poner(pantalla_.direccion, red::a_texto(pendiente_.direccion));
-        poner(pantalla_.huella, cifrado::Huella(pendiente_.huella).a_texto());
+        if (pendiente_.direccion.puerto != 0) {
+          poner(pantalla_.direccion, red::a_texto(pendiente_.direccion));
+          poner(pantalla_.huella, cifrado::Huella(pendiente_.huella).a_texto());
+        }
         poner(pantalla_.nombre, pendiente_.nombre);
         pantalla_.enfocar_contrasena = true;
         pantalla_.intento.desde_formulario = true;
@@ -2722,7 +2754,14 @@ class Programa {
       return;
     }
     por_donde_ = intento.destino;
-    if (const auto* guardado = cliente::buscar_guardado(guardados_, pendiente_.direccion);
+    if (intento.huella_del_codigo) {
+      pendiente_.huella = *intento.huella_del_codigo;
+    }
+    if (pendiente_.direccion.puerto == 0) {
+      pendiente_.direccion = red::normalizada(intento.destino);
+    }
+    const auto relay = pendiente_.caminos.relay;
+    if (const auto* guardado = cliente::buscar_guardado(guardados_, pendiente_.direccion, pendiente_.huella);
         guardado != nullptr && guardado->huella == pendiente_.huella) {
       pendiente_.texto = guardado->texto;
       pendiente_.nombre_canal = guardado->nombre_canal;
@@ -2732,6 +2771,12 @@ class Programa {
       pendiente_.dia_de_bajadas = guardado->dia_de_bajadas;
       pendiente_.bajado_solo_hoy = guardado->bajado_solo_hoy;
       pendiente_.caminos = guardado->caminos;
+    }
+    if (relay) {
+      pendiente_.caminos.relay = relay;
+    }
+    if (pendiente_.caminos.relay) {
+      cliente::recordar_relay(guardados_, *pendiente_.caminos.relay);
     }
     if (canal_del_aviso_ != 0) {
       pendiente_.texto = std::exchange(canal_del_aviso_, 0);
@@ -2746,7 +2791,8 @@ class Programa {
     pendiente_.ultima_vez_ms = cliente::ahora_ms();
     pendiente_.nombre_servidor = intento.presentado->servidor;
     guardados_.nombre = pendiente_.nombre;
-    if (cliente::recordar(guardados_, pendiente_)) {
+    if (cliente::recordar(guardados_, pendiente_,
+                          intento.por_relay && red::normalizada(intento.destino) == pendiente_.direccion)) {
       guardar();
     }
     pantalla_.codigo.fill('\0');
@@ -2758,6 +2804,7 @@ class Programa {
     servidor_.idioma = pantalla_.idioma;
     servidor_.logo = pantalla_.logo;
     servidor_.direccion = red::a_texto(pendiente_.direccion);
+    servidor_.por_relay = intento.por_relay;
     servidor_.nombre_servidor = intento.presentado->servidor;
     servidor_.calidad_alta = calidad_.frecuencia == cliente::Calidad{}.frecuencia;
     servidor_.tecla = guardados_.tecla_hablar;
@@ -2899,7 +2946,7 @@ class Programa {
       aplicar_susurros();
     }
     if (cliente::normalizar(servidor_.avisos, cliente::ahora_ms())) {
-      cambiar_avisos(pendiente_.direccion, servidor_.avisos);
+      cambiar_avisos(pendiente_.direccion, pendiente_.huella, servidor_.avisos);
     }
     const bool tenia_poca_memoria = std::exchange(poca_memoria_, queda_poca_memoria());
     if (poca_memoria_ && !tenia_poca_memoria) {
@@ -3094,6 +3141,9 @@ class Programa {
   std::wstring carpeta_config_;
   std::wstring configurar_al_entrar_;
   std::optional<cifrado::Huella::Bytes> reintentar_con_;
+  std::optional<protocolo::RelayConocido> relay_de_entrada_;
+  std::optional<protocolo::CodigoCorto> codigo_de_entrada_;
+  std::optional<protocolo::Camino> relay_usado_;
   std::wstring importado_;
   std::string aviso_importado_;
   std::optional<std::pair<std::uint64_t, Reloj::time_point>> hora_del_servidor_;

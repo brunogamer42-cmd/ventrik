@@ -684,6 +684,10 @@ bool HiloDeArchivos::conectar(const protocolo::Pase32& pase) {
   opciones.tiempo_para_conectar = opciones_.tiempo_para_conectar;
   opciones.tiempo_para_saludar = opciones_.tiempo_para_saludar;
   opciones.cancelar = &cancelar_.socket();
+  if (opciones_.relay) {
+    opciones.relay = *opciones_.relay;
+    opciones.sin_directos = true;
+  }
   std::uint8_t en_vuelo = 0;
   conexion_ = abrir_conexion_de_archivos(opciones_.destino, opciones_.huella, pase, opciones, en_vuelo);
   if (!conexion_) {

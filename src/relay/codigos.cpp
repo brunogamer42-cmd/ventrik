@@ -30,6 +30,7 @@ bool Codigos::anotar(std::uint32_t servidor, const protocolo::RelayAnotarCodigo&
       return false;
     }
     it->second.vence_ms = vence;
+    it->second.prueba = pedido.prueba;
     return true;
   }
   const auto en_servidor = std::count_if(
@@ -39,7 +40,7 @@ bool Codigos::anotar(std::uint32_t servidor, const protocolo::RelayAnotarCodigo&
   if (static_cast<std::size_t>(en_servidor) >= por_servidor_ || codigos_.size() >= en_total_) {
     return false;
   }
-  codigos_.emplace(pedido.huella_lenta, Codigo{servidor, vence});
+  codigos_.emplace(pedido.huella_lenta, Codigo{servidor, vence, pedido.prueba});
   return true;
 }
 
@@ -67,6 +68,11 @@ std::optional<std::uint32_t> Codigos::buscar(const HuellaLenta& huella_lenta, st
     return std::nullopt;
   }
   return it->second.servidor;
+}
+
+PruebaLenta Codigos::prueba_de(const HuellaLenta& huella_lenta) const {
+  const auto it = codigos_.find(huella_lenta);
+  return it == codigos_.end() ? PruebaLenta{} : it->second.prueba;
 }
 
 }

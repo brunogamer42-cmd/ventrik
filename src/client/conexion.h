@@ -14,6 +14,7 @@
 #include "common/cifrado/codigo_dueno.h"
 #include "common/cifrado/huella.h"
 #include "common/cifrado/tls.h"
+#include "common/protocol/caminos.h"
 #include "common/protocol/marcos.h"
 #include "common/protocol/mensajes.h"
 #include "common/protocol/pedidos.h"
@@ -51,6 +52,8 @@ struct OpcionesConexion {
   std::vector<red::Direccion> otras;
   std::vector<cifrado::Huella> atras;
   std::optional<cifrado::Huella> original;
+  std::optional<protocolo::Camino> relay;
+  bool sin_directos = false;
 };
 
 enum class EstadoConexion {
@@ -86,6 +89,8 @@ enum class EstadoConexion {
   invitacion_vencida,
   invitacion_gastada,
   solo_con_invitacion,
+  codigo_no_esta,
+  sin_relay,
 };
 
 class ConexionAbierta {
@@ -123,6 +128,7 @@ struct ResultadoConexion {
   std::optional<cifrado::Huella> original;
   std::unique_ptr<ConexionAbierta> abierta;
   red::Direccion destino;
+  bool por_relay = false;
 };
 
 ResultadoConexion conectar(const red::Direccion& destino, const cifrado::Huella& huella,
@@ -132,6 +138,9 @@ std::unique_ptr<ConexionAbierta> abrir_conexion_de_archivos(const red::Direccion
                                                             const protocolo::Pase32& pase,
                                                             const OpcionesConexion& opciones,
                                                             std::uint8_t& pedazos_en_vuelo);
+
+std::optional<red::Conectado> abrir_por_relay(const protocolo::Camino& relay, const cifrado::Huella& huella,
+                                              const OpcionesConexion& opciones);
 
 void interpretar_presentacion(const protocolo::Marco& marco, ResultadoConexion& resultado);
 

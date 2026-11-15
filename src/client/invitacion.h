@@ -22,6 +22,7 @@ struct InvitacionLeida {
   std::vector<red::Direccion> direcciones;
   std::optional<cifrado::Huella::Bytes> huella;
   std::shared_ptr<const protocolo::UsarInvitacion> uso;
+  std::optional<protocolo::RelayConocido> relay;
 };
 
 protocolo::ReglasDeEnlace reglas_de_esta_pc();

@@ -9,6 +9,8 @@
 #include <gsl/gsl>
 #include <mbedtls/md.h>
 
+#include "common/protocol/huella_lenta.h"
+
 namespace ventrik::servidor {
 namespace {
 std::optional<HmacDeInvitacion> hmac_de_clase(const cifrado::Secreto& clave, std::uint8_t clase,
@@ -94,5 +96,22 @@ std::optional<InvitacionNueva> invitacion_nueva(const cifrado::Secreto& clave,
   nueva.temporal = opciones.temporal;
   nueva.un_solo_uso = opciones.un_solo_uso;
   return nueva;
+}
+
+void sumar_huella_lenta(InvitacionNueva& nueva, const protocolo::CodigoCorto& codigo, const protocolo::ConfigDeRed& red,
+                        const cifrado::Huella::Bytes& huella_servidor) {
+  if (!red.usar_relay || red.relays.empty()) {
+    return;
+  }
+  const auto lento = protocolo::huella_lenta(codigo);
+  if (!lento) {
+    return;
+  }
+  const auto prueba = protocolo::prueba_lenta(lento->clave, huella_servidor);
+  if (!prueba) {
+    return;
+  }
+  nueva.huella_lenta = lento->busqueda;
+  nueva.prueba_lenta = *prueba;
 }
 }

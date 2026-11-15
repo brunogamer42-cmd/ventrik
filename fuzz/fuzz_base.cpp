@@ -244,6 +244,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
   }
   const auto invitaciones = base->invitaciones(kAhora);
   exigir(invitaciones.size() <= ventrik::protocolo::kMaximoInvitaciones);
+  exigir(base->huellas_lentas(kAhora).size() <= ventrik::protocolo::kMaximoInvitaciones);
   for (const auto& invitacion : invitaciones) {
     exigir(invitacion.id > 0);
     base->anular_invitacion(invitacion.id, kAhora);
@@ -255,7 +256,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
   invitacion.codigo = std::array<std::uint8_t, 32>{};
   invitacion.creada_ms = kAhora;
   invitacion.usos_maximos = 2;
+  invitacion.huella_lenta = std::array<std::uint8_t, ventrik::protocolo::kBytesHuellaLenta>{};
+  invitacion.prueba_lenta.fill(3);
   base->crear_invitacion(invitacion, kAhora);
+  exigir(base->huellas_lentas(kAhora).size() <= ventrik::protocolo::kMaximoInvitaciones);
   base->buscar_invitacion(invitacion.secreto, false, kAhora);
   base->usar_invitacion(invitacion.secreto, false, {}, kAhora);
   base->usar_invitacion(*invitacion.codigo, true, {}, kAhora);

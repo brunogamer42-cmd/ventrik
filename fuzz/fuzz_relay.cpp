@@ -191,12 +191,14 @@ void probar_voz(gsl::span<const std::uint8_t> datos) {
   std::array<std::array<std::uint8_t, kBytesTestigo>, 2> testigos{};
   testigos[0].fill(1);
   testigos[1].fill(2);
-  const std::array<red::Direccion, 4> origenes{ip_local(1, 5000), ip_local(2, 5000), ip_local(3, 5000),
-                                               ip_local(4, 5000)};
-  std::array<bool, 4> mando{};
-  std::array<std::uint64_t, 4> recibido{};
-  std::array<std::uint64_t, 4> enviado{};
+  const std::array<red::Direccion, 6> origenes{ip_local(1, 5000), ip_local(2, 5000), ip_local(1, 6000),
+                                               ip_local(3, 5000), ip_local(4, 5000), ip_local(7, 5000)};
+  std::array<bool, 6> mando{};
+  std::array<bool, 6> con_eco{};
+  std::array<std::uint64_t, 6> recibido{};
+  std::array<std::uint64_t, 6> enviado{};
   std::vector<std::uint8_t> ultima_ida;
+  std::vector<std::uint8_t> ida_de_voz;
   relay::Instante ahora{std::chrono::hours(1)};
   while (lector.restante() > 0) {
     const std::uint8_t op = lector.leer_u8();
@@ -225,10 +227,10 @@ void probar_voz(gsl::span<const std::uint8_t> datos) {
         voz.vencer(ahora);
         break;
       default: {
-        const std::size_t cual = lector.leer_u8() % 4u;
+        const std::size_t cual = lector.leer_u8() % origenes.size();
         std::vector<std::uint8_t> datagrama;
         ControlUdp control;
-        switch ((op >> 5) % 5) {
+        switch ((op >> 5) % 7) {
           case 0:
             control.tipo = TipoDeControlUdp::testigo;
             std::copy(testigos[servidor - 1].begin(), testigos[servidor - 1].end(), control.valor.begin());
@@ -250,6 +252,18 @@ void probar_voz(gsl::span<const std::uint8_t> datos) {
             poner_numero(1u + lector.leer_u8() % 6u, resto, datagrama);
             break;
           }
+          case 5:
+          case 6:
+            datagrama = ida_de_voz;
+            if (datagrama.size() == kBytesControlDeVoz) {
+              datagrama[kBytesNumeroDeVoz + 1] = static_cast<std::uint8_t>(TipoDeControlUdp::eco);
+              if ((op >> 5) % 7 == 6) {
+                datagrama.back() ^= 1u;
+              } else {
+                con_eco[cual] = true;
+              }
+            }
+            break;
           default:
             datagrama = copiar(lector.leer_bytes(std::min<std::size_t>(lector.leer_u8() % 64, lector.restante())));
             break;
@@ -267,7 +281,13 @@ void probar_voz(gsl::span<const std::uint8_t> datos) {
         const auto destino = std::find(origenes.begin(), origenes.end(), *reenvio.destino);
         exigir(destino != origenes.end() && mando[static_cast<std::size_t>(destino - origenes.begin())]);
         if (!reenvio.es_voz) {
-          ultima_ida = copiar(reenvio.datos);
+          const auto de_voz = separar_numero(reenvio.datos);
+          if (de_voz && leer_control_de_voz(de_voz->resto)) {
+            exigir(*reenvio.destino == origen && reenvio.datos.size() <= datagrama.size());
+            ida_de_voz = copiar(reenvio.datos);
+          } else {
+            ultima_ida = copiar(reenvio.datos);
+          }
           break;
         }
         exigir(reenvio.datos.size() == datagrama.size());
@@ -275,7 +295,7 @@ void probar_voz(gsl::span<const std::uint8_t> datos) {
         if (de_servidor) {
           exigir(voz.camino_de(reenvio.servidor) == origen);
           enviado[d] += reenvio.datos.size();
-          exigir(d < 2 || enviado[d] <= recibido[d]);
+          exigir(d < 3 || con_eco[d] || enviado[d] <= recibido[d]);
         } else {
           exigir(voz.camino_de(reenvio.servidor) == *reenvio.destino);
           recibido[cual] += datagrama.size();
@@ -296,6 +316,7 @@ void probar_tabla(gsl::span<const std::uint8_t> datos) {
   relay::TablaDeServidores tabla(opciones, ahora);
   relay::Codigos codigos(3, 5);
   std::set<std::uint32_t> con_codigo;
+  std::map<std::uint8_t, relay::PruebaLenta> pruebas;
   std::uint32_t consulta = 0;
   while (lector.restante() > 0) {
     const std::uint8_t op = lector.leer_u8();
@@ -335,8 +356,10 @@ void probar_tabla(gsl::span<const std::uint8_t> datos) {
         RelayAnotarCodigo pedido;
         pedido.huella_lenta = lenta;
         pedido.vence_ms = lector.leer_u64();
+        pedido.prueba.fill(lector.leer_u8());
         if (codigos.anotar(servidor, pedido, milisegundos(ahora))) {
           con_codigo.insert(servidor);
+          pruebas[static_cast<std::uint8_t>(n % 8u)] = pedido.prueba;
         }
         break;
       }
@@ -350,6 +373,7 @@ void probar_tabla(gsl::span<const std::uint8_t> datos) {
       default:
         if (const auto encontrado = codigos.buscar(lenta, milisegundos(ahora))) {
           exigir(con_codigo.count(*encontrado) == 1);
+          exigir(codigos.prueba_de(lenta) == pruebas[static_cast<std::uint8_t>(n % 8u)]);
         }
         break;
     }

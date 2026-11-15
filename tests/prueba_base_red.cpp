@@ -36,6 +36,7 @@ static_assert(std::is_same_v<decltype(&Base::buscar_invitacion),
 static_assert(std::is_same_v<decltype(&Base::usar_invitacion),
                              ResultadoDeUso (Base::*)(const Hmac&, bool, const ClaveDeUsuario&, std::uint64_t)>);
 static_assert(std::is_same_v<decltype(&Base::borrar_invitaciones_vencidas), std::size_t (Base::*)(std::uint64_t)>);
+static_assert(std::is_same_v<decltype(&Base::huellas_lentas), std::vector<HuellaLentaGuardada> (Base::*)(std::uint64_t)>);
 static_assert(std::is_same_v<decltype(&Base::leer_config_de_red), std::optional<ConfigDeRed> (Base::*)()>);
 static_assert(std::is_same_v<decltype(&Base::guardar_config_de_red), bool (Base::*)(const ConfigDeRed&)>);
 static_assert(std::is_same_v<decltype(&Base::reenvios_upnp), std::vector<ReenvioUpnp> (Base::*)()>);
@@ -53,6 +54,10 @@ TEST_CASE("Las estructuras de las invitaciones y de UPnP de la base 9 arrancan e
   CHECK(nueva.creador == ClaveDeUsuario{});
   CHECK((nueva.creada_ms == 0 && nueva.vence_ms == 0 && nueva.usos_maximos == 0));
   CHECK_FALSE((nueva.sin_contrasena || nueva.temporal || nueva.un_solo_uso));
+  CHECK_FALSE(nueva.huella_lenta);
+  const HuellaLentaGuardada lenta;
+  CHECK(lenta.huella_lenta == std::array<std::uint8_t, ventrik::protocolo::kBytesHuellaLenta>{});
+  CHECK(lenta.vence_ms == 0);
   const InvitacionGuardada guardada;
   CHECK((guardada.id == 0 && guardada.usos == 0 && guardada.usos_maximos == 0));
   CHECK_FALSE(guardada.usada_por);
@@ -188,35 +193,35 @@ TEST_CASE("Una base 8 de verdad pasa a la 9 con las tablas de red y conserva tod
     CHECK(base->texto_guardado("nombre") == "Casa de Ana");
     CHECK(base->retencion() == Retencion::dias_30);
   }
-  CHECK(numero(archivo, "PRAGMA user_version") == 9);
+  CHECK(numero(archivo, "PRAGMA user_version") == 10);
   CHECK(numero(archivo, kTablasDeRed) == 5);
   {
     auto base = Base::abrir(archivo, "General");
     REQUIRE(base);
     CHECK(base->historial({kCanalGeneral, 0}, 65536).mensajes.size() == 1);
   }
-  CHECK(numero(archivo, "PRAGMA user_version") == 9);
+  CHECK(numero(archivo, "PRAGMA user_version") == 10);
   borrar_base_de_prueba(archivo);
 }
 
-TEST_CASE("Una base nueva nace en la 9 con las tablas de red, y una de la 10 no se abre") {
+TEST_CASE("Una base nueva nace en la 10 con las tablas de red, y una de la 11 no se abre") {
   const std::wstring archivo = archivo_de_prueba(L"nueva");
   borrar_base_de_prueba(archivo);
   {
     auto base = Base::abrir(archivo, "General");
     REQUIRE(base);
   }
-  CHECK(numero(archivo, "PRAGMA user_version") == 9);
+  CHECK(numero(archivo, "PRAGMA user_version") == 10);
   CHECK(numero(archivo, kTablasDeRed) == 5);
-  CHECK(numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('invitaciones')") == 12);
+  CHECK(numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('invitaciones')") == 14);
   CHECK(numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('usos_de_invitaciones')") == 3);
   CHECK(numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('reenvios_upnp')") == 5);
   CHECK(numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('relays')") == 2);
   CHECK(numero(archivo, "SELECT COUNT(*) FROM pragma_index_list('invitaciones') WHERE \"unique\" = 1") == 2);
   CHECK(numero(archivo, "SELECT COUNT(*) FROM pragma_index_list('reenvios_upnp') WHERE origin = 'pk'") == 1);
-  correr_sql(archivo, "PRAGMA user_version=10;");
+  correr_sql(archivo, "PRAGMA user_version=11;");
   CHECK_FALSE(Base::abrir(archivo, "General"));
-  CHECK(numero(archivo, "PRAGMA user_version") == 10);
+  CHECK(numero(archivo, "PRAGMA user_version") == 11);
   borrar_base_de_prueba(archivo);
 }
 
@@ -504,7 +509,7 @@ std::string fila(int id, const char* codigo, const char* creador, std::uint64_t 
   return "INSERT INTO invitaciones VALUES (" + std::to_string(id) + ", CAST(printf('%032d', " + std::to_string(id) +
          ") AS BLOB), " + codigo + ", " + creador + ", " + std::to_string(creada) + ", " + std::to_string(vence) +
          ", " + std::to_string(usos_maximos) + ", " + std::to_string(usos) + ", " + std::to_string(sin_contrasena) +
-         ", 0, 0, " + std::to_string(anulada) + ");";
+         ", 0, 0, " + std::to_string(anulada) + ", NULL, NULL);";
 }
 
 std::string uso(int invitacion, const char* nombre, std::uint64_t cuando) {
@@ -914,7 +919,7 @@ TEST_CASE("Una invitación con una fila que la lista descarta no se usa, y crear
                           fila(8, "NULL", "zeroblob(65)", kA - 3, 0, 70000, 0, 0, 0) +
                           fila(9, "NULL", "zeroblob(65)", kA - 2, 0, 2, -1, 0, 0) +
                           "INSERT INTO invitaciones VALUES (4294967301, CAST(printf('%032d', 55) AS BLOB), NULL,"
-                          " zeroblob(65), " + std::to_string(kA - 1) + ", 0, 0, 0, 0, 0, 0, 0);";
+                          " zeroblob(65), " + std::to_string(kA - 1) + ", 0, 0, 0, 0, 0, 0, 0, NULL, NULL);";
   correr_sql(archivo, sql.c_str());
   {
     auto base = Base::abrir(archivo, "General");
@@ -973,4 +978,111 @@ TEST_CASE("Si no se pueden contar las invitaciones activas, no se crea ninguna")
   }
   CHECK(numero(archivo, "SELECT COUNT(*) FROM invitaciones") == 0);
   borrar_base_de_prueba(archivo);
+}
+
+namespace {
+std::array<std::uint8_t, ventrik::protocolo::kBytesHuellaLenta> lenta_de(std::uint8_t semilla) {
+  std::array<std::uint8_t, ventrik::protocolo::kBytesHuellaLenta> lenta{};
+  lenta.fill(semilla);
+  return lenta;
+}
+
+InvitacionNueva lenta_nueva(std::uint8_t semilla, std::uint64_t creada, std::uint8_t relay, std::uint64_t vence = 0,
+                            std::uint16_t usos_maximos = 0) {
+  auto nueva = invitacion_de(semilla, creada, vence, usos_maximos);
+  nueva.huella_lenta = lenta_de(semilla);
+  nueva.prueba_lenta.fill(relay);
+  return nueva;
+}
+}
+
+TEST_CASE("Base huellas lentas: crear_invitacion guarda las dos columnas, y sin huella lenta quedan en NULL") {
+  const std::wstring archivo = archivo_de_prueba(L"lentas_guardadas");
+  borrar_base_de_prueba(archivo);
+  const std::uint64_t ahora = ahora_ms();
+  {
+    auto base = Base::abrir(archivo, "General");
+    REQUIRE(base);
+    CHECK(base->crear_invitacion(lenta_nueva(1, ahora, 7), ahora));
+    CHECK(base->crear_invitacion(invitacion_de(2, ahora), ahora));
+  }
+  CHECK(numero(archivo, "SELECT COUNT(*) FROM invitaciones") == 2);
+  CHECK(numero(archivo, "SELECT COUNT(*) FROM invitaciones WHERE hex(huella_lenta) = replace(hex(zeroblob(32)), '00', '01')"
+                        " AND hex(prueba_lenta) = replace(hex(zeroblob(32)), '00', '07')") == 1);
+  CHECK(numero(archivo, "SELECT COUNT(*) FROM invitaciones WHERE huella_lenta IS NULL AND prueba_lenta IS NULL") == 1);
+  borrar_base_de_prueba(archivo);
+}
+
+namespace {
+std::vector<std::uint8_t> semillas_de(const std::vector<HuellaLentaGuardada>& lista) {
+  std::vector<std::uint8_t> semillas;
+  for (const auto& guardada : lista) {
+    semillas.push_back(guardada.huella_lenta[0]);
+  }
+  return semillas;
+}
+}
+
+TEST_CASE("Filtro6670 huellas lentas: todas las activas con su prueba, de la más nueva a la más vieja, y desde otro hilo nada") {
+  auto base = en_memoria();
+  const std::uint64_t ahora = ahora_ms();
+  REQUIRE(base->crear_invitacion(lenta_nueva(1, ahora - 10, 7, ahora + kMsPorDia), ahora));
+  REQUIRE(base->crear_invitacion(lenta_nueva(2, ahora - 9, 7), ahora));
+  REQUIRE(base->crear_invitacion(lenta_nueva(3, ahora - 8, 8), ahora));
+  REQUIRE(base->crear_invitacion(invitacion_de(4, ahora - 7), ahora));
+  REQUIRE(base->crear_invitacion(lenta_nueva(5, ahora - 6, 7, ahora + 10), ahora));
+  const auto anulada = base->crear_invitacion(lenta_nueva(6, ahora - 5, 7), ahora);
+  REQUIRE(anulada);
+  REQUIRE(base->anular_invitacion(*anulada, ahora));
+  REQUIRE(base->crear_invitacion(lenta_nueva(9, ahora - 4, 7, 0, 1), ahora));
+  REQUIRE(base->usar_invitacion(hmac_de(9), false, clave_de(1), ahora).uso == UsoDeInvitacion::usada);
+  const auto lista = base->huellas_lentas(ahora);
+  CHECK(semillas_de(lista) == std::vector<std::uint8_t>{5, 3, 2, 1});
+  REQUIRE(lista.size() == 4);
+  CHECK(lista[0].huella_lenta == lenta_de(5));
+  CHECK(lista[0].prueba == lenta_de(7));
+  CHECK(lista[1].prueba == lenta_de(8));
+  CHECK(lista[0].vence_ms == ahora + 10);
+  CHECK(lista[1].vence_ms == 0);
+  CHECK(lista[3].vence_ms == ahora + kMsPorDia);
+  CHECK(semillas_de(base->huellas_lentas(ahora + 10)) == std::vector<std::uint8_t>{3, 2, 1});
+  std::vector<HuellaLentaGuardada> desde_otro_hilo(1);
+  std::thread otro([&] { desde_otro_hilo = base->huellas_lentas(ahora); });
+  otro.join();
+  CHECK(desde_otro_hilo.empty());
+  CHECK(base->huellas_lentas(ahora).size() == 4);
+}
+
+TEST_CASE("Base huellas lentas: salen 100 como mucho, y una huella de otro largo no sale ni ocupa lugar") {
+  const std::wstring archivo = archivo_de_prueba(L"lentas_tope");
+  borrar_base_de_prueba(archivo);
+  REQUIRE(Base::abrir(archivo, "General"));
+  correr_sql(archivo,
+             "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 105)"
+             " INSERT INTO invitaciones(secreto, creador, creada, vence, usos_maximos, sin_contrasena, temporal,"
+             " un_solo_uso, huella_lenta, prueba_lenta) SELECT randomblob(32), zeroblob(32), x, 1000000 + x, 0, 0, 0, 0,"
+             " randomblob(32), zeroblob(32) FROM n;"
+             "INSERT INTO invitaciones(secreto, creador, creada, vence, usos_maximos, sin_contrasena, temporal,"
+             " un_solo_uso, huella_lenta, prueba_lenta) VALUES (randomblob(32), zeroblob(32), 200, 0, 0, 0, 0, 0,"
+             " randomblob(31), zeroblob(32));"
+             "INSERT INTO invitaciones(secreto, creador, creada, vence, usos_maximos, sin_contrasena, temporal,"
+             " un_solo_uso, huella_lenta, prueba_lenta) VALUES (randomblob(32), zeroblob(32), 201, 0, 0, 0, 0, 0,"
+             " randomblob(32), randomblob(31));");
+  {
+    auto base = Base::abrir(archivo, "General");
+    REQUIRE(base);
+    const auto lista = base->huellas_lentas(1000);
+    REQUIRE(lista.size() == kMaximoInvitaciones);
+    CHECK(lista.front().vence_ms == 1000105);
+    CHECK(lista.back().vence_ms == 1000006);
+  }
+  borrar_base_de_prueba(archivo);
+}
+
+TEST_CASE("Filtro6667 la invitación nueva y la huella lenta guardada traen la prueba en cero") {
+  const InvitacionNueva nueva;
+  CHECK(nueva.prueba_lenta == std::array<std::uint8_t, ventrik::protocolo::kBytesPruebaLenta>{});
+  const HuellaLentaGuardada lenta;
+  CHECK(lenta.prueba == std::array<std::uint8_t, ventrik::protocolo::kBytesPruebaLenta>{});
+  CHECK(lenta.prueba.size() == 32);
 }

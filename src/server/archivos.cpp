@@ -370,7 +370,6 @@ bool Archivos::tomar_ordenes() {
     auto abierta = std::make_unique<Abierta>();
     abierta->id = id;
     abierta->control = entregada.control;
-    abierta->ip = ip_de_tope(entregada.origen);
     abierta->socket = std::move(entregada.socket);
     abierta->tls = std::move(entregada.tls);
     abierta->ensamblador = std::move(entregada.ensamblador);

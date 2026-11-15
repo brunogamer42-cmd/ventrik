@@ -3259,3 +3259,191 @@ TEST_CASE("Los arreglos del relay: un /48 no llena la tabla de pruebas de puerto
   CHECK(pruebas.pedir(1, ventrik::red::Direccion{0xCB007105u, 5000}, pedido, redes, numero, t0 + 60s) ==
         InicioDePrueba::numero);
 }
+
+TEST_CASE("Control de voz ida y eco: se arma, se lee y lo raro no pasa") {
+  using namespace ventrik::protocolo;
+  CHECK(kBytesControlDeVoz == 42);
+  ControlUdp ida;
+  ida.tipo = TipoDeControlUdp::ida_y_vuelta;
+  for (std::size_t i = 0; i < ida.valor.size(); ++i) {
+    ida.valor[i] = static_cast<std::uint8_t>(i + 7);
+  }
+  const auto armado = armar_control_de_voz(0x0102030405060708ULL, ida);
+  REQUIRE(armado.size() == kBytesControlDeVoz);
+  CHECK(armado[0] == 0x08);
+  CHECK(armado[7] == 0x01);
+  CHECK(armado[8] == 0);
+  CHECK(armado[9] == 2);
+  const auto separado = separar_numero(armado);
+  REQUIRE(separado);
+  CHECK(separado->numero == 0x0102030405060708ULL);
+  const auto leido = leer_control_de_voz(separado->resto);
+  REQUIRE(leido);
+  CHECK(leido->tipo == TipoDeControlUdp::ida_y_vuelta);
+  CHECK(leido->valor == ida.valor);
+
+  ControlUdp eco = ida;
+  eco.tipo = TipoDeControlUdp::eco;
+  const auto armado_eco = armar_control_de_voz(5, eco);
+  REQUIRE(armado_eco.size() == kBytesControlDeVoz);
+  const auto leido_eco = leer_control_de_voz(gsl::span<const std::uint8_t>(armado_eco).subspan(8));
+  REQUIRE(leido_eco);
+  CHECK(leido_eco->tipo == TipoDeControlUdp::eco);
+  CHECK(leido_eco->valor == ida.valor);
+
+  CHECK(armar_control_de_voz(0, ida).empty());
+  for (const auto tipo : {TipoDeControlUdp::testigo, TipoDeControlUdp::aviso, TipoDeControlUdp::prueba}) {
+    ControlUdp otro = ida;
+    otro.tipo = tipo;
+    CHECK(armar_control_de_voz(5, otro).empty());
+    auto cambiado = armado_eco;
+    cambiado[9] = static_cast<std::uint8_t>(tipo);
+    CHECK_FALSE(leer_control_de_voz(gsl::span<const std::uint8_t>(cambiado).subspan(8)));
+  }
+  const gsl::span<const std::uint8_t> resto = gsl::span<const std::uint8_t>(armado).subspan(8);
+  CHECK_FALSE(leer_control_de_voz(resto.first(33)));
+  auto largo = armado;
+  largo.push_back(0);
+  CHECK_FALSE(leer_control_de_voz(gsl::span<const std::uint8_t>(largo).subspan(8)));
+  auto sin_cero = armado;
+  sin_cero[8] = 23;
+  CHECK_FALSE(leer_control_de_voz(gsl::span<const std::uint8_t>(sin_cero).subspan(8)));
+  auto tipo_raro = armado;
+  tipo_raro[9] = 0;
+  CHECK_FALSE(leer_control_de_voz(gsl::span<const std::uint8_t>(tipo_raro).subspan(8)));
+  CHECK_FALSE(leer_control_de_voz({}));
+}
+
+TEST_CASE("Consulta con huella exigida: se confirma solo con la huella buena") {
+  using namespace std::chrono_literals;
+  using ventrik::relay::ConexionDeConsulta;
+  auto identidad = ventrik::cifrado::IdentidadServidor::crear_nueva();
+  auto otra = ventrik::cifrado::IdentidadServidor::crear_nueva();
+  REQUIRE(identidad);
+  REQUIRE(otra);
+  auto config_relay = ventrik::cifrado::ConfigTls::para_servidor(*identidad);
+  auto config_programa = ventrik::cifrado::ConfigTls::para_programa();
+  REQUIRE(config_relay);
+  REQUIRE(config_programa);
+  const ventrik::red::Direccion origen{0x7F000001, 50000};
+  for (const bool buena : {true, false}) {
+    CAPTURE(buena);
+    Par par = par_de_sockets();
+    ConexionDeConsulta relay(std::move(par.servidor), origen, *config_relay, ventrik::relay::Reloj::now() + 10s);
+    ConexionDeConsulta programa(std::move(par.cliente), origen, *config_programa, ventrik::relay::Reloj::now() + 10s);
+    REQUIRE(programa.exigir_huella(buena ? identidad->huella() : otra->huella()));
+    std::vector<ventrik::protocolo::Marco> marcos;
+    CHECK_FALSE(programa.huella_confirmada());
+    REQUIRE(hasta_que([&] {
+      relay.avanzar(ventrik::relay::Reloj::now(), marcos);
+      programa.avanzar(ventrik::relay::Reloj::now(), marcos);
+      return programa.cifrada();
+    }));
+    CHECK(marcos.empty());
+    CHECK(programa.huella_confirmada() == buena);
+  }
+  ConexionDeConsulta sin_socket(origen);
+  CHECK_FALSE(sin_socket.exigir_huella(identidad->huella()));
+  CHECK_FALSE(sin_socket.huella_confirmada());
+}
+
+TEST_CASE("Relay voz control por cambio de direccion: una ida por direccion nueva y solo el eco bueno la comprueba") {
+  using Alta = ventrik::relay::VozDelRelay::Alta;
+  using ventrik::protocolo::ControlUdp;
+  using ventrik::protocolo::TipoDeControlUdp;
+  using namespace std::chrono_literals;
+  const ventrik::relay::Instante t0 = ventrik::relay::Reloj::now();
+  const auto servidor = ipv4(0x0A000001u, 5000);
+  const auto persona_ip = ipv4(0xC0A80105u, 0);
+  const auto nueva = ipv4(0xC0A80177u, 43000);
+  const auto intrusa = ipv4(0xC0A80188u, 43000);
+  const auto valor_de = [](const ventrik::relay::Reenvio& reenvio, std::uint64_t numero) {
+    REQUIRE(reenvio.destino);
+    CHECK_FALSE(reenvio.es_voz);
+    REQUIRE(reenvio.datos.size() == ventrik::protocolo::kBytesControlDeVoz);
+    const auto separado = ventrik::protocolo::separar_numero(reenvio.datos);
+    REQUIRE(separado);
+    CHECK(separado->numero == numero);
+    const auto control = ventrik::protocolo::leer_control_de_voz(separado->resto);
+    REQUIRE(control);
+    CHECK(control->tipo == TipoDeControlUdp::ida_y_vuelta);
+    return control->valor;
+  };
+  const auto eco = [](std::uint64_t numero, const std::array<std::uint8_t, 32>& valor) {
+    return ventrik::protocolo::armar_control_de_voz(numero, ControlUdp{TipoDeControlUdp::eco, valor});
+  };
+  ventrik::relay::VozDelRelay voz;
+  voz.servidor_nuevo(1, lleno_de(1));
+  confirmar(voz, servidor, lleno_de(1), t0);
+  REQUIRE(voz.alta(1, 42, 5, persona_ip, t0) == Alta::hecha);
+  REQUIRE(voz.alta(1, 43, 5, persona_ip, t0) == Alta::hecha);
+
+  const auto chico = voz.recibir(nueva, voz_de(42, 9), t0);
+  REQUIRE(chico.destino);
+  CHECK(*chico.destino == servidor);
+  CHECK(chico.es_voz);
+  const auto de_nueva = voz_de(42, 40);
+  const auto ida = voz.recibir(nueva, de_nueva, t0);
+  CHECK(*ida.destino == nueva);
+  CHECK(ida.datos.size() <= de_nueva.size());
+  const auto valor = valor_de(ida, 42);
+  const auto segunda = voz.recibir(nueva, de_nueva, t0 + 1s);
+  REQUIRE(segunda.destino);
+  CHECK(*segunda.destino == servidor);
+  CHECK(segunda.es_voz);
+  CHECK_FALSE(voz.recibir(servidor, voz_de(42, 400), t0 + 1s).destino);
+
+  auto otro_valor = valor;
+  otro_valor[0] ^= 1;
+  CHECK_FALSE(voz.recibir(nueva, eco(42, otro_valor), t0 + 2s).destino);
+  CHECK_FALSE(voz.recibir(intrusa, eco(42, valor), t0 + 2s).destino);
+  CHECK_FALSE(voz.recibir(servidor, voz_de(42, 400), t0 + 2s).destino);
+  CHECK_FALSE(voz.recibir(nueva, eco(42, valor), t0 + 3s).destino);
+  for (int vez = 0; vez < 5; ++vez) {
+    const auto vuelta = voz.recibir(servidor, voz_de(42, 900), t0 + 3s);
+    REQUIRE(vuelta.destino);
+    CHECK(*vuelta.destino == nueva);
+    CHECK(vuelta.es_voz);
+  }
+  CHECK(valor_de(voz.recibir(intrusa, voz_de(42, 40), t0 + 4s), 42) != valor);
+  CHECK_FALSE(voz.recibir(servidor, voz_de(42, 400), t0 + 4s).destino);
+
+  const auto valor43 = valor_de(voz.recibir(nueva, voz_de(43, 40), t0), 43);
+  CHECK_FALSE(voz.recibir(nueva, eco(43, valor43), t0 + ventrik::relay::kEsperaDeEco).destino);
+  CHECK_FALSE(voz.recibir(servidor, voz_de(43, 400), t0 + ventrik::relay::kEsperaDeEco).destino);
+  valor_de(voz.recibir(nueva, voz_de(43, 40), t0 + ventrik::relay::kEsperaDeEco), 43);
+  const auto desde_puente = voz.recibir(ipv4(0xC0A80105u, 41000), voz_de(43, 40), t0 + 20s);
+  REQUIRE(desde_puente.destino);
+  CHECK(*desde_puente.destino == servidor);
+  CHECK(desde_puente.es_voz);
+  CHECK(voz.recibir(servidor, voz_de(43, 900), t0 + 20s).destino);
+}
+
+TEST_CASE("Filtro6662 el relay sabe devolver la prueba de un código") {
+  static_assert(std::is_same<decltype(std::declval<const ventrik::relay::Codigos&>().prueba_de(lenta_n(1))),
+                             ventrik::relay::PruebaLenta>::value,
+                "prueba_de devuelve la prueba");
+  static_assert(std::tuple_size<ventrik::relay::PruebaLenta>::value == ventrik::protocolo::kBytesPruebaLenta,
+                "prueba de 32 bytes");
+  CHECK(ventrik::relay::Codigos(3, 5).cantidad() == 0);
+}
+
+TEST_CASE("Filtro6663 el relay guarda la prueba de cada código y no deja que otro servidor la cambie") {
+  const std::uint64_t ahora = 1000000;
+  ventrik::relay::Codigos codigos(3, 5);
+  auto pedido = codigo_n(1, ahora + 5000);
+  pedido.prueba.fill(0xA1);
+  CHECK(codigos.anotar(1, pedido, ahora));
+  CHECK(codigos.prueba_de(lenta_n(1)) == pedido.prueba);
+  CHECK(codigos.prueba_de(lenta_n(2)) == ventrik::relay::PruebaLenta{});
+  auto ajeno = pedido;
+  ajeno.prueba.fill(0xB2);
+  CHECK_FALSE(codigos.anotar(2, ajeno, ahora));
+  CHECK(codigos.prueba_de(lenta_n(1)) == pedido.prueba);
+  auto renovado = pedido;
+  renovado.prueba.fill(0xC3);
+  CHECK(codigos.anotar(1, renovado, ahora));
+  CHECK(codigos.prueba_de(lenta_n(1)) == renovado.prueba);
+  codigos.quitar(1, lenta_n(1));
+  CHECK(codigos.prueba_de(lenta_n(1)) == ventrik::relay::PruebaLenta{});
+}

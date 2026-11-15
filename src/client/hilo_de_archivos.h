@@ -33,6 +33,7 @@ constexpr std::uint64_t kBytesCabeceraArchivo = 4096;
 struct OpcionesHilo {
   red::Direccion destino;
   cifrado::Huella huella{cifrado::Huella::Bytes{}};
+  std::optional<protocolo::Camino> relay;
   OpcionesMotor motor;
   std::uint32_t bajada_por_segundo = 0;
   std::uint32_t subida_por_segundo = 0;

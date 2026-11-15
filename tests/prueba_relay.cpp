@@ -500,10 +500,17 @@ TEST_CASE("relay UDP desde otra IP sin numero valido se descarta") {
   CHECK_FALSE(prueba::recibir_udp(voz.servidor.udp(), 400ms).has_value());
   const auto desde_otra = prueba::voz_con_numero(voz.alta.numero, 0x36);
   REQUIRE(ventrik::red::enviar_a(ajeno, relay, desde_otra));
+  const auto control = prueba::recibir_udp(ajeno);
+  REQUIRE(control.has_value());
+  CHECK(control->size() == ventrik::protocolo::kBytesControlDeVoz);
+  CHECK_FALSE(prueba::recibir_udp(voz.servidor.udp(), 400ms).has_value());
+  REQUIRE(ventrik::red::enviar_a(ajeno, relay, desde_otra));
   CHECK(prueba::recibir_udp(voz.servidor.udp()) == desde_otra);
   const auto respuesta = prueba::voz_con_numero(voz.alta.numero, 0x37);
-  REQUIRE(ventrik::red::enviar_a(voz.servidor.udp(), relay, respuesta));
-  CHECK(prueba::recibir_udp(ajeno) == respuesta);
+  for (int vez = 0; vez < 2; ++vez) {
+    REQUIRE(ventrik::red::enviar_a(voz.servidor.udp(), relay, respuesta));
+    CHECK(prueba::recibir_udp(ajeno) == respuesta);
+  }
   REQUIRE(ventrik::red::enviar_a(voz.servidor.udp(), relay, respuesta));
   CHECK_FALSE(prueba::recibir_udp(ajeno, 400ms).has_value());
   CHECK_FALSE(prueba::recibir_udp(voz.programa, 50ms).has_value());
@@ -731,4 +738,29 @@ TEST_CASE("relay puentes que no terminan de saludar cuentan como fallas") {
   auto otra = ventrik::red::conectar({prueba::kLocal, puerto}, 2000ms);
   REQUIRE(otra.valido());
   CHECK(prueba::cerrado_por_el_otro(otra, 500ms));
+}
+
+TEST_CASE("Filtro6664 el relay devuelve la prueba lenta del código encontrado") {
+  prueba::RelayDePrueba relay_de_prueba;
+  const auto puerto = relay_de_prueba.puerto();
+  prueba::ServidorFalso a(puerto, relay_de_prueba.huella());
+  REQUIRE(a.anotarse());
+  protocolo::RelayAnotarCodigo codigo;
+  codigo.huella_lenta.fill(0x5D);
+  codigo.prueba.fill(0xA1);
+  CHECK(a.pedir(codigo));
+  prueba::CanalDeRelay programa(puerto, relay_de_prueba.huella());
+  protocolo::RelayBuscarCodigo buscar;
+  buscar.huella_lenta = codigo.huella_lenta;
+  programa.mandar(buscar);
+  auto hallado = programa.esperar<protocolo::RelayCodigo>();
+  REQUIRE(hallado);
+  CHECK(hallado->huella_servidor == a.huella().bytes());
+  CHECK(hallado->prueba == codigo.prueba);
+  codigo.prueba.fill(0xC3);
+  CHECK(a.pedir(codigo));
+  programa.mandar(buscar);
+  hallado = programa.esperar<protocolo::RelayCodigo>();
+  REQUIRE(hallado);
+  CHECK(hallado->prueba == codigo.prueba);
 }

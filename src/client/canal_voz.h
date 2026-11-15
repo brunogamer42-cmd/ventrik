@@ -12,6 +12,7 @@
 #include "common/cifrado/secreto.h"
 #include "common/cifrado/tls.h"
 #include "common/protocol/pedidos.h"
+#include "common/protocol/relay.h"
 #include "common/red/red.h"
 
 namespace ventrik::cliente {
@@ -37,6 +38,9 @@ class CanalVoz {
   void fallar(Reloj::time_point ahora);
   void leer(Reloj::time_point ahora);
   void contar(const protocolo::MedioBajada& bajada);
+  void apretar(Reloj::time_point ahora);
+  void escuchar(Reloj::time_point ahora);
+  void responder_control(const protocolo::ControlUdp& control);
   std::chrono::seconds cada_ping() const;
   std::chrono::seconds sin_respuesta() const;
 
@@ -48,6 +52,8 @@ class CanalVoz {
   std::unique_ptr<cifrado::ConfigTls> config_;
   red::Socket socket_;
   red::PrioridadDeVoz prioridad_;
+  cifrado::EnviarDatagrama enviar_;
+  std::vector<std::uint8_t> salida_;
   std::unique_ptr<cifrado::SesionTls> sesion_;
   bool lista_ = false;
   std::atomic<bool> ahorrar_{false};

@@ -203,7 +203,10 @@ protocolo::DestinosDeSusurro destinos_de(const Susurro& susurro, std::size_t lug
                                          const std::map<std::uint32_t, protocolo::UsuarioInfo>& usuarios);
 std::uint8_t tecla_para_hablar(std::uint8_t guardada);
 ServidorGuardado* buscar_guardado(Guardados& guardados, const red::Direccion& direccion);
+ServidorGuardado* buscar_guardado(Guardados& guardados, const red::Direccion& direccion,
+                                  const cifrado::Huella::Bytes& huella);
 bool recordar(Guardados& guardados, ServidorGuardado servidor);
+bool recordar(Guardados& guardados, ServidorGuardado servidor, bool solo_por_relay);
 void cambiar_huella(ServidorGuardado& servidor, const cifrado::CadenaSeguida& cambio);
 bool conoce_huella(const ServidorGuardado& servidor, const cifrado::Huella::Bytes& huella);
 std::vector<cifrado::Huella> huellas_atras(const ServidorGuardado& servidor);

@@ -1089,3 +1089,89 @@ TEST_CASE("Con la voz de tamaño fijo todos los paquetes con voz miden lo mismo 
     }
   }
 }
+
+TEST_CASE("Canal de voz con numero: sale con el numero, lo ajeno se tira y el control recibe su eco") {
+  using namespace std::chrono_literals;
+  using namespace ventrik::protocolo;
+  using ventrik::red::Direccion;
+  using Datos = std::vector<std::pair<Direccion, std::vector<std::uint8_t>>>;
+  const auto servidor = ventrik::red::abrir_udp({0x7F000001, 0});
+  const auto otro = ventrik::red::abrir_udp({0x7F000001, 0});
+  REQUIRE(servidor.valido());
+  REQUIRE(otro.valido());
+  const Direccion dir_servidor = *ventrik::red::direccion_local(servidor);
+  const auto juntar = [](const ventrik::red::Socket& cual) {
+    Datos llegados;
+    std::array<std::uint8_t, kMaximoDatagrama> llegado{};
+    while (ventrik::red::esperar(cual, true, false, 200ms) == ventrik::red::Espera::lista) {
+      const auto recibido = ventrik::red::recibir_de(cual, llegado);
+      if (!recibido) {
+        break;
+      }
+      llegados.emplace_back(recibido->origen, std::vector<std::uint8_t>(llegado.begin(), llegado.begin() + recibido->largo));
+    }
+    return llegados;
+  };
+  const auto es_eco = [](const std::vector<std::uint8_t>& datos, std::uint64_t numero,
+                         const std::array<std::uint8_t, kBytesValorDeSaludo>& valor) {
+    const auto separado = separar_numero(datos);
+    const auto control = separado ? leer_control_de_voz(separado->resto) : std::nullopt;
+    return datos.size() == kBytesControlDeVoz && control && separado->numero == numero &&
+           control->tipo == TipoDeControlUdp::eco && control->valor == valor;
+  };
+  ClaveVoz clave;
+  clave.identidad.fill(7);
+  clave.numero = 0x1122334455667788ull;
+  std::array<std::uint8_t, kBytesValorDeSaludo> valor{};
+  valor.fill(0x5C);
+  {
+    PuenteVoz puente;
+    ventrik::cliente::CanalVoz canal(dir_servidor, puente);
+    canal.clave(clave, ventrik::cifrado::Secreto(32));
+    const auto ahora = ventrik::cliente::CanalVoz::Reloj::now();
+    canal.atender(ahora);
+    auto llegados = juntar(servidor);
+    REQUIRE_FALSE(llegados.empty());
+    const Direccion dir_canal = llegados.front().first;
+    for (const auto& llegado : llegados) {
+      const auto separado = separar_numero(llegado.second);
+      REQUIRE(separado);
+      CHECK(separado->numero == clave.numero);
+      CHECK(separado->resto[0] == 22);
+    }
+    REQUIRE(ventrik::red::enviar_a(servidor, dir_canal,
+                                   armar_control_de_voz(clave.numero + 1, ControlUdp{TipoDeControlUdp::ida_y_vuelta, valor})));
+    REQUIRE(ventrik::red::enviar_a(otro, dir_canal,
+                                   armar_control_de_voz(clave.numero, ControlUdp{TipoDeControlUdp::ida_y_vuelta, valor})));
+    REQUIRE(ventrik::red::esperar(canal.socket(), true, false, 500ms) == ventrik::red::Espera::lista);
+    canal.atender(ahora);
+    for (const auto& llegado : juntar(servidor)) {
+      CHECK_FALSE(es_eco(llegado.second, clave.numero, valor));
+      CHECK_FALSE(es_eco(llegado.second, clave.numero + 1, valor));
+    }
+    CHECK(juntar(otro).empty());
+    REQUIRE(ventrik::red::enviar_a(servidor, dir_canal,
+                                   armar_control_de_voz(clave.numero, ControlUdp{TipoDeControlUdp::ida_y_vuelta, valor})));
+    REQUIRE(ventrik::red::esperar(canal.socket(), true, false, 500ms) == ventrik::red::Espera::lista);
+    canal.atender(ahora);
+    llegados = juntar(servidor);
+    CHECK(std::count_if(llegados.begin(), llegados.end(), [&](const auto& llegado) {
+            return es_eco(llegado.second, clave.numero, valor);
+          }) == 1);
+    for (const auto& llegado : llegados) {
+      const auto separado = separar_numero(llegado.second);
+      REQUIRE(separado);
+      CHECK(separado->numero == clave.numero);
+    }
+    CHECK(puente.estado.load() == EstadoVoz::conectando);
+  }
+  juntar(servidor);
+  PuenteVoz puente_cero;
+  ventrik::cliente::CanalVoz cero(dir_servidor, puente_cero);
+  ClaveVoz sin_numero;
+  sin_numero.identidad.fill(7);
+  cero.clave(sin_numero, ventrik::cifrado::Secreto(32));
+  cero.atender(ventrik::cliente::CanalVoz::Reloj::now());
+  CHECK(puente_cero.estado.load() == EstadoVoz::sin_conexion);
+  CHECK(juntar(servidor).empty());
+}

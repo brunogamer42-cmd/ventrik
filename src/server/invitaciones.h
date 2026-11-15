@@ -20,4 +20,6 @@ std::optional<InvitacionNueva> invitacion_nueva(const cifrado::Secreto& clave, c
                                                 const protocolo::CodigoCorto& codigo,
                                                 const protocolo::OpcionesDeInvitacion& opciones,
                                                 const ClaveDeUsuario& creador, std::uint64_t ahora_ms);
+void sumar_huella_lenta(InvitacionNueva& nueva, const protocolo::CodigoCorto& codigo, const protocolo::ConfigDeRed& red,
+                        const cifrado::Huella::Bytes& huella_servidor);
 }

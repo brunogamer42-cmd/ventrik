@@ -296,6 +296,7 @@ struct Servidor::Conexion {
   Cubeta entrar_a_la_voz;
   Cubeta pases;
   std::optional<protocolo::Pase32> pase;
+  std::optional<protocolo::Pase32> por_relay;
   Reloj::time_point pase_vence{};
   bool con_archivos = false;
   std::optional<PermisoDeArchivos> permiso_enviado;
@@ -313,9 +314,10 @@ Servidor::Servidor(cifrado::IdentidadServidor& identidad, Opciones opciones, Avi
       avisar_(std::move(avisar)),
       proteccion_(opciones_.proteccion),
       comprobador_(despertador_, opciones_.comprobaciones_en_cola) {
+  static_assert(FD_SETSIZE > 6 + kSocketsDelPuente, "");
   programa_minimo_fijo_ = opciones_.protocolo.programa_minimo;
   opciones_.conexiones_maximas =
-      std::min(opciones_.conexiones_maximas, static_cast<std::size_t>(FD_SETSIZE - 3));
+      std::min(opciones_.conexiones_maximas, static_cast<std::size_t>(FD_SETSIZE - 6 - kSocketsDelPuente));
 }
 
 Servidor::~Servidor() {
@@ -471,7 +473,12 @@ bool Servidor::escuchar() {
     return false;
   }
   red_local_.abrir(config_red_);
-  puente_.iniciar(config_red_);
+  puente_.tope_de_conexiones(opciones_.conexiones_maximas);
+  puente_.iniciar(config_red_, identidad_,
+                  [this](const red::Direccion& destino, gsl::span<const std::uint8_t> datos) {
+                    return red::enviar_a(udp_para(destino), destino, datos);
+                  },
+                  Reloj::now());
   if (!opciones_.programa_upnp.empty()) {
     upnp_ = std::make_unique<TrabajoUpnp>(opciones_.programa_upnp, opciones_.carpeta_upnp);
     if (config_red_.upnp || !reenvios_upnp_.empty()) {
@@ -522,6 +529,7 @@ void Servidor::falla(const red::Direccion& origen) {
   if (proteccion_.fallo(origen, Reloj::now())) {
     avisar(Evento::bloqueada, origen);
     anotar({protocolo::Seguridad::ip_bloqueada, ahora_ms(), {}, red::a_texto(origen)});
+    puente_.cortar(origen, static_cast<std::uint32_t>(opciones_.proteccion.tiempo_de_bloqueo.count()));
   }
 }
 
@@ -540,9 +548,6 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
     if (const red::Socket* local = red_local_.socket()) {
       FD_SET(static_cast<SOCKET>(local->get()), &lectura);
     }
-    for (const red::Socket* socket : puente_.sockets()) {
-      FD_SET(static_cast<SOCKET>(socket->get()), &lectura);
-    }
     auto espera = kEsperaMaxima;
     const auto ahora = Reloj::now();
     if (ahora >= aceptar_desde_) {
@@ -554,6 +559,14 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
       espera = std::min(espera, std::chrono::duration_cast<std::chrono::milliseconds>(
                                     aceptar_desde_ - ahora));
     }
+    for (const red::Socket* socket : puente_.para_leer()) {
+      FD_SET(static_cast<SOCKET>(socket->get()), &lectura);
+    }
+    for (const red::Socket* socket : puente_.para_escribir()) {
+      FD_SET(static_cast<SOCKET>(socket->get()), &escritura);
+    }
+    espera = std::min(espera, std::max(std::chrono::milliseconds{0},
+                                       std::chrono::ceil<std::chrono::milliseconds>(puente_.espera(ahora) - ahora)));
     for (const auto& conexion : conexiones_) {
       const auto s = static_cast<SOCKET>(conexion->socket.get());
       if (conexion->quiere_escribir || conexion->por_enviar() > 0) {
@@ -660,6 +673,9 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
 void Servidor::quitar_terminadas() {
   std::vector<std::uint32_t> se_fueron;
   for (const auto& conexion : conexiones_) {
+    if (conexion->terminar && conexion->por_relay) {
+      puente_.salio(*conexion->por_relay);
+    }
     if (conexion->terminar && conexion->estado == Estado::conectada) {
       se_fueron.push_back(conexion->id);
       avisar(Evento::salio, *conexion);
@@ -673,9 +689,60 @@ void Servidor::quitar_terminadas() {
                                    [](const auto& conexion) { return conexion->terminar; }),
                     conexiones_.end());
   for (const std::uint32_t id : se_fueron) {
-    voz_->baja(id);
+    sin_voz(id);
     difundir(protocolo::UsuarioSalio{id});
   }
+}
+
+bool Servidor::puede_conectarse(const red::Direccion& origen) {
+  const auto veredicto = proteccion_.nueva_conexion(origen, Reloj::now());
+  if (veredicto.decision != Decision::aceptar) {
+    if (veredicto.avisar) {
+      avisar(veredicto.decision == Decision::bloqueada ? Evento::rechazo_bloqueada
+             : veredicto.decision == Decision::ocupado ? Evento::ocupado
+                                                       : Evento::demasiado_rapido,
+             origen);
+    }
+    return false;
+  }
+  if (conexiones_.size() >= opciones_.conexiones_maximas) {
+    avisar(Evento::lleno, origen);
+    return false;
+  }
+  std::size_t pendientes = 0;
+  std::size_t pendientes_de_esta_ip = 0;
+  std::size_t de_esta_ip = 0;
+  for (const auto& otra : conexiones_) {
+    const bool misma_ip = ip_de_tope(otra->origen) == ip_de_tope(origen);
+    pendientes += otra->pendiente() ? 1 : 0;
+    pendientes_de_esta_ip += otra->pendiente() && misma_ip ? 1 : 0;
+    de_esta_ip += misma_ip ? 1 : 0;
+  }
+  if (de_esta_ip >= opciones_.conexiones_por_ip) {
+    avisar(Evento::demasiadas_por_ip, origen);
+    return false;
+  }
+  if (pendientes >= opciones_.pendientes_en_total ||
+      pendientes_de_esta_ip >= opciones_.pendientes_por_ip) {
+    avisar(Evento::demasiadas_pendientes, origen);
+    return false;
+  }
+  return true;
+}
+
+bool Servidor::sumar_conexion(red::Socket socket, const red::Direccion& origen, std::optional<protocolo::Pase32> por_relay) {
+  auto conexion = std::make_unique<Conexion>();
+  conexion->socket = std::move(socket);
+  conexion->origen = origen;
+  conexion->por_relay = por_relay;
+  conexion->tls = std::make_unique<cifrado::SesionTls>(*configs_[seguridad_.opciones[Opcion::algoritmo] % configs_.size()],
+                                                       conexion->socket.get());
+  conexion->limite = Reloj::now() + opciones_.tiempo_para_saludar;
+  if (conexion->tls->ok()) {
+    conexiones_.push_back(std::move(conexion));
+    return true;
+  }
+  return false;
 }
 
 void Servidor::aceptar_nuevas(const red::Socket& escucha) {
@@ -689,46 +756,8 @@ void Servidor::aceptar_nuevas(const red::Socket& escucha) {
       return;
     }
     const red::Direccion origen = aceptada->second;
-    const auto veredicto = proteccion_.nueva_conexion(origen, Reloj::now());
-    if (veredicto.decision != Decision::aceptar) {
-      if (veredicto.avisar) {
-        avisar(veredicto.decision == Decision::bloqueada  ? Evento::rechazo_bloqueada
-               : veredicto.decision == Decision::ocupado ? Evento::ocupado
-                                                          : Evento::demasiado_rapido,
-               origen);
-      }
-      continue;
-    }
-    if (conexiones_.size() >= opciones_.conexiones_maximas) {
-      avisar(Evento::lleno, origen);
-      continue;
-    }
-    std::size_t pendientes = 0;
-    std::size_t pendientes_de_esta_ip = 0;
-    std::size_t de_esta_ip = 0;
-    for (const auto& otra : conexiones_) {
-      const bool misma_ip = ip_de_tope(otra->origen) == ip_de_tope(origen);
-      pendientes += otra->pendiente() ? 1 : 0;
-      pendientes_de_esta_ip += otra->pendiente() && misma_ip ? 1 : 0;
-      de_esta_ip += misma_ip ? 1 : 0;
-    }
-    if (de_esta_ip >= opciones_.conexiones_por_ip) {
-      avisar(Evento::demasiadas_por_ip, origen);
-      continue;
-    }
-    if (pendientes >= opciones_.pendientes_en_total ||
-        pendientes_de_esta_ip >= opciones_.pendientes_por_ip) {
-      avisar(Evento::demasiadas_pendientes, origen);
-      continue;
-    }
-    auto conexion = std::make_unique<Conexion>();
-    conexion->socket = std::move(aceptada->first);
-    conexion->origen = origen;
-    conexion->tls = std::make_unique<cifrado::SesionTls>(*configs_[seguridad_.opciones[Opcion::algoritmo] % configs_.size()],
-                                                         conexion->socket.get());
-    conexion->limite = Reloj::now() + opciones_.tiempo_para_saludar;
-    if (conexion->tls->ok()) {
-      conexiones_.push_back(std::move(conexion));
+    if (puede_conectarse(origen)) {
+      sumar_conexion(std::move(aceptada->first), origen, std::nullopt);
     }
   }
 }
@@ -1165,6 +1194,9 @@ void Servidor::continuar_presentacion(Conexion& conexion, protocolo::Presentarse
   conexion.admin = yo->guardado.admin;
   conexion.sin_segundo_paso = pide_segundo_paso(yo->guardado) && !conexion.segundo_paso_listo(*yo);
   conexion.estado = Estado::conectada;
+  if (conexion.por_relay) {
+    puente_.admitida(*conexion.por_relay);
+  }
   conexion.ultimo_dato = ahora;
   conexion.chat = Cubeta(opciones_.rafaga_chat, opciones_.chat_por_segundo, ahora);
   conexion.pedidos = Cubeta(opciones_.rafaga_pedidos, opciones_.pedidos_por_segundo, ahora);
@@ -1336,18 +1368,20 @@ void Servidor::entrar_a_canal(Conexion& conexion, const protocolo::Marco& marco)
     return;
   }
   if (pedido->canal == 0) {
-    voz_->baja(conexion.id);
+    sin_voz(conexion.id);
   } else if (conexion.canal != 0) {
     voz_->mover(conexion.id, pedido->canal);
   } else if (!conexion.entrar_a_la_voz.tomar(Reloj::now())) {
     negar(conexion, TipoMensaje::entrar_a_canal, MotivoNegado::demasiado_rapido);
     return;
-  } else if (const auto clave = voz_->alta(conexion.id, ip_de_tope(conexion.origen), pedido->canal, Reloj::now(),
-                                           derivar_de(*conexion.tls))) {
+  } else if (const auto clave = voz_->alta(conexion.id, pedido->canal, Reloj::now(), derivar_de(*conexion.tls))) {
     voz_->silencio(conexion.id, conexion.silencio);
     voz_->silenciados(conexion.id, conexion.silenciados);
     voz_->susurros(conexion.id, conexion.susurros);
     encolar(conexion, *clave);
+    if (conexion.por_relay) {
+      puente_.alta_de_voz(*conexion.por_relay, clave->numero);
+    }
   } else {
     negar(conexion, TipoMensaje::entrar_a_canal, MotivoNegado::lleno);
     return;
@@ -1830,7 +1864,7 @@ void Servidor::revisar_segundo_paso(Conexion& conexion) {
     conexion.novedades.clear();
   }
   if (restringida(conexion) && conexion.canal != 0) {
-    voz_->baja(conexion.id);
+    sin_voz(conexion.id);
     conexion.canal = 0;
     difundir(protocolo::UsuarioCambioCanal{conexion.id, 0});
   }
@@ -2474,6 +2508,9 @@ void Servidor::usar_invitacion(Conexion& conexion, protocolo::Presentarse presen
         const bool falta = vista && !vista->sin_contrasena;
         const ResultadoDeUso resultado = falta ? ResultadoDeUso{} : base.usar_invitacion(hmac, es_codigo, quien, cuando);
         return [this, marca, es_codigo, quien, ip, falta, resultado] {
+          if (resultado.uso == UsoDeInvitacion::usada) {
+            pedir_codigos();
+          }
           std::uint16_t castigo = 0;
           if (es_codigo && resultado.uso == UsoDeInvitacion::no_existe) {
             castigo = anotar_fallo(ip, quien);
@@ -2781,7 +2818,7 @@ void Servidor::desplazar(Conexion& conexion) {
   encolar(conexion, protocolo::Desplazado{});
   avisar(Evento::desplazada, conexion);
   cerrar_con_respuesta(conexion);
-  voz_->baja(id);
+  sin_voz(id);
   difundir(protocolo::UsuarioSalio{id});
 }
 
@@ -3299,28 +3336,51 @@ void Servidor::atender_invitaciones(Conexion& conexion, const protocolo::Marco& 
     }
     creada->codigo = *codigo;
     creada->vence_ms = nueva->vence_ms;
-    if (!config_red_.ocultar_ip && ip_del_modem_) {
-      red::Direccion directa = *ip_del_modem_;
-      directa.puerto = puerto_;
-      creada->caminos.directos.push_back(
-          {directa.familia == red::Familia::ipv6 ? protocolo::TipoDeCamino::ipv6 : protocolo::TipoDeCamino::ipv4,
-           directa, {}});
+    if (!config_red_.ocultar_ip) {
+      if (ip_del_modem_) {
+        red::Direccion directa = *ip_del_modem_;
+        directa.puerto = puerto_;
+        creada->caminos.directos.push_back(
+            {directa.familia == red::Familia::ipv6 ? protocolo::TipoDeCamino::ipv6 : protocolo::TipoDeCamino::ipv4,
+             directa, {}});
+      }
+      for (const auto& direccion : protocolo::direcciones_para_invitar(red::placas(), puerto_)) {
+        const auto& directos = creada->caminos.directos;
+        const bool repetida = std::any_of(directos.begin(), directos.end(), [&direccion](const protocolo::Camino& camino) {
+          return red::normalizada(camino.direccion) == red::normalizada(direccion);
+        });
+        if (!repetida && directos.size() < protocolo::kMaximoCaminosDirectos) {
+          creada->caminos.directos.push_back(
+              {direccion.familia == red::Familia::ipv6 ? protocolo::TipoDeCamino::ipv6 : protocolo::TipoDeCamino::ipv4,
+               direccion, {}});
+        }
+      }
     }
     if (config_red_.usar_relay && !config_red_.relays.empty()) {
       creada->caminos.relay = config_red_.relays.front();
     }
   }
   const std::uint32_t quitar = anular ? anular->id : 0;
-  if (!base_.pedir([this, id = conexion.id, quien = conexion.nombre, tipo, ahora, nueva, quitar,
-                    creada](Base& base) -> std::function<void()> {
+  if (!base_.pedir([this, id = conexion.id, quien = conexion.nombre, tipo, ahora, nueva, quitar, creada,
+                    config = config_red_, huella = identidad_.huella().bytes()](Base& base) -> std::function<void()> {
         base.borrar_invitaciones_vencidas(ahora);
-        const auto creado = nueva ? base.crear_invitacion(*nueva, ahora) : std::nullopt;
+        auto lista = nueva;
+        if (lista) {
+          sumar_huella_lenta(*lista, creada->codigo, config, huella);
+        }
+        const auto creado = lista ? base.crear_invitacion(*lista, ahora) : std::nullopt;
+        if (lista && lista->huella_lenta) {
+          cifrado::borrar(*lista->huella_lenta);
+        }
         const bool anulada = quitar != 0 && base.anular_invitacion(quitar, ahora);
         if (creado || anulada) {
           base.anotar({creado ? protocolo::Seguridad::invitacion_creada : protocolo::Seguridad::invitacion_anulada, ahora,
                        quien, {}});
         }
         return [this, id, tipo, nueva, quitar, creada, creado, anulada, guardadas = base.invitaciones(ahora)] {
+          if (creado || anulada) {
+            pedir_codigos();
+          }
           Conexion* pidio = buscar_conectada(id);
           if (pidio == nullptr) {
             return;

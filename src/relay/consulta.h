@@ -46,6 +46,13 @@ class ConexionDeConsulta {
   bool quiere_escribir() const { return quiere_escribir_; }
   bool datos_guardados() const { return guardados_; }
   bool cifrada() const { return cifrada_; }
+  bool exigir_huella(const cifrado::Huella& huella) {
+    if (tls_) {
+      tls_->exigir_huella(huella);
+    }
+    return tls_ != nullptr;
+  }
+  bool huella_confirmada() const { return tls_ && tls_->huella_confirmada(); }
   Instante limite() const { return limite_; }
   void poner_limite(Instante limite) { limite_ = limite; }
   Instante ultimo_dato() const { return ultimo_dato_; }

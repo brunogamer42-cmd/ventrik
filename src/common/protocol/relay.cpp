@@ -167,6 +167,50 @@ std::optional<ControlUdp> leer_control_udp(gsl::span<const std::uint8_t> datos) 
   return control;
 }
 
+std::vector<std::uint8_t> armar_control_de_voz(std::uint64_t numero, const ControlUdp& control) {
+  if (numero == 0 || (control.tipo != TipoDeControlUdp::ida_y_vuelta && control.tipo != TipoDeControlUdp::eco)) {
+    return {};
+  }
+
+  Escritor escritor;
+  escritor.escribir_u64(numero);
+  escritor.escribir_u8(0);
+  escritor.escribir_u8(static_cast<std::uint8_t>(control.tipo));
+  escritor.escribir_bytes(control.valor);
+  if (!escritor.ok()) {
+    return {};
+  }
+  return std::move(escritor).soltar();
+}
+
+std::optional<ControlUdp> leer_control_de_voz(gsl::span<const std::uint8_t> resto) {
+  if (resto.size() != kBytesControlDeVoz - kBytesNumeroDeVoz) {
+    return std::nullopt;
+  }
+
+  Lector lector(resto);
+  const auto separador = lector.leer_u8();
+  if (!lector.ok() || separador != 0) {
+    return std::nullopt;
+  }
+
+  const auto tipo = lector.leer_u8();
+  if (!lector.ok() || (tipo != static_cast<std::uint8_t>(TipoDeControlUdp::ida_y_vuelta) &&
+                       tipo != static_cast<std::uint8_t>(TipoDeControlUdp::eco))) {
+    return std::nullopt;
+  }
+
+  const auto valor = lector.leer_bytes(kBytesValorDeSaludo);
+  if (!lector.ok() || !lector.terminado()) {
+    return std::nullopt;
+  }
+
+  ControlUdp control;
+  control.tipo = static_cast<TipoDeControlUdp>(tipo);
+  std::copy(valor.begin(), valor.end(), control.valor.begin());
+  return control;
+}
+
 std::array<std::uint8_t, kBytesPreguntaRedLocal> armar_pregunta(const PreguntaRedLocal& pregunta) {
   std::array<std::uint8_t, kBytesPreguntaRedLocal> resultado{};
   std::copy(kMarcaRedLocal.begin(), kMarcaRedLocal.end(), resultado.begin());

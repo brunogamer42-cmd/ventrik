@@ -49,15 +49,20 @@ TEST_CASE("La prueba de puerto de fábrica no contesta nada por TCP ni por UDP")
 
 TEST_CASE("El puente con el relay de fábrica no inicia, no tiene sockets y queda apagado") {
   PuenteRelay puente;
-  CHECK_FALSE(puente.iniciar(ventrik::protocolo::ConfigDeRed{}));
-  CHECK(puente.sockets().empty());
-  puente.atender(Instante{});
+  auto identidad = ventrik::cifrado::IdentidadServidor::crear_nueva();
+  REQUIRE(identidad);
+  CHECK_FALSE(puente.iniciar(ventrik::protocolo::ConfigDeRed{}, *identidad, {}, Instante{}));
+  CHECK(puente.para_leer().empty());
+  CHECK(puente.para_escribir().empty());
+  puente.atender(Instante{}, {});
+  CHECK(puente.tomar_nuevas().empty());
   ventrik::protocolo::ControlUdp control;
-  control.tipo = ventrik::protocolo::TipoDeControlUdp::testigo;
-  puente.atender_udp(control, ventrik::red::Direccion{}, Instante{});
+  control.tipo = ventrik::protocolo::TipoDeControlUdp::ida_y_vuelta;
+  puente.atender_control(control, ventrik::red::Direccion{}, Instante{});
+  CHECK_FALSE(puente.anotado_en());
   CHECK(puente.estado() == ventrik::protocolo::EstadoRelay::apagado);
   puente.cerrar();
-  CHECK(puente.sockets().empty());
+  CHECK(puente.para_leer().empty());
 }
 
 static_assert(std::is_same_v<decltype(&Servidor::clave_de_invitaciones), void (Servidor::*)(ventrik::cifrado::Secreto)>);

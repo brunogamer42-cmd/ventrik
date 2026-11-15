@@ -454,9 +454,18 @@ class Dibujo {
       const cliente::LecturaDeInvitacion lectura = pantalla_.lectura;
       if (lectura != cliente::LecturaDeInvitacion::vacia) {
         ImGui::SetCursorScreenPos(ImVec2(x, ImGui::GetItemRectMax().y + px(6)));
-        escribir_parrafo(t(lectura == cliente::LecturaDeInvitacion::enlace   ? Clave::inicio_enlace_leido
-                           : lectura == cliente::LecturaDeInvitacion::codigo ? Clave::inicio_enlace_codigo
-                                                                             : Clave::inicio_enlace_roto),
+        std::string texto_lectura;
+        if (lectura == cliente::LecturaDeInvitacion::codigo) {
+          if (pantalla_.relay_del_codigo.empty()) {
+            texto_lectura = t(Clave::inicio_enlace_codigo_sin_relay);
+          } else {
+            texto_lectura = con_datos(t(Clave::inicio_enlace_codigo), {pantalla_.relay_del_codigo});
+          }
+        } else {
+          texto_lectura = t(lectura == cliente::LecturaDeInvitacion::enlace ? Clave::inicio_enlace_leido
+                                                                           : Clave::inicio_enlace_roto);
+        }
+        escribir_parrafo(texto_lectura,
                          lectura == cliente::LecturaDeInvitacion::enlace   ? color::verde
                          : lectura == cliente::LecturaDeInvitacion::codigo ? color::amarillo
                                                                            : color::rojo,

@@ -3,6 +3,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include <windows.h>
@@ -10,6 +11,8 @@
 #include <aclapi.h>
 
 #include <gsl/gsl>
+#include <mbedtls/platform_util.h>
+#include "common/cifrado/secreto.h"
 
 #include "common/archivos.h"
 #include "common/carpeta_de_archivos.h"
@@ -98,14 +101,29 @@ bool guardar_archivos(Base& base, const protocolo::ConfigDeArchivos& config, con
          (carpeta.empty() || base.guardar_texto("carpeta_archivos", carpeta));
 }
 
-bool guardar_invitacion(Base& base, const cifrado::Boveda& boveda, const protocolo::ServidorNuevo& nuevo) {
+bool codigo_valido(const protocolo::CodigoCorto& codigo) {
+  std::string texto = protocolo::codigo_a_texto(codigo);
+  const bool valido = !texto.empty();
+  mbedtls_platform_zeroize(texto.data(), texto.size());
+  return valido;
+}
+
+bool guardar_invitacion(Base& base, const cifrado::Boveda& boveda, const protocolo::ServidorNuevo& nuevo,
+                        const cifrado::Huella::Bytes& huella_servidor) {
   const auto clave = boveda.derivar(cifrado::kEtiquetaInvitaciones);
   const std::uint64_t ahora = ahora_ms();
-  const auto invitacion =
+  auto invitacion =
       clave ? invitacion_nueva(*clave, nuevo.invitacion->secreto, nuevo.invitacion->codigo, nuevo.invitacion->opciones,
                                nuevo.dueno, ahora)
             : std::nullopt;
-  return invitacion && base.crear_invitacion(*invitacion, ahora);
+  if (invitacion) {
+    sumar_huella_lenta(*invitacion, nuevo.invitacion->codigo, nuevo.red, huella_servidor);
+  }
+  const bool guardada = invitacion && base.crear_invitacion(*invitacion, ahora);
+  if (invitacion && invitacion->huella_lenta) {
+    cifrado::borrar(*invitacion->huella_lenta);
+  }
+  return guardada;
 }
 
 bool vacia(const std::wstring& carpeta) {
@@ -138,7 +156,8 @@ Creado crear_servidor(const std::wstring& carpeta, const protocolo::ServidorNuev
   if (!es_valida(nuevo.seguridad) || !cifrado::huella_de_publica(nuevo.dueno) ||
       !protocolo::es_valida(nuevo.archivos) || !protocolo::es_carpeta_de_archivos_valida(nuevo.carpeta_archivos) ||
       !protocolo::es_config_de_red_valida(nuevo.red) ||
-      (nuevo.invitacion && !protocolo::es_opciones_de_invitacion_validas(nuevo.invitacion->opciones))) {
+      (nuevo.invitacion && (!protocolo::es_opciones_de_invitacion_validas(nuevo.invitacion->opciones) ||
+                            !codigo_valido(nuevo.invitacion->codigo)))) {
     return Creado::datos_rotos;
   }
   const bool elegida = !nuevo.carpeta_archivos.empty();
@@ -192,7 +211,8 @@ Creado crear_servidor(const std::wstring& carpeta, const protocolo::ServidorNuev
         !guardar_archivos(*base, nuevo.archivos, elegida ? a_utf8(revision.ruta) : std::string()) ||
         !guardar_seguridad(*base, nuevo.seguridad) ||
         !base->guardar_usuario({nuevo.dueno, nuevo.nombre_dueno, true, false, 0, 0, 0}) ||
-        !base->guardar_config_de_red(nuevo.red) || (nuevo.invitacion && !guardar_invitacion(*base, *boveda, nuevo))) {
+        !base->guardar_config_de_red(nuevo.red) ||
+        (nuevo.invitacion && !guardar_invitacion(*base, *boveda, nuevo, identidad->huella().bytes()))) {
       return Creado::error_base;
     }
   }

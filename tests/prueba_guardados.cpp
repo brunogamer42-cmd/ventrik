@@ -1244,3 +1244,98 @@ TEST_CASE("El nombre del servidor se valida como un nombre: no se arma uno invá
   guardados.servidores[0].nombre_servidor = std::string(32, 'a');
   CHECK_FALSE(armar_guardados(guardados).empty());
 }
+
+TEST_CASE("Filtro6688 dos servidores con el mismo relay y otra huella quedan como dos guardados") {
+  using ventrik::cliente::buscar_guardado;
+  using ventrik::cliente::recordar;
+  const ventrik::red::Direccion por_relay{0x08080801u, 7703};
+  Guardados guardados;
+  ServidorGuardado a = servidor(0x08080801u, 7703, "Uno");
+  a.caminos.relay = relay("R", 0x08080801u, 1);
+  ServidorGuardado b = a;
+  b.nombre = "Dos";
+  b.huella = huella_llena(0xCD);
+  REQUIRE(recordar(guardados, a));
+  REQUIRE(recordar(guardados, b));
+  REQUIRE(guardados.servidores.size() == 2);
+  CHECK_FALSE(armar_guardados(guardados).empty());
+  const ServidorGuardado* hallado_a = buscar_guardado(guardados, por_relay, a.huella);
+  const ServidorGuardado* hallado_b = buscar_guardado(guardados, por_relay, b.huella);
+  REQUIRE(hallado_a != nullptr);
+  REQUIRE(hallado_b != nullptr);
+  CHECK(hallado_a->nombre == "Uno");
+  CHECK(hallado_b->nombre == "Dos");
+  CHECK(buscar_guardado(guardados, por_relay, huella_llena(0xEE)) == nullptr);
+
+  Guardados repetidos = guardados;
+  repetidos.servidores[1].huella = repetidos.servidores[0].huella;
+  CHECK(armar_guardados(repetidos).empty());
+
+  ServidorGuardado a_otra_vez = a;
+  a_otra_vez.nombre = "Uno bis";
+  REQUIRE(recordar(guardados, a_otra_vez));
+  REQUIRE(guardados.servidores.size() == 2);
+  CHECK(guardados.servidores[0].nombre == "Uno bis");
+  CHECK(guardados.servidores[1].nombre == "Dos");
+
+  ServidorGuardado rotado = a;
+  rotado.nombre = "Uno rotado";
+  rotado.huella = huella_llena(0x99);
+  rotado.atras = {a.huella};
+  REQUIRE(recordar(guardados, rotado));
+  REQUIRE(guardados.servidores.size() == 2);
+  CHECK(guardados.servidores[0].nombre == "Uno rotado");
+  CHECK(buscar_guardado(guardados, por_relay, a.huella) == &guardados.servidores[0]);
+
+  ServidorGuardado directo = servidor(0x08080801u, 7703, "Directo");
+  directo.huella = huella_llena(0x77);
+  REQUIRE(recordar(guardados, directo));
+  REQUIRE(guardados.servidores.size() == 1);
+  CHECK(guardados.servidores[0].nombre == "Directo");
+  CHECK(buscar_guardado(guardados, por_relay, huella_llena(0xEE)) == &guardados.servidores[0]);
+  CHECK(buscar_guardado(guardados, por_relay) == &guardados.servidores[0]);
+}
+
+TEST_CASE("Filtro6692 una conexion solo por relay sin relay guardable no se guarda ni borra las otras") {
+  using ventrik::cliente::buscar_guardado;
+  using ventrik::cliente::recordar;
+  const ventrik::red::Direccion por_relay{0x08080801u, 7703};
+  Guardados guardados;
+  ServidorGuardado a = servidor(0x08080801u, 7703, "Uno");
+  a.caminos.relay = relay("R", 0x08080801u, 1);
+  ServidorGuardado b = a;
+  b.nombre = "Dos";
+  b.huella = huella_llena(0xCD);
+  REQUIRE(recordar(guardados, a, true));
+  REQUIRE(recordar(guardados, b, true));
+  REQUIRE(guardados.servidores.size() == 2);
+
+  ServidorGuardado malo = a;
+  malo.nombre = "Malo";
+  malo.huella = huella_llena(0x55);
+  malo.caminos.relay = relay("R", 0x08080801u, 0);
+  CHECK_FALSE(recordar(guardados, malo, true));
+  malo.caminos.relay.reset();
+  CHECK_FALSE(recordar(guardados, malo, true));
+  REQUIRE(guardados.servidores.size() == 2);
+  CHECK(buscar_guardado(guardados, por_relay, huella_llena(0x55)) == nullptr);
+  CHECK(buscar_guardado(guardados, por_relay, a.huella)->nombre == "Uno");
+  CHECK(buscar_guardado(guardados, por_relay, b.huella)->nombre == "Dos");
+
+  ServidorGuardado tres = a;
+  tres.nombre = "Tres";
+  tres.huella = huella_llena(0x66);
+  CHECK(recordar(guardados, tres, true));
+  CHECK(guardados.servidores.size() == 3);
+
+  const ventrik::red::Direccion propia{0xC0A80001u, 7700};
+  ServidorGuardado directo = servidor(0xC0A80001u, 7700, "Directo");
+  directo.caminos.relay = relay("R", 0x08080801u, 0);
+  CHECK(recordar(guardados, directo, false));
+  REQUIRE(buscar_guardado(guardados, propia) != nullptr);
+  CHECK_FALSE(buscar_guardado(guardados, propia)->caminos.relay);
+  ServidorGuardado otro_directo = servidor(0xC0A80002u, 7700, "Otro");
+  otro_directo.caminos.relay = relay("R", 0x08080801u, 0);
+  CHECK(recordar(guardados, otro_directo));
+  CHECK(guardados.servidores.size() == 5);
+}

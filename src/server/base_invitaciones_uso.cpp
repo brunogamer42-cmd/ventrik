@@ -24,7 +24,7 @@ std::optional<std::uint32_t> Base::crear_invitacion(const InvitacionNueva& nueva
   {
     Consulta c(base_,
                "INSERT INTO invitaciones(secreto, codigo, creador, creada, vence, usos_maximos, sin_contrasena, temporal,"
-               " un_solo_uso) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)");
+               " un_solo_uso, huella_lenta, prueba_lenta) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)");
     c.bytes(1, nueva.secreto);
     if (nueva.codigo) {
       c.bytes(2, *nueva.codigo);
@@ -36,6 +36,10 @@ std::optional<std::uint32_t> Base::crear_invitacion(const InvitacionNueva& nueva
         .entero(7, nueva.sin_contrasena ? 1 : 0)
         .entero(8, nueva.temporal ? 1 : 0)
         .entero(9, nueva.un_solo_uso ? 1 : 0);
+    if (nueva.huella_lenta) {
+      c.bytes(10, *nueva.huella_lenta);
+      c.bytes(11, nueva.prueba_lenta);
+    }
     insertado = c.paso() == SQLITE_DONE;
   }
   const sqlite3_int64 id = sqlite3_last_insert_rowid(base_);

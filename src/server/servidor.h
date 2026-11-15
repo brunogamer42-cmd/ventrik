@@ -316,6 +316,11 @@ class Servidor {
                                std::vector<std::uint8_t>& juntado);
   bool atender_control_udp(gsl::span<const std::uint8_t> datagrama, const red::Direccion& origen);
   void atender_red(Instante ahora);
+  bool puede_conectarse(const red::Direccion& ip);
+  bool sumar_conexion(red::Socket socket, const red::Direccion& origen, std::optional<protocolo::Pase32> por_relay);
+  void atender_puente(Instante ahora);
+  void sin_voz(std::uint32_t id);
+  void pedir_codigos();
   protocolo::PedidoUpnp pedido_upnp(protocolo::AccionUpnp accion) const;
   void pedir_upnp();
   void atender_upnp(Instante ahora);

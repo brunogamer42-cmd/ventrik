@@ -1218,7 +1218,11 @@ placa_tailscale = El servidor escucha en la placa de Tailscale: solo se ve dentr
 # Invitaciones en Inicio y en Invitar gente (paso 6.5)
 inicio_enlace = Enlace o código de invitación
 inicio_enlace_leido = Enlace leído: la dirección y la huella ya quedaron cargadas abajo.
-inicio_enlace_codigo = Código corto: escribí también la dirección y la huella del servidor. Encontrar el servidor solo con el código llega más adelante.
+inicio_enlace_codigo = Código corto: se busca el servidor en el relay {1}. La huella del servidor te la da ese relay.
+inicio_enlace_codigo_sin_relay = Código corto: no tenés ningún relay guardado. Escribí también la dirección y la huella del servidor.
+servidor_por_relay = por el relay
+conectar_codigo_no_esta = Ese relay no conoce ese código. Revisá las letras o pedí una invitación nueva.
+conectar_sin_relay = No se pudo usar el relay: no contesta o no tiene la huella esperada.
 inicio_enlace_roto = Este enlace está roto o apunta a un lugar que no se acepta, así que no se conecta. Pedile uno nuevo a quien te invitó.
 inicio_enlace_otra_huella = La huella escrita no es la del enlace, así que no se conecta. Volvé a pegar el enlace entero.
 inicio_otro_enlace = Llegó otro enlace
