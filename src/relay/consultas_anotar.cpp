@@ -113,7 +113,7 @@ void anotar(Consulta& consulta, const protocolo::Marco& marco, Contexto& context
   protocolo::RelayTestigo testigo;
   testigo.testigo = nuevo.testigo;
   consulta.conexion.mandar(testigo);
-  contexto.voz.servidor_nuevo(nuevo.id, nuevo.testigo);
+  contexto.voz.servidor_nuevo(nuevo.id, nuevo.testigo, ip);
   contexto.proteccion.saludo_completo(ip, ahora);
   contexto.registro.avisar(EventoRelay::anotado, ip, ahora);
 }

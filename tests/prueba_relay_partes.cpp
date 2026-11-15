@@ -1576,12 +1576,12 @@ TEST_CASE("Los puentes del relay: topes a medio saludar, sin admitir, admitidas 
   const auto b = pedir(2);
   CHECK(b.second == Llamado::avisar_al_servidor);
   const auto c = pedir(3);
-  CHECK(c.second == Llamado::cortar);
+  CHECK(c.second == Llamado::lleno);
   c.first->cortar = true;
   CHECK(puentes.quitar_cortados().size() == 1);
   CHECK(unir(a.first));
   const auto d = pedir(1);
-  CHECK(d.second == Llamado::cortar);
+  CHECK(d.second == Llamado::lleno);
   d.first->cortar = true;
   puentes.quitar_cortados();
   CHECK(unir(b.first));
@@ -1589,7 +1589,7 @@ TEST_CASE("Los puentes del relay: topes a medio saludar, sin admitir, admitidas 
   REQUIRE(e.second == Llamado::avisar_al_servidor);
   CHECK(unir(e.first));
   const auto f = pedir(5);
-  CHECK(f.second == Llamado::cortar);
+  CHECK(f.second == Llamado::lleno);
   f.first->cortar = true;
   puentes.quitar_cortados();
 
@@ -1625,7 +1625,7 @@ TEST_CASE("Los puentes del relay: topes a medio saludar, sin admitir, admitidas 
 
   CHECK_FALSE(tabla.sumar_cuota(*anotado.servidor, 200000, t0));
   const auto h = pedir(20);
-  CHECK(h.second == Llamado::cortar);
+  CHECK(h.second == Llamado::lleno);
 }
 
 namespace {

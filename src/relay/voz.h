@@ -38,6 +38,8 @@ class VozDelRelay {
   VozDelRelay& operator=(const VozDelRelay&) = delete;
 
   void servidor_nuevo(std::uint32_t servidor, const std::array<std::uint8_t, protocolo::kBytesTestigo>& testigo);
+  void servidor_nuevo(std::uint32_t servidor, const std::array<std::uint8_t, protocolo::kBytesTestigo>& testigo,
+                      const red::Direccion& ip);
   void servidor_fuera(std::uint32_t servidor);
   Alta alta(std::uint32_t servidor, std::uint64_t numero, std::uint32_t puente, const red::Direccion& ip_persona,
             Instante ahora);
@@ -54,6 +56,7 @@ class VozDelRelay {
     std::uint32_t servidor = 0;
     std::array<std::uint8_t, protocolo::kBytesTestigo> testigo{};
     std::optional<red::Direccion> candidato;
+    std::optional<red::Direccion> ip;
     std::array<std::uint8_t, protocolo::kBytesValorDeSaludo> ida{};
     Instante ida_en{};
     bool esperando_eco = false;

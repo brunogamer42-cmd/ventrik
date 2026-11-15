@@ -16,6 +16,7 @@
 #include "cliente_de_prueba.h"
 #include "common/utf.h"
 #include "conexion_de_archivos.h"
+#include "servidor_con_relay.h"
 #include "servidor_externo.h"
 #include "sonido_de_prueba.h"
 #include <doctest/doctest.h>
@@ -88,6 +89,34 @@ void probar_subir_y_bajar(const ServidorExterno& servidor, Cliente& dueno) {
   const auto bajados = prueba::bajar(conexion, 2, subida.terminada->archivo);
   REQUIRE(bajados);
   CHECK(*bajados == datos);
+}
+
+void probar_otro_camino(Cliente& ana, std::uint32_t canal, const ventrik::red::Direccion& direccion,
+                        const ventrik::cifrado::Huella& huella, const std::string& nombre,
+                        ventrik::cliente::OpcionesSesion opciones = {}) {
+  mirar(ana, canal);
+  const auto antes = std::chrono::steady_clock::now();
+  Cliente otro(direccion, huella, nombre, {}, std::move(opciones));
+  const auto otro_id = otro.entrar().tu_id;
+  MESSAGE(nombre << " entro en " << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - antes).count() << " ms");
+  mirar(otro, canal);
+  otro.ordenar(EnviarChat{canal, "hola por " + nombre});
+  CHECK(ana.esperar<MensajeChat>(
+      [&](const MensajeChat& m) { return m.autor_id == otro_id && m.texto == "hola por " + nombre; }));
+  ana.ordenar(EnviarChat{canal, "chau " + nombre});
+  CHECK(otro.esperar<MensajeChat>([&](const MensajeChat& m) { return m.texto == "chau " + nombre; }));
+  otro.ordenar(EntrarACanal{kCanalGeneral});
+  ver_en(ana, otro_id, kCanalGeneral);
+  ana.voz(nullptr);
+  const auto de_ana = std::make_shared<PuenteVoz>();
+  const auto del_otro = std::make_shared<PuenteVoz>();
+  ana.voz(de_ana);
+  otro.voz(del_otro);
+  REQUIRE(esperar_que([&] { return de_ana->estado == EstadoVoz::lista && del_otro->estado == EstadoVoz::lista; }, 10s));
+  CHECK(llega_alguno(*de_ana, *del_otro));
+  CHECK(llega_alguno(*del_otro, *de_ana));
+  otro.voz(nullptr);
+  ana.voz(nullptr);
 }
 
 }
@@ -283,6 +312,21 @@ TEST_CASE("combinaciones: servidor y programa de verdad, de la misma versión o 
   CHECK(ventana.esperar_salida(15s) == DWORD{0});
   CHECK(ana.esperar<UsuarioSalio>([&](const UsuarioSalio& u) { return u.id == entro->usuario.id; }));
   probar_subir_y_bajar(servidor, ana);
+  probar_otro_camino(ana, canal, local_ipv6(servidor.direccion().puerto), servidor.huella(), "Seis");
+  {
+    RelayDePrueba relay{opciones_del_relay()};
+    ventrik::protocolo::ConfigDeRed config;
+    config.usar_relay = true;
+    config.aparecer_en_red_local = false;
+    config.relays = {relay_conocido(relay)};
+    ana.ordenar(CambiarConfigDeRed{config});
+    REQUIRE(ana.esperar<ConfigDeRedDelServidor>([](const ConfigDeRedDelServidor& c) { return c.config.usar_relay; }));
+    REQUIRE(esperar_que([&] { return relay.el_relay().servidores_anotados() == 1; }, 15s));
+    ventrik::cliente::OpcionesSesion por_el_relay;
+    por_el_relay.conexion.relay = camino_del_relay(relay);
+    por_el_relay.conexion.sin_directos = true;
+    probar_otro_camino(ana, canal, servidor.direccion(), servidor.huella(), "Relay", por_el_relay);
+  }
   REQUIRE(ventrik::crear_carpetas(carpeta + L"\\cifrado"));
   ServidorExterno cifrado(servidor_exe, carpeta + L"\\cifrado", {L"--cifrar-historial", L"si"});
   Cliente duenio(cifrado.direccion(), cifrado.huella(), "Duenio", cifrado.codigo());

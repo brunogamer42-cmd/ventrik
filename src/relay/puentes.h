@@ -45,7 +45,7 @@ struct Puente {
   bool cortar = false;
 };
 
-enum class Llamado { esperar, avisar_al_servidor, cortar };
+enum class Llamado { esperar, avisar_al_servidor, cortar, lleno };
 enum class Admision { admitida, lleno, no_esta };
 
 class Puentes {

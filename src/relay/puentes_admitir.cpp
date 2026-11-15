@@ -26,13 +26,16 @@ Llamado Puentes::revisar_saludo(Puente& puente, const protocolo::SaludoBinario& 
   if (destino == nullptr) {
     return Llamado::cortar;
   }
-  if (tabla.bloqueada(destino->id, puente.ip, ahora) || destino->cuota.agotada(ahora)) {
+  if (tabla.bloqueada(destino->id, puente.ip, ahora)) {
     return Llamado::cortar;
+  }
+  if (destino->cuota.agotada(ahora)) {
+    return Llamado::lleno;
   }
   if (contar(destino->id, EtapaPuente::esperando_datos) >= opciones_.medias_por_servidor ||
       contar(destino->id, EtapaPuente::unido) >= opciones_.otras_por_servidor ||
       !cabe_ip(puente.ip, true, opciones_.otras_por_ip)) {
-    return Llamado::cortar;
+    return Llamado::lleno;
   }
   if (cifrado::aleatorio(nullptr, puente.pase.data(), puente.pase.size()) != 0) {
     return Llamado::cortar;
@@ -118,3 +121,4 @@ Instante Puentes::proximo_plazo() const {
 }
 
 }
+

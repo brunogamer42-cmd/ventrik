@@ -205,7 +205,11 @@ void probar_voz(gsl::span<const std::uint8_t> datos) {
     const std::uint32_t servidor = 1u + (op >> 4) % 2u;
     switch (op % 8) {
       case 0:
-        voz.servidor_nuevo(servidor, testigos[servidor - 1]);
+        if ((op & 8u) != 0) {
+          voz.servidor_nuevo(servidor, testigos[servidor - 1], origenes[(op >> 5) % origenes.size()]);
+        } else {
+          voz.servidor_nuevo(servidor, testigos[servidor - 1]);
+        }
         break;
       case 1:
         voz.servidor_fuera(servidor);
@@ -445,7 +449,7 @@ void probar_atender(gsl::span<const std::uint8_t> datos) {
   if (resultado.servidor != nullptr) {
     anotada.servidor = resultado.servidor->id;
     anotada.anotado = true;
-    banco.voz.servidor_nuevo(anotada.servidor, resultado.servidor->testigo);
+    banco.voz.servidor_nuevo(anotada.servidor, resultado.servidor->testigo, anotada.conexion.origen());
   }
   while (lector.restante() > 0) {
     const std::uint8_t cual = lector.leer_u8();

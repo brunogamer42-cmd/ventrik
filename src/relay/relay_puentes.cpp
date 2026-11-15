@@ -74,6 +74,9 @@ void Relay::avanzar_puentes(const Listos& listos, Instante ahora) {
         puente.cortar = true;
         registro_.avisar(EventoRelay::puente_sin_servidor, puente.ip, ahora);
         proteccion_.fallo(puente.ip, ahora);
+      } else if (llamado == Llamado::lleno) {
+        puente.cortar = true;
+        registro_.avisar(EventoRelay::sobre_el_tope, puente.ip, ahora);
       }
       continue;
     }

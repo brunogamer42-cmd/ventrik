@@ -1,4 +1,5 @@
 #include "relay/voz.h"
+#include "relay/filtros.h"
 #include "common/cifrado/huella.h"
 #include "common/cifrado/inicio.h"
 #include "common/cifrado/secreto.h"
@@ -21,6 +22,15 @@ void VozDelRelay::servidor_nuevo(std::uint32_t servidor, const std::array<std::u
   nuevo->servidor = servidor;
   nuevo->testigo = testigo;
   caminos_.push_back(std::move(nuevo));
+}
+void VozDelRelay::servidor_nuevo(std::uint32_t servidor, const std::array<std::uint8_t, protocolo::kBytesTestigo>& testigo,
+                                 const red::Direccion& ip) {
+  servidor_nuevo(servidor, testigo);
+  Camino* camino_servidor = camino(servidor);
+  if (camino_servidor->confirmado.has_value() && bloque_de(*camino_servidor->confirmado, 64) != bloque_de(ip, 64)) {
+    camino_servidor->confirmado.reset();
+  }
+  camino_servidor->ip = ip;
 }
 void VozDelRelay::servidor_fuera(std::uint32_t servidor) {
   caminos_.erase(std::remove_if(caminos_.begin(), caminos_.end(), [servidor](const std::unique_ptr<Camino>& e) {
@@ -64,6 +74,8 @@ Reenvio VozDelRelay::control(const red::Direccion& origen, const protocolo::Cont
     }
     if (encontrado == nullptr)
       return Reenvio{};
+    if (encontrado->ip.has_value() && bloque_de(origen, 64) != bloque_de(*encontrado->ip, 64))
+      return Reenvio{};
     encontrado->candidato = origen;
     if (encontrado->esperando_eco && ahora - encontrado->ida_en < kEntreIdas)
       return Reenvio{};
@@ -78,7 +90,8 @@ Reenvio VozDelRelay::control(const red::Direccion& origen, const protocolo::Cont
   }
   if (control.tipo == protocolo::TipoDeControlUdp::eco) {
     for (auto& c : caminos_) {
-      if (c->esperando_eco && ahora - c->ida_en < kEsperaDeEco && iguales(c->ida, control.valor)) {
+      if (c->esperando_eco && ahora - c->ida_en < kEsperaDeEco && c->candidato.has_value() && *c->candidato == origen &&
+          iguales(c->ida, control.valor)) {
         c->confirmado = origen;
         c->ultimo = ahora;
         c->esperando_eco = false;
