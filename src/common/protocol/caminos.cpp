@@ -31,6 +31,16 @@ static red::Direccion ipv4_adentro(const red::Direccion& ip, std::size_t inicio)
 }
 
 static bool es_ipv4_aceptable(const red::Direccion& ip, const ReglasDeEnlace& reglas) {
+  if ((ip.ipv4 >> 28) == 0xF) {
+    return false;
+  }
+  if ((ip.ipv4 >> 17) == (0xC612u >> 1)) {
+    return false;
+  }
+  if ((ip.ipv4 >> 8) == 0xC00000u) {
+    return false;
+  }
+
   const bool propia = std::any_of(reglas.redes.begin(), reglas.redes.end(),
     [&ip](const red::Subred& subred) { return red::en_la_subred(ip, subred); });
 
@@ -41,9 +51,6 @@ static bool es_ipv4_aceptable(const red::Direccion& ip, const ReglasDeEnlace& re
     return reglas.permitir_esta_pc;
   }
   if ((ip.ipv4 >> 28) == 0xE) {
-    return false;
-  }
-  if (ip.ipv4 == 0xFFFFFFFF) {
     return false;
   }
   if ((ip.ipv4 >> 24) == 10 || (ip.ipv4 >> 20) == 0xAC1 ||
@@ -449,6 +456,13 @@ bool es_direccion_aceptable(const red::Direccion& direccion, const ReglasDeEnlac
   if (todos_ceros(ip.ipv6, 0, 12)) {
     red::Direccion ipv4_dir = ipv4_adentro(ip, 12);
     return es_ipv4_aceptable(ipv4_dir, reglas);
+  }
+  if (ip.ipv6[0] == 0x20 && ip.ipv6[1] == 0x01 && ip.ipv6[2] == 0x00 && ip.ipv6[3] == 0x00) {
+    return false;
+  }
+  if (ip.ipv6[0] == 0x00 && ip.ipv6[1] == 0x64 && ip.ipv6[2] == 0xFF && ip.ipv6[3] == 0x9B &&
+      ip.ipv6[4] == 0x00 && ip.ipv6[5] == 0x01) {
+    return false;
   }
   if (ip.ipv6[0] == 0x00 && ip.ipv6[1] == 0x64 && ip.ipv6[2] == 0xFF && ip.ipv6[3] == 0x9B &&
       todos_ceros(ip.ipv6, 4, 12)) {

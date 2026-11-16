@@ -31,13 +31,16 @@ bool TablaDeServidores::hay_cuota_para(const red::Direccion& ip, Instante ahora)
   auto it = cuota_por_ip_.find(clave);
   if (it != cuota_por_ip_.end()) return !it->second.agotada(ahora);
   if (cuota_por_ip_.size() >= kMaximoCuotasPorIp) {
-    for (auto i = cuota_por_ip_.begin(); i != cuota_por_ip_.end();) {
+    auto candidato = cuota_por_ip_.end();
+    for (auto i = cuota_por_ip_.begin(); i != cuota_por_ip_.end(); ++i) {
       const red::ClaveDeIp clave_actual = i->first;
       const bool usada = std::any_of(servidores_.begin(), servidores_.end(), [clave_actual](const auto& s) { return servidor::clave_de_tope(s->ip) == clave_actual; });
-      if (!usada && !i->second.agotada(ahora)) i = cuota_por_ip_.erase(i); else ++i;
+      if (usada || i->second.agotada(ahora)) continue;
+      if (candidato == cuota_por_ip_.end() || i->second.usados(ahora) < candidato->second.usados(ahora)) candidato = i;
     }
+    if (candidato == cuota_por_ip_.end()) return false;
+    cuota_por_ip_.erase(candidato);
   }
-  if (cuota_por_ip_.size() >= kMaximoCuotasPorIp) return false;
   cuota_por_ip_.emplace(clave, CuotaDiaria(opciones_.cuota_diaria_ip));
   return true;
 }
@@ -65,6 +68,7 @@ bool TablaDeServidores::cubetas_dejan(const red::Direccion& ip, Instante ahora) 
     }
   }
   if (anotaciones_por_bloque_.size() + faltan() > kMaximoCubetasDeAnotar) return false;
+  if (servidores_.size() >= opciones_.casi_lleno && !nuevas_.tomar(ahora)) return false;
   for (std::size_t n = 0; n < cuantos; ++n) anotaciones_por_bloque_[llaves[n]] = cubetas[n];
   return true;
 }
@@ -82,11 +86,11 @@ ResultadoAnotar TablaDeServidores::anotar(const cifrado::Huella::Bytes& huella, 
     resultado.anotacion = Anotacion::reemplazo; resultado.servidor = viejo;
     return resultado;
   }
-  if (!hay_cuota_para(ip, ahora)) { resultado.anotacion = Anotacion::cuota; return resultado; }
   if (!topes_dejan(ip)) { resultado.anotacion = Anotacion::lleno; return resultado; }
   std::optional<std::size_t> ceder;
   if (servidores_.size() >= opciones_.servidores) { ceder = lugar_para_ceder(ahora); if (!ceder) { resultado.anotacion = Anotacion::lleno; return resultado; } }
-  if (!cubetas_dejan(ip, ahora) || !nuevas_.tomar(ahora)) { resultado.anotacion = Anotacion::demasiado_rapido; return resultado; }
+  if (!cubetas_dejan(ip, ahora)) { resultado.anotacion = Anotacion::demasiado_rapido; return resultado; }
+  if (!hay_cuota_para(ip, ahora)) { resultado.anotacion = Anotacion::cuota; return resultado; }
   if (ceder) { resultado.consulta_cedida = servidores_[*ceder]->consulta; servidores_.erase(servidores_.begin() + static_cast<std::ptrdiff_t>(*ceder)); }
   auto nuevo = std::make_unique<ServidorAnotado>();
   nuevo->id = proximo_id_++;

@@ -7,7 +7,9 @@
 #include <utility>
 #include <vector>
 
+#include <winsock2.h>
 #include <windows.h>
+#include <iphlpapi.h>
 
 #include <miniupnpc.h>
 #include <upnpcommands.h>
@@ -72,6 +74,25 @@ std::optional<std::string> host_del_modem(std::string_view url) {
   return std::string(host);
 }
 
+std::optional<std::string> host_del_modem_hallado(std::string_view url, std::uint32_t puerta) {
+  const std::optional<std::string> host = host_del_modem(url);
+  if (!host.has_value()) {
+    return std::nullopt;
+  }
+  const std::optional<red::Direccion> direccion = red::leer_direccion(*host);
+  if (!direccion.has_value() || direccion->familia != red::Familia::ipv4) {
+    return std::nullopt;
+  }
+  const std::uint32_t ip = direccion->ipv4;
+  if ((ip >> 24) == 127u) {
+    return std::nullopt;
+  }
+  if (puerta != 0 && ip != puerta) {
+    return std::nullopt;
+  }
+  return host;
+}
+
 namespace {
 
 struct Modem {
@@ -95,26 +116,38 @@ struct Entrada {
   std::string descripcion;
 };
 
-std::unique_ptr<Modem> modem_en(const char* url) {
+std::uint32_t puerta_de_enlace() {
+  MIB_IPFORWARDROW fila{};
+  const DWORD resultado = GetBestRoute(htonl(0x08080808u), 0, &fila);
+  if (resultado != NO_ERROR) {
+    return 0;
+  }
+  return ntohl(fila.dwForwardNextHop);
+}
+
+std::unique_ptr<Modem> modem_en(const char* url, std::optional<std::uint32_t> puerta) {
   if (url == nullptr) { return nullptr; }
-  const std::optional<std::string> host = host_del_modem(url);
+  const std::string_view vista_url(url);
+  const std::optional<std::string> host = puerta.has_value() ? host_del_modem_hallado(vista_url, *puerta) : host_del_modem(vista_url);
   if (!host.has_value()) { return nullptr; }
   std::unique_ptr<Modem> m = std::make_unique<Modem>();
   if (UPNP_GetIGDFromUrl(url, &m->urls, &m->datos, m->lan.data(), static_cast<int>(m->lan.size())) != 1) { return nullptr; }
   if (m->urls.controlURL == nullptr || m->datos.first.servicetype[0] == '\0') { return nullptr; }
-  const std::optional<std::string> host_control = host_del_modem(m->urls.controlURL);
+  const std::string_view vista_control(m->urls.controlURL);
+  const std::optional<std::string> host_control = puerta.has_value() ? host_del_modem_hallado(vista_control, *puerta) : host_del_modem(vista_control);
   if (!host_control.has_value() || *host_control != *host) { return nullptr; }
   return m;
 }
 
 std::unique_ptr<Modem> buscar_modem(const std::string& descripcion_url) {
-  if (!descripcion_url.empty()) { return modem_en(descripcion_url.c_str()); }
+  if (!descripcion_url.empty()) { return modem_en(descripcion_url.c_str(), std::nullopt); }
+  const std::uint32_t puerta = puerta_de_enlace();
   int error = 0;
   std::unique_ptr<UPNPDev, BorrarLista> lista(upnpDiscover(2000, nullptr, nullptr, UPNP_LOCAL_PORT_ANY, 0, 2, &error));
   std::size_t probados = 0;
   for (UPNPDev* equipo = lista.get(); equipo != nullptr && probados < kMaximoModemsUpnp; equipo = equipo->pNext) {
     ++probados;
-    std::unique_ptr<Modem> m = modem_en(equipo->descURL);
+    std::unique_ptr<Modem> m = modem_en(equipo->descURL, puerta);
     if (m) { return m; }
   }
   return nullptr;

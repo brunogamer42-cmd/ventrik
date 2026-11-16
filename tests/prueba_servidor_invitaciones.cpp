@@ -479,25 +479,3 @@ TEST_CASE("Invitaciones: el código de una ya usada o anulada dice gastada y no 
   }
   CHECK(entra(servidor, "Dani", por_codigo(buena.codigo)));
 }
-
-TEST_CASE("Invitaciones: pasado el tope de códigos equivocados por minuto se rechaza todo código, pero no el enlace") {
-  Archivo archivo(L"tope");
-  auto opciones = opciones_con(archivo.ruta());
-  opciones.espera_tras_fallo = std::chrono::milliseconds(0);
-  {
-    ServidorDePrueba servidor(opciones);
-    Manual ana(servidor);
-    REQUIRE(ana.presentarse("Ana", opciones.codigo_dueno));
-    const auto una = crear(ana);
-    for (int numero = 0; numero < 20; ++numero) {
-      CAPTURE(numero);
-      CHECK(motivo(servidor, "Beto", por_codigo(codigo_de(numero))) == MotivoPresentacion::invitacion_invalida);
-    }
-    const auto tope = rechazo(servidor, "Beto", por_codigo(una.codigo));
-    CHECK(tope.motivo == MotivoPresentacion::esperar);
-    CHECK(tope.espera >= 1);
-    CHECK(motivo(servidor, "Beto", por_codigo(codigo_de(30))) == MotivoPresentacion::esperar);
-    CHECK(entra(servidor, "Carla", por_enlace(una.secreto)));
-  }
-  CHECK(contar(archivo, "SELECT COUNT(*) FROM seguridad WHERE tipo = 17") == 1);
-}

@@ -190,6 +190,9 @@ class Programa {
     aplicar_idioma();
     aplicar_avisos();
     refrescar_mios();
+    if (cliente::ajuste_o(guardados_, cliente::Ajuste::buscar_red_local_al_abrir, cliente::kBuscarRedLocalDeFabrica) != 0) {
+      buscar_en_red_local();
+    }
     if (entrada.size() == 3 || entrada.size() == 4) {
       poner(pantalla_.direccion, entrada[0]);
       poner(pantalla_.huella, entrada[1]);
@@ -563,7 +566,7 @@ class Programa {
   }
 
   void abrir_hostear(PantallaHostear pantalla) {
-    prueba_red_.parar();
+    prueba_red_.cancelar();
     prueba_red_.resultado();
     ui::borrar_contrasenas(hostear_);
     hostear_ = std::move(pantalla);
@@ -663,7 +666,9 @@ class Programa {
     pantalla.error.clear();
     pantalla.activas.clear();
     if (primera_ && huella_de_primera_ == pendiente_.huella) {
-      a_la_vista(pantalla, 0, primera_->secreto, primera_->codigo, protocolo::Caminos{}, primera_->opciones);
+      a_la_vista(pantalla, 0, primera_->secreto, primera_->codigo,
+                 cliente::caminos_de_primera(red_de_primera_, cliente::direcciones_para_invitar(red::placas(), pendiente_.direccion.puerto)),
+                 primera_->opciones);
     }
   }
 
@@ -797,6 +802,7 @@ class Programa {
     nuevo.carpeta_archivos = creacion.carpeta_archivos;
     nuevo.red = std::move(creacion.red);
     nuevo.red.solo_con_invitacion = creacion.solo_con_invitacion;
+    red_de_primera_ = nuevo.red;
     PantallaInvitar reglas;
     reglas.solo_un_uso = creacion.seguridad.opciones[Opcion::invitaciones_de_un_uso] != 0;
     primera_ = cliente::primera_invitacion(ui::opciones_para_crear(reglas, false));
@@ -2055,7 +2061,7 @@ class Programa {
       return;
     }
     if (en_hostear_) {
-      if (auto hecho = prueba_red_.resultado()) {
+      if (auto hecho = prueba_red_.resultado(); hecho && hostear_.red.probando) {
         hostear_.red.prueba = std::move(*hecho);
         hostear_.red.probando = false;
         revisar_red();
@@ -2064,6 +2070,7 @@ class Programa {
       en_hostear_ = !pedido.cerrar;
       atender_hostear(std::move(pedido));
       if (!en_hostear_) {
+        prueba_red_.cancelar();
         ui::olvidar_invitacion(hostear_.invitar);
         refrescar_mios();
       }
@@ -2151,8 +2158,8 @@ class Programa {
     if (en_explorar_) {
       if (auto nuevos = busqueda_.novedades()) {
         explorar_.encontrados = std::move(*nuevos);
+        cliente::marcar(explorar_.encontrados, guardados_.servidores);
       }
-      cliente::marcar(explorar_.encontrados, guardados_.servidores);
       explorar_.buscando = busqueda_.buscando();
       const PedidoExplorar pedido = dibujar_explorar(explorar_);
       en_explorar_ = !pedido.volver;
@@ -2219,6 +2226,7 @@ class Programa {
       case Accion::explorar:
         en_explorar_ = true;
         buscar_en_red_local();
+        cliente::marcar(explorar_.encontrados, guardados_.servidores);
         break;
       case Accion::segundo_paso: {
         cliente::Presentacion quien{pendiente_.nombre, std::nullopt};
@@ -2786,9 +2794,11 @@ class Programa {
       }
     }
     opciones.conexion.relay = cliente::elegir_relay(guardados_, relay, guardado);
-    opciones.conexion.sin_directos =
-        direccion.puerto == 0 ||
-        (opciones.conexion.relay && red::normalizada(opciones.conexion.relay->direccion) == pendiente_.direccion);
+    opciones.conexion.sin_directos = cliente::solo_por_relay(pendiente_.direccion, opciones.conexion.relay, guardado);
+    if (!opciones.conexion.sin_directos &&
+        cliente::ajuste_o(guardados_, cliente::Ajuste::usar_relay, cliente::kUsarRelayDeFabrica) == 0) {
+      opciones.conexion.relay.reset();
+    }
     relay_usado_ = codigo && relay ? std::optional<protocolo::Camino>(relay->camino) : opciones.conexion.relay;
     if (codigo) {
       opciones.buscar_codigo = codigo;
@@ -3181,6 +3191,7 @@ class Programa {
   std::optional<protocolo::PrimeraInvitacion> primera_;
   std::wstring carpeta_de_primera_;
   cifrado::Huella::Bytes huella_de_primera_{};
+  protocolo::ConfigDeRed red_de_primera_;
   bool mostrar_minimizada_ = true;
   std::unique_ptr<cliente::PruebaDeAudio> prueba_;
   std::optional<cliente::Teclas> eligiendo_desde_;

@@ -63,6 +63,7 @@ struct Opciones {
   std::size_t pedidos_en_la_base = kMaximoPedidosEnCola;
   std::chrono::milliseconds espera_tras_fallo{1000};
   std::chrono::seconds espera_maxima{300};
+  std::uint32_t codigos_malos_por_minuto = 200;
   OpcionesProteccion proteccion;
   OpcionesVoz voz;
   protocolo::ConfigServidor protocolo;

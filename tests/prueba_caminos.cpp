@@ -593,7 +593,7 @@ TEST_CASE("Una IPv6 que lleva una IPv4 adentro se juzga por esa IPv4, y fec0::/1
     CHECK_FALSE(es_direccion_aceptable(ip(afuera), casa));
   }
   for (const char* buena : {"[::808:808]", "[::100:0]", "[::dfff:ffff]", "[64:ff9b::808:808]",
-                            "[64:ff9b:1::7f00:1]", "[64:ff9b:0:0:1::a00:1]", "[2002:808:808::1]",
+                            "[64:ff9b:0:0:1::a00:1]", "[2002:808:808::1]",
                             "[2002:808:808:ffff:ffff:ffff:ffff:ffff]", "[2003:7f00:1::1]", "[2001:db8::7f00:1]",
                             "[fe00::1]", "[fe7f:ffff::1]", "[ff::1]", "[1::7f00:1]"}) {
     CAPTURE(buena);
@@ -603,6 +603,30 @@ TEST_CASE("Una IPv6 que lleva una IPv4 adentro se juzga por esa IPv4, y fec0::/1
   CHECK_FALSE(es_direccion_aceptable(ip("[::]"), esta_pc));
   CHECK_FALSE(es_direccion_aceptable(ip("[::1]"), nada));
   CHECK(es_direccion_aceptable(ip("[::1]"), esta_pc));
+}
+
+TEST_CASE("Los rangos reservados no valen nunca en un enlace: 240/4, 198.18/15, 192.0.0/24, Teredo y 64:ff9b:1::/48") {
+  const ReglasDeEnlace nada{};
+  ReglasDeEnlace todo;
+  todo.permitir_esta_pc = true;
+  todo.redes = {ventrik::red::Subred{ip("0.0.0.0:1"), 0}, ventrik::red::Subred{ip("[::]:1"), 0}};
+  for (const char* mala :
+       {"240.0.0.1", "250.1.2.3", "255.255.255.254", "198.18.0.1", "198.19.255.255", "192.0.0.1",
+        "192.0.0.255:9000", "[::ffff:198.18.0.1]", "[::ffff:240.0.0.1]", "[::ffff:192.0.0.9]", "[::c612:1]",
+        "[64:ff9b::c612:1]", "[2002:c612:1::1]", "[2002:f000:1::1]", "[2002:c000:1::1]", "[2001::1]",
+        "[2001:0:4136:e378:8000:63bf:3fff:fdd2]", "[2001:0:ffff:ffff:ffff:ffff:ffff:ffff]", "[64:ff9b:1::1]",
+        "[64:ff9b:1::808:808]", "[64:ff9b:1:ffff:ffff:ffff:ffff:ffff]"}) {
+    CAPTURE(mala);
+    CHECK_FALSE(es_direccion_aceptable(ip(mala), nada));
+    CHECK_FALSE(es_direccion_aceptable(ip(mala), todo));
+  }
+  for (const char* buena :
+       {"198.17.255.255", "198.20.0.0", "192.0.1.1", "191.255.255.255", "192.0.2.1", "203.0.113.7",
+        "198.51.100.4", "223.255.255.255", "[::ffff:198.20.0.1]", "[2001:1::1]", "[2001:100::1]",
+        "[2001:db8::1]", "[64:ff9b:2::1]", "[64:ff9b:0:0:1::a00:1]", "[64:ff9a:1::1]"}) {
+    CAPTURE(buena);
+    CHECK(es_direccion_aceptable(ip(buena), nada));
+  }
 }
 
 TEST_CASE("Direcciones para invitar en comun: solo las marcadas, con el puerto pedido y sin repetir") {

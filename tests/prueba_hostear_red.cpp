@@ -439,3 +439,25 @@ TEST_CASE("Prueba en curso: parar corta y espera al hilo") {
   CHECK(prueba_en_curso.resultado());
   CHECK(puerto_libre(40195));
 }
+
+TEST_CASE("Prueba en curso: enseguida de cancelar se puede empezar otra") {
+  using namespace ventrik::cliente;
+  prueba::RelayDePrueba relay;
+  ventrik::antivirus::falso::CarpetaTemporal carpeta(L"prueba_en_curso_otra");
+  PruebaEnCurso prueba_en_curso;
+  PedidoDePrueba pedido;
+  pedido.relay = conocido_de(relay);
+  pedido.puerto = 40196;
+  pedido.carpeta = carpeta.ruta;
+  REQUIRE(prueba_en_curso.empezar(pedido));
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  prueba_en_curso.cancelar();
+  const auto desde = std::chrono::steady_clock::now();
+  REQUIRE(prueba_en_curso.empezar(pedido));
+  CHECK(std::chrono::steady_clock::now() - desde < std::chrono::seconds(5));
+  CHECK(prueba_en_curso.probando());
+  CHECK_FALSE(prueba_en_curso.resultado());
+  prueba_en_curso.parar();
+  CHECK_FALSE(prueba_en_curso.probando());
+  CHECK(puerto_libre(40196));
+}

@@ -422,6 +422,7 @@ Estas reglas no son del tirón: se cumplen cuando se programa cada parte. Lo que
 **Etapa 6 — Red:**
 - **UPnP, búsqueda en la red local y prueba desde internet:** solo cuando se piden, nunca en segundo plano. La renovación de UPnP lo más espaciada que acepte el módem.
 - **Relay:** reenvía sin descifrar; los mismos topes y prioridades de voz que el servidor.
+- **Despertares de la etapa (justificados en docs/estado.md, 6.2 y 6.6):** la renovación de UPnP cada 30 minutos (en la vuelta que ya hace el servidor, sin hilo propio), el ping al relay cada 60 s y el aviso UDP cada 25 s (este solo con alguien en voz por el relay).
 - **Invitaciones:** sin consultas periódicas.
 
 **Etapa 7 — Lista pública:**

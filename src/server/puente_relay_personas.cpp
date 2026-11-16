@@ -10,13 +10,24 @@ namespace ventrik::servidor {
 void PuenteRelay::recibir_personas(Instante ahora, const PuedeEntrar& puede_entrar) {
   const auto& anotado = consulta_->anotado();
   auto personas = consulta_->tomar_personas();
-  for (const auto& persona : personas) {
+  if (por_abrir_.size() < kPersonasEnEspera) {
+    const auto cuantas = std::min(personas.size(), kPersonasEnEspera - por_abrir_.size());
+    por_abrir_.insert(por_abrir_.end(), personas.begin(), personas.begin() + static_cast<std::ptrdiff_t>(cuantas));
+  }
+  std::size_t recorridas = 0;
+  while (recorridas < por_abrir_.size() && datos_.a_medio_abrir() < kPuentesAMedioAbrir) {
+    const auto& persona = por_abrir_[recorridas];
     if (!anotado || entregadas_.size() >= std::min(static_cast<std::size_t>(anotado->tope_personas), tope_conexiones_) ||
         entregadas_.count(persona.pase) != 0 || !puede_entrar || !puede_entrar(persona.ip) ||
         !datos_.abrir(destinos_, persona.pase, persona.ip, ahora)) {
+      ++recorridas;
       continue;
     }
     entregadas_[persona.pase] = Entregada{persona.ip, false};
+    ++recorridas;
+  }
+  if (recorridas > 0) {
+    por_abrir_.erase(por_abrir_.begin(), por_abrir_.begin() + static_cast<std::ptrdiff_t>(recorridas));
   }
 }
 
@@ -38,6 +49,7 @@ void PuenteRelay::olvidar() {
   datos_.cerrar();
   destinos_.clear();
   entregadas_.clear();
+  por_abrir_.clear();
   numeros_por_relay_.clear();
   for (auto& enviado : enviados_) {
     cifrado::borrar(enviado);

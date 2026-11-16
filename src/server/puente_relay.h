@@ -50,6 +50,7 @@ class PuenteRelay {
     eleccion_.cerrar();
     destinos_.clear();
     entregadas_.clear();
+    por_abrir_.clear();
     numeros_por_relay_.clear();
     enviados_.clear();
     pedir_codigos_ = false;
@@ -77,6 +78,7 @@ class PuenteRelay {
   std::vector<red::Direccion> destinos_;
   DatosDelRelay datos_;
   std::map<protocolo::Pase32, Entregada> entregadas_;
+  std::vector<protocolo::RelayPersonaNueva> por_abrir_;
   std::size_t tope_conexiones_ = 0;
   std::set<std::uint64_t> numeros_por_relay_;
   std::vector<std::array<std::uint8_t, protocolo::kBytesHuellaLenta>> enviados_;

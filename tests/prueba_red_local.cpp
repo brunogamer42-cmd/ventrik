@@ -725,6 +725,24 @@ TEST_CASE("Red local: cancelar corta la busqueda enseguida y la siguiente anda")
   CHECK(primera->size() == 2);
 }
 
+TEST_CASE("Red local: buscar de nuevo enseguida de cancelar arranca otra busqueda") {
+  AnunciosDePrueba anuncios;
+  ventrik::cliente::BusquedaRedLocal busqueda({}, 5s);
+  REQUIRE(busqueda.buscar([&anuncios] { return anuncios.destinos(); }));
+  Sleep(300);
+  busqueda.cancelar();
+  const auto antes = std::chrono::steady_clock::now();
+  REQUIRE(busqueda.buscar([&anuncios] { return anuncios.destinos(); }));
+  CHECK(std::chrono::steady_clock::now() - antes < 1500ms);
+  Sleep(300);
+  CHECK(busqueda.buscando());
+  busqueda.cancelar();
+  REQUIRE(esperar_que_termine(busqueda, 2s));
+  const auto encontrados = busqueda.novedades();
+  REQUIRE(encontrados);
+  CHECK(encontrados->size() == 2);
+}
+
 TEST_CASE("Red local: buscar por puerto suma los puertos abiertos y buscar de nuevo los borra") {
   AnunciosDePrueba anuncios;
   const auto escucha = ventrik::red::escuchar(Direccion{kLocal, 0});

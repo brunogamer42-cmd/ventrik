@@ -129,7 +129,7 @@ void RegistroDelRelay::avisar(EventoRelay evento, const red::Direccion& ip, Inst
   if (evento >= EventoRelay::cantidad) return;
   veces_[static_cast<std::size_t>(evento)].fetch_add(1);
   std::lock_guard<std::mutex> g(candado_);
-  const auto llave = std::make_pair(static_cast<int>(evento), red::clave_de_ip(ip));
+  const auto llave = std::make_pair(static_cast<int>(evento), bloque_de(ip, 48));
   const auto it = silencio_.find(llave);
   if (it != silencio_.end()) {
     if (ahora - it->second < kSilencioPorIp) return;
@@ -138,7 +138,22 @@ void RegistroDelRelay::avisar(EventoRelay evento, const red::Direccion& ip, Inst
       if (ahora - i->second >= kSilencioPorIp) i = silencio_.erase(i);
       else ++i;
     }
-    if (silencio_.size() >= kMaximoSilencios) return;
+    if (silencio_.size() >= kMaximoSilencios) {
+      const auto llave_perdidos = std::make_pair(static_cast<int>(EventoRelay::cantidad), red::ClaveDeIp{});
+      const auto it_perdidos = silencio_.find(llave_perdidos);
+      if (it_perdidos == silencio_.end()) {
+        silencio_[llave_perdidos] = ahora;
+        registro_.agregar(std::string(texto(idioma_, Clave::relay_avisos_perdidos)) + " " +
+                          std::string(texto(idioma_, clave_de(evento))) + " " + red::a_texto(ip));
+      } else {
+        if (ahora - it_perdidos->second >= kSilencioPorIp) {
+          silencio_[llave_perdidos] = ahora;
+          registro_.agregar(std::string(texto(idioma_, Clave::relay_avisos_perdidos)) + " " +
+                            std::string(texto(idioma_, clave_de(evento))) + " " + red::a_texto(ip));
+        }
+      }
+      return;
+    }
   }
   silencio_[llave] = ahora;
   registro_.agregar(std::string(texto(idioma_, clave_de(evento))) + " " + red::a_texto(ip));

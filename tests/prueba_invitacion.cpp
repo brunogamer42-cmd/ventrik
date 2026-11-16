@@ -188,3 +188,40 @@ TEST_CASE("Direcciones para invitar: solo las IP marcadas para invitar, con el p
   CHECK(ventrik::cliente::direcciones_para_invitar({}, 7712).empty());
   CHECK(ventrik::cliente::direcciones_para_invitar({Placa{}}, 7712).empty());
 }
+
+TEST_CASE("Caminos de la primera invitacion: Ocultar mi IP deja solo el relay y sin relay van las IP de la PC") {
+  RelayConocido relay;
+  relay.nombre = "relay.ejemplo.org";
+  relay.camino = Camino{TipoDeCamino::ipv4, dir("200.9.9.9:7710"), {}};
+  relay.huella.fill(0x22);
+  ConfigDeRed config;
+  config.usar_relay = true;
+  config.ocultar_ip = true;
+  config.relays = {relay};
+  const std::vector<ventrik::red::Direccion> directas{dir("192.168.1.5:7700"), dir("192.168.1.5:7700"),
+                                                      dir("192.168.1.6:7700"), dir("192.168.1.7:7700"),
+                                                      dir("192.168.1.8:7700"), dir("192.168.1.9:7700")};
+  const auto oculto = ventrik::cliente::caminos_de_primera(config, directas);
+  CHECK(oculto.directos.empty());
+  REQUIRE(oculto.relay.has_value());
+  CHECK(oculto.relay->nombre == relay.nombre);
+  CHECK(oculto.relay->camino.direccion == dir("200.9.9.9:7710"));
+  const auto texto = enlace_para_compartir(secreto_de_prueba(), huella_de_prueba(), oculto, directas);
+  REQUIRE_FALSE(texto.empty());
+  CHECK(leer_invitacion(texto, reglas_con("192.168.1.0:1", 24)).direcciones.empty());
+
+  config.ocultar_ip = false;
+  const auto a_la_vista = ventrik::cliente::caminos_de_primera(config, directas);
+  REQUIRE(a_la_vista.directos.size() == kMaximoCaminosDirectos);
+  CHECK(a_la_vista.directos[0].tipo == TipoDeCamino::ipv4);
+  CHECK(a_la_vista.directos[0].direccion == dir("192.168.1.5:7700"));
+  CHECK(a_la_vista.directos[1].direccion == dir("192.168.1.6:7700"));
+  CHECK(a_la_vista.relay.has_value());
+
+  config.usar_relay = false;
+  CHECK_FALSE(ventrik::cliente::caminos_de_primera(config, directas).relay.has_value());
+  config.usar_relay = true;
+  config.relays.clear();
+  CHECK_FALSE(ventrik::cliente::caminos_de_primera(config, directas).relay.has_value());
+  CHECK(ventrik::cliente::caminos_de_primera(config, {}).directos.empty());
+}

@@ -189,14 +189,15 @@ cliente::OpcionesSesion sesion_por_el_relay(const Camino& relay, bool sin_direct
 
 }
 
-TEST_CASE("Abrir por relay: manda el saludo de puente por IP y por nombre") {
+TEST_CASE("Abrir por relay: manda el saludo de puente por IP y no usa un nombre que da esta PC") {
   const auto escucha = red::escuchar({kLocal, 0});
   REQUIRE(escucha.valido());
   const auto local = red::direccion_local(escucha);
   REQUIRE(local);
   const auto huella = huella_de_mentira();
-  for (const auto& camino : {Camino{TipoDeCamino::ipv4, {kLocal, local->puerto}, ""},
-                             Camino{TipoDeCamino::nombre, {0, local->puerto}, "localhost"}}) {
+  CHECK_FALSE(cliente::abrir_por_relay(Camino{TipoDeCamino::nombre, {0, local->puerto}, "localhost"}, huella, {})
+                  .has_value());
+  for (const auto& camino : {Camino{TipoDeCamino::ipv4, {kLocal, local->puerto}, ""}}) {
     const auto conectado = cliente::abrir_por_relay(camino, huella, {});
     REQUIRE(conectado);
     CHECK(conectado->destino.puerto == local->puerto);

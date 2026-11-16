@@ -1,16 +1,13 @@
 #include "client/relay_elegido.h"
 
 #include <algorithm>
+#include "common/red/red.h"
 
 namespace ventrik::cliente {
 
 std::optional<protocolo::Camino> elegir_relay(const Guardados& guardados,
                                               const std::optional<protocolo::RelayConocido>& del_enlace,
                                               const ServidorGuardado* guardado) {
-  if (ajuste_o(guardados, Ajuste::usar_relay, kUsarRelayDeFabrica) == 0) {
-    return std::nullopt;
-  }
-
   std::optional<protocolo::RelayConocido> elegido;
   if (del_enlace) {
     elegido = *del_enlace;
@@ -46,16 +43,29 @@ void recordar_relay(Guardados& guardados, const protocolo::RelayConocido& relay)
                                          return guardado_relay.huella == relay.huella;
                                        });
 
-  if (encontrado != guardados.relays.end()) {
+  if (encontrado != guardados.relays.end() && encontrado->nombre.empty()) {
     encontrado->nombre = relay.nombre;
-    encontrado->camino = relay.camino;
-  } else {
-    guardados.relays.insert(guardados.relays.begin(), relay);
+  }
+}
+
+bool solo_por_relay(const red::Direccion& destino, const std::optional<protocolo::Camino>& relay,
+                    const ServidorGuardado* guardado) {
+  if (destino.puerto == 0) {
+    return true;
   }
 
-  if (guardados.relays.size() > protocolo::kMaximoRelays) {
-    guardados.relays.resize(protocolo::kMaximoRelays);
+  if (relay && red::normalizada(relay->direccion) == red::normalizada(destino)) {
+    return true;
   }
+
+  if (guardado != nullptr && guardado->caminos.relay) {
+    if (guardado->caminos.relay->camino.tipo == protocolo::TipoDeCamino::nombre &&
+        guardado->caminos.relay->camino.direccion.puerto == destino.puerto) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 }

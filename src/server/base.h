@@ -228,6 +228,7 @@ class Base {
                                                       std::uint64_t ahora_ms);
   ResultadoDeUso usar_invitacion(const std::array<std::uint8_t, 32>& hmac, bool es_codigo,
                                  const ClaveDeUsuario& quien, std::uint64_t ahora_ms);
+  bool devolver_invitacion(std::uint32_t id, const ClaveDeUsuario& quien);
   std::size_t borrar_invitaciones_vencidas(std::uint64_t ahora_ms);
   std::vector<HuellaLentaGuardada> huellas_lentas(std::uint64_t ahora_ms);
   LecturaDeRed leer_config_de_red();

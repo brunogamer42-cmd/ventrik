@@ -78,7 +78,8 @@ struct Armado {
   int largo = 0;
 };
 
-Armado a_sockaddr(const Direccion& direccion) {
+Armado a_sockaddr(const Direccion& original) {
+  const Direccion direccion = normalizada(original);
   Armado resultado;
   if (direccion.familia == Familia::ipv6) {
     sockaddr_in6 destino = {};
@@ -678,7 +679,7 @@ Socket& Socket::operator=(Socket&& otro) noexcept {
 }
 
 Socket escuchar(const Direccion& donde) {
-  Socket escucha = nuevo_socket(donde.familia);
+  Socket escucha = nuevo_socket(normalizada(donde).familia);
   if (!atar(escucha, donde) || listen(escucha.get(), kColaDeEspera) != 0) {
     return Socket();
   }
@@ -686,12 +687,12 @@ Socket escuchar(const Direccion& donde) {
 }
 
 Socket abrir_udp(const Direccion& donde) {
-  Socket nuevo = nuevo_socket(donde.familia, true);
+  Socket nuevo = nuevo_socket(normalizada(donde).familia, true);
   return atar(nuevo, donde) ? std::move(nuevo) : Socket();
 }
 
 Socket abrir_udp_compartido(const Direccion& donde) {
-  Socket nuevo = nuevo_socket(donde.familia, true);
+  Socket nuevo = nuevo_socket(normalizada(donde).familia, true);
   if (!nuevo.valido()) {
     return Socket();
   }
@@ -710,10 +711,10 @@ Socket abrir_udp_compartido(const Direccion& donde) {
 }
 
 Socket conectar_udp(const Direccion& destino, const Direccion* origen) {
-  if (origen != nullptr && origen->familia != destino.familia) {
+  if (origen != nullptr && normalizada(*origen).familia != normalizada(destino).familia) {
     return Socket();
   }
-  Socket nuevo = nuevo_socket(destino.familia, true);
+  Socket nuevo = nuevo_socket(normalizada(destino).familia, true);
   if (!nuevo.valido() || (origen != nullptr && !atar(nuevo, *origen))) {
     return Socket();
   }
@@ -784,10 +785,10 @@ std::optional<std::pair<Socket, Direccion>> aceptar(const Socket& escucha, bool&
 
 Socket conectar(const Direccion& destino, std::chrono::milliseconds tiempo, const Socket* cancelar,
                 const Direccion* origen) {
-  if (origen != nullptr && origen->familia != destino.familia) {
+  if (origen != nullptr && normalizada(*origen).familia != normalizada(destino).familia) {
     return Socket();
   }
-  Socket nuevo = nuevo_socket(destino.familia);
+  Socket nuevo = nuevo_socket(normalizada(destino).familia);
   if (!nuevo.valido() || (origen != nullptr && !atar(nuevo, *origen))) {
     return Socket();
   }
@@ -815,7 +816,7 @@ std::optional<Conectado> conectar_a_alguna(gsl::span<const Direccion> destinos, 
   std::size_t vistos = 0;
   for (const Direccion& candidato : destinos) {
     if (vistos++ == 8) break;
-    if (origen == nullptr || candidato.familia == origen->familia) pendientes.push_back(candidato);
+    if (origen == nullptr || normalizada(candidato).familia == normalizada(*origen).familia) pendientes.push_back(candidato);
   }
   const auto fin = std::chrono::steady_clock::now() + tiempo;
   auto proximo = std::chrono::steady_clock::now();
@@ -833,7 +834,7 @@ std::optional<Conectado> conectar_a_alguna(gsl::span<const Direccion> destinos, 
     if (en_curso.empty() || ahora >= proximo) {
       while (siguiente < pendientes.size()) {
         const Direccion destino = pendientes[siguiente++];
-        Socket nuevo = nuevo_socket(destino.familia);
+        Socket nuevo = nuevo_socket(normalizada(destino).familia);
         if (!nuevo.valido() || (origen != nullptr && !atar(nuevo, *origen))) continue;
         const Armado armado = a_sockaddr(destino);
         if (connect(nuevo.get(), reinterpret_cast<const sockaddr*>(&armado.datos), armado.largo) == 0) {
@@ -1001,7 +1002,7 @@ Socket empezar_a_conectar(const Direccion& destino) {
   if (destino.puerto == 0) {
     return Socket();
   }
-  Socket nuevo = nuevo_socket(destino.familia);
+  Socket nuevo = nuevo_socket(normalizada(destino).familia);
   if (!nuevo.valido()) {
     return Socket();
   }

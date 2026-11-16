@@ -41,7 +41,6 @@ constexpr std::size_t kMaximoHistorial = protocolo::kMaximoCuerpo - 64;
 constexpr std::chrono::seconds kEntreAvisos{1};
 constexpr std::chrono::hours kVentanaDeIdentidadesNuevas{1};
 constexpr std::size_t kMaximoIpsAnotadas = 4096;
-constexpr std::uint32_t kTopeDeCodigosMalos = 20;
 static_assert(protocolo::kBytesSecretoSegundoPaso == cifrado::kBytesSecretoTotp &&
                   protocolo::kTopeCodigoSegundoPaso == cifrado::kTopeCodigoTotp,
               "El segundo paso del protocolo y el de TOTP tienen que coincidir");
@@ -796,6 +795,8 @@ void Servidor::renovar(const std::vector<std::uint32_t>& ids) {
     const auto clave = conexion != nullptr ? voz_->renovar(id, ahora, derivar_de(*conexion->tls)) : std::nullopt;
     if (clave) {
       encolar(*conexion, *clave);
+    } else if (conexion != nullptr) {
+      sin_voz(id);
     }
   }
 }
@@ -2484,12 +2485,16 @@ void Servidor::usar_invitacion(Conexion& conexion, protocolo::Presentarse presen
     codigos_desde_ = ahora;
     codigos_malos_ = 0;
   }
-  const std::uint16_t espera =
-      !es_codigo ? std::uint16_t{0}
-      : codigos_malos_ >= kTopeDeCodigosMalos
-          ? static_cast<std::uint16_t>(
-                std::chrono::ceil<std::chrono::seconds>(codigos_desde_ + std::chrono::minutes(1) - ahora).count())
-          : segundos_de_espera(ip, presentacion.clave);
+  std::uint16_t espera = 0;
+  if (es_codigo) {
+    const auto segundos_espera = segundos_de_espera(ip, presentacion.clave);
+    const auto segundos_faltantes =
+        codigos_malos_ >= opciones_.codigos_malos_por_minuto
+            ? static_cast<std::uint16_t>(
+                  std::chrono::ceil<std::chrono::seconds>(codigos_desde_ + std::chrono::minutes(1) - ahora).count())
+            : static_cast<std::uint16_t>(0);
+    espera = std::max(segundos_espera, segundos_faltantes);
+  }
   if (espera != 0) {
     rechazar_presentacion(conexion, MotivoPresentacion::esperar, espera);
     return;
@@ -2501,27 +2506,41 @@ void Servidor::usar_invitacion(Conexion& conexion, protocolo::Presentarse presen
     return;
   }
   conexion.marca = ++proxima_marca_;
+  const auto origen = conexion.origen;
   if (!base_.pedir([this, marca = conexion.marca, hmac = *hmac, es_codigo, quien = presentacion.clave, ip,
-                    solo_sin_contrasena](Base& base) -> std::function<void()> {
+                    solo_sin_contrasena, origen](Base& base) -> std::function<void()> {
         const std::uint64_t cuando = ahora_ms();
         const auto vista = solo_sin_contrasena ? base.buscar_invitacion(hmac, es_codigo, cuando) : std::nullopt;
         const bool falta = vista && !vista->sin_contrasena;
         const ResultadoDeUso resultado = falta ? ResultadoDeUso{} : base.usar_invitacion(hmac, es_codigo, quien, cuando);
-        return [this, marca, es_codigo, quien, ip, falta, resultado] {
+        return [this, marca, es_codigo, quien, ip, falta, resultado, origen] {
+          const auto devolver = [this, id = resultado.id, quien] {
+            base_.pedir([this, id, quien](Base& base) -> std::function<void()> {
+              base.devolver_invitacion(id, quien);
+              return [this] { pedir_codigos(); };
+            });
+          };
           if (resultado.uso == UsoDeInvitacion::usada) {
             pedir_codigos();
           }
           std::uint16_t castigo = 0;
-          if (es_codigo && resultado.uso == UsoDeInvitacion::no_existe) {
-            castigo = anotar_fallo(ip, quien);
-            if (++codigos_malos_ == kTopeDeCodigosMalos) {
-              anotar({protocolo::Seguridad::codigos_invalidos, ahora_ms(), {}, {}});
+          if (es_codigo) {
+            if (resultado.uso != UsoDeInvitacion::no_existe) {
+              if (codigos_malos_ > 0) {
+                --codigos_malos_;
+              }
+            } else {
+              castigo = anotar_fallo(ip, quien);
+              falla(origen);
             }
           }
           const auto encontrada = std::find_if(conexiones_.begin(), conexiones_.end(), [marca](const auto& otra) {
             return otra->estado == Estado::comprobando && otra->marca == marca && !otra->terminar && otra->esperando;
           });
           if (encontrada == conexiones_.end()) {
+            if (resultado.uso == UsoDeInvitacion::usada) {
+              devolver();
+            }
             return;
           }
           Conexion& pidio = **encontrada;
@@ -2532,6 +2551,9 @@ void Servidor::usar_invitacion(Conexion& conexion, protocolo::Presentarse presen
             pidio.invitacion_usada = true;
             pidio.temporal = resultado.temporal;
             continuar_presentacion(pidio, std::move(guardada), std::nullopt);
+            if (pidio.estado != Estado::conectada) {
+              devolver();
+            }
             return;
           }
           rechazar_presentacion(pidio,
@@ -2545,6 +2567,12 @@ void Servidor::usar_invitacion(Conexion& conexion, protocolo::Presentarse presen
       })) {
     rechazar_presentacion(conexion, MotivoPresentacion::ocupado);
     return;
+  }
+  if (es_codigo) {
+    ++codigos_malos_;
+    if (codigos_malos_ == opciones_.codigos_malos_por_minuto) {
+      anotar({protocolo::Seguridad::codigos_invalidos, ahora_ms(), {}, {}});
+    }
   }
   conexion.estado = Estado::comprobando;
   conexion.esperando = std::move(presentacion);

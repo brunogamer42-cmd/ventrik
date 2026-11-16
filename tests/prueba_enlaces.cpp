@@ -183,12 +183,50 @@ TEST_CASE("Un enlace de invitación de más de 256 letras se arma y se lee igual
   CHECK(vuelta->caminos.directos.size() == 4);
 }
 
-TEST_CASE("Un enlace demasiado largo no se arma ni se lee") {
-  EnlaceDeInvitacion invitacion = invitacion_de_prueba();
+TEST_CASE("Un enlace con caminos de más deja los primeros directos que entran y el relay, y uno demasiado largo no se lee") {
   const std::string largo = std::string(63, 'a') + "." + std::string(63, 'b') + "." + std::string(63, 'c') + "." +
                             std::string(61, 'd');
-  invitacion.caminos.directos = {camino_nombre(largo, 7700), camino_nombre(largo, 7701), camino_nombre(largo, 7702)};
-  CHECK(armar_enlace(invitacion).empty());
+  for (const bool con_relay : {true, false}) {
+    CAPTURE(con_relay);
+    EnlaceDeInvitacion invitacion = invitacion_de_prueba();
+    invitacion.caminos.directos = {camino_nombre(largo, 7700), camino_nombre(largo, 7701), camino_nombre(largo, 7702),
+                                   camino_nombre(largo, 7703)};
+    if (!con_relay) {
+      invitacion.caminos.relay.reset();
+    }
+    const std::string texto = armar_enlace(invitacion);
+    REQUIRE_FALSE(texto.empty());
+    CHECK(texto.size() <= kMaximoLargoDeEnlace);
+    const auto leido_bien = leer_enlace(texto, ReglasDeEnlace{});
+    REQUIRE(leido_bien);
+    const auto* vuelta = std::get_if<EnlaceDeInvitacion>(&*leido_bien);
+    REQUIRE(vuelta);
+    CHECK(vuelta->secreto == invitacion.secreto);
+    CHECK(vuelta->huella == invitacion.huella);
+    CHECK(vuelta->caminos.relay.has_value() == con_relay);
+    if (con_relay) {
+      CHECK(escrito(escribir_relay, *vuelta->caminos.relay) == escrito(escribir_relay, *invitacion.caminos.relay));
+    }
+    const std::size_t quedan = vuelta->caminos.directos.size();
+    REQUIRE(quedan >= 1);
+    REQUIRE(quedan < 4);
+    for (std::size_t i = 0; i < quedan; ++i) {
+      CHECK(vuelta->caminos.directos[i].nombre == largo);
+      CHECK(static_cast<std::size_t>(vuelta->caminos.directos[i].direccion.puerto) == 7700 + i);
+    }
+    EnlaceDeInvitacion justa = invitacion;
+    justa.caminos.directos.resize(quedan);
+    CHECK(armar_enlace(justa) == texto);
+    Caminos uno_mas = justa.caminos;
+    uno_mas.directos.push_back(invitacion.caminos.directos[quedan]);
+    const Bytes datos = concatenar({Bytes{kVersionDeEnlace}, de_array(invitacion.secreto), de_array(invitacion.huella),
+                                    escrito(escribir_caminos, uno_mas)});
+    CHECK(18 + ventrik::cifrado::a_base32(datos, false).size() > kMaximoLargoDeEnlace);
+  }
+  EnlaceDeInvitacion sin_caminos = invitacion_de_prueba();
+  sin_caminos.caminos.directos.clear();
+  sin_caminos.caminos.relay.reset();
+  CHECK(armar_enlace(sin_caminos).empty());
 
   const EnlaceDeRelay relay = relay_v6_de_prueba();
   const std::string texto = armar_enlace(relay);

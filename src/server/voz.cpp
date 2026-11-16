@@ -77,11 +77,10 @@ Instante Voz::proxima_rotacion(Instante ahora) const {
 std::optional<protocolo::ClaveVoz> Voz::renovar(std::uint32_t id, Instante ahora,
                                                 const Derivar& derivar) {
   Persona* persona = buscar(id);
-  const auto clave = persona != nullptr ? nueva_clave(*persona, ahora, derivar) : std::nullopt;
-  if (!clave) {
-    baja(id);
+  if (persona == nullptr) {
+    return std::nullopt;
   }
-  return clave;
+  return nueva_clave(*persona, ahora, derivar);
 }
 
 void Voz::mover(std::uint32_t id, std::uint32_t canal) {

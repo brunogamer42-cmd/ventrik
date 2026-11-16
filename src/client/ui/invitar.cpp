@@ -159,7 +159,7 @@ float dibujar_invitaciones(PantallaInvitar& pantalla, PedidoInvitar& pedido, flo
                                                                 nombre_de_usos(idioma, elegidas.un_solo_uso ? 1 : elegidas.usos)});
     for (const auto& [prendida, clave] : {std::make_pair(elegidas.sin_contrasena, Clave::invitar_resumen_sin_contrasena),
                                           std::make_pair(elegidas.temporal, Clave::invitar_resumen_temporal),
-                                          std::make_pair(true, Clave::invitar_nota_codigo)}) {
+                                          std::make_pair(vista->relay.empty(), Clave::invitar_nota_codigo)}) {
       if (prendida) {
         resumen = con_datos(t(Clave::invitar_fila), {resumen, t(clave)});
       }

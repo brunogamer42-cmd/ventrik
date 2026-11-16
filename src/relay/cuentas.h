@@ -108,6 +108,10 @@ class CuotaDiaria {
     renovar(ahora);
     return tope_ != 0 && usados_ >= tope_;
   }
+  std::uint64_t usados(Instante ahora) {
+    renovar(ahora);
+    return usados_;
+  }
 
  private:
   void renovar(Instante ahora) {
@@ -123,3 +127,4 @@ class CuotaDiaria {
 };
 
 }
+

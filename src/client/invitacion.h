@@ -31,5 +31,6 @@ std::optional<protocolo::PrimeraInvitacion> primera_invitacion(const protocolo::
 std::string enlace_para_compartir(const protocolo::SecretoInvitacion& secreto, const cifrado::Huella::Bytes& huella,
                                   const protocolo::Caminos& caminos, const std::vector<red::Direccion>& extra);
 std::vector<red::Direccion> direcciones_para_invitar(const std::vector<red::Placa>& placas, std::uint16_t puerto);
+protocolo::Caminos caminos_de_primera(const protocolo::ConfigDeRed& config, const std::vector<red::Direccion>& directas);
 
 }

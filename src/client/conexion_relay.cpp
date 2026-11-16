@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "client/conexion.h"
+#include "client/direcciones_aceptables.h"
 #include "common/protocol/relay.h"
 
 namespace ventrik::cliente {
@@ -13,7 +14,7 @@ std::optional<red::Conectado> abrir_por_relay(const protocolo::Camino& relay, co
                                               const OpcionesConexion& opciones) {
   std::vector<red::Direccion> destinos;
   if (relay.tipo == protocolo::TipoDeCamino::nombre) {
-    destinos = red::resolver(relay.nombre, relay.direccion.puerto);
+    destinos = solo_aceptables(red::resolver(relay.nombre, relay.direccion.puerto));
   } else {
     destinos.push_back(relay.direccion);
   }

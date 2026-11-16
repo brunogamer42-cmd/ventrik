@@ -167,4 +167,31 @@ std::size_t Base::borrar_invitaciones_vencidas(std::uint64_t ahora_ms) {
   }
   return cantidad;
 }
+
+bool Base::devolver_invitacion(std::uint32_t id, const ClaveDeUsuario& quien) {
+  if (!es_su_hilo() || !correr(Sentencia::marcar)) {
+    return false;
+  }
+  bool bien = false;
+  {
+    Consulta u(base_,
+               "UPDATE invitaciones SET usos = usos - 1, anulada = IIF(un_solo_uso <> 0, 0, anulada) WHERE id = ?1"
+               " AND usos > 0");
+    u.entero(1, static_cast<std::int64_t>(id));
+    bien = u.paso() == SQLITE_DONE && sqlite3_changes(base_) == 1;
+  }
+  if (bien) {
+    Consulta d(base_,
+               "DELETE FROM usos_de_invitaciones WHERE rowid = (SELECT MAX(rowid) FROM usos_de_invitaciones WHERE"
+               " invitacion = ?1 AND usuario = ?2)");
+    d.entero(1, static_cast<std::int64_t>(id)).bytes(2, quien);
+    bien = d.paso() == SQLITE_DONE;
+  }
+  if (!bien || !correr(Sentencia::soltar)) {
+    correr(Sentencia::volver);
+    correr(Sentencia::soltar);
+    return false;
+  }
+  return true;
+}
 }

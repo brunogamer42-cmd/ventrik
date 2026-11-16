@@ -22,6 +22,7 @@ constexpr std::chrono::minutes kRenovarUpnp{30};
 constexpr std::uint64_t kMemoriaUpnp = 32ull * 1024 * 1024;
 
 std::optional<std::string> host_del_modem(std::string_view url);
+std::optional<std::string> host_del_modem_hallado(std::string_view url, std::uint32_t puerta);
 protocolo::RespuestaUpnp trabajar_upnp(const protocolo::PedidoUpnp& pedido);
 int atender_pedido_upnp(gsl::span<const std::uint8_t> entrada);
 std::optional<protocolo::RespuestaUpnp> upnp_en_la_caja(const protocolo::PedidoUpnp& pedido,

@@ -1566,6 +1566,7 @@ Reglas para que se entiendan:
 - **El saludo no cambia nunca de formato:** así cualquier versión, por vieja o nueva que sea, entiende a cualquier otra lo suficiente para decirle que tiene que actualizar.
 - **Mensajes con tope:** cada mensaje mide como máximo 64 KiB; lo más grande, como los archivos, viaja en pedazos. Así la memoria que puede ocupar cada conexión también tiene techo.
 - **Archivos (protocolo 10, etapa 5):** van por una segunda conexión TLS, a la misma dirección y puerto que la de control, que se abre con un pase de un solo uso de 32 bytes pedido por la conexión de control (mensajes 62 y 70; el pase no lleva dirección). Antes del pase el tope de marco sigue chico, como en el saludo. Cada tipo de conexión tiene su lista cerrada de mensajes: la de control suma los pedidos 62 a 64 (pase y configuración de archivos) y del servidor el 70 a 73 (pase, política de archivos para todos, configuración para el dueño y estado de un archivo); la de archivos usa solo del 80 al 91 (abrir con pase, subir, subida aceptada, pedazo de hasta 60 KiB, recibido hasta, bajar, bajada aceptada, cancelar, rechazada, terminada y pedir la base de virus por número: 0 main, 1 daily, 2 bytecode). Cualquier otro mensaje corta la conexión. `MensajeChat` y `MensajeGuardado` llevan un adjunto opcional (id al azar de 16 bytes, nombre, tamaño, huella SHA-256, tipo y marca); un mensaje con adjunto puede no tener texto. Motivos nuevos de `Negado` del 11 al 21 y el aviso de seguridad 14 (archivo bloqueado por el antivirus).
+- **Protocolo 11 (etapa 6):** las direcciones IPv4 e IPv6 van con un formato común, cada servidor guarda sus caminos y los relays van al final; el detalle de los mensajes está en docs/estado.md (pasos 6.0 a 6.6).
 - **Versión mínima:** el servidor rechaza programas demasiado viejos con un aviso para actualizar, como [hace Zoom desde 2022](https://www.theregister.com/2022/10/31/zoom_minimum_client_update/).
 - **Pruebas:** cada versión se prueba en las cuatro combinaciones de servidor y programa (clásica y moderna en cada lado). Si alguna falla, no se publica.
 
@@ -1673,7 +1674,7 @@ Estas decisiones quedan abiertas; ninguna frena la primera etapa.
 - [ ] Búsqueda de marcas para el nombre Ventrik (INPI y otros países donde se vaya a usar).
 - [ ] Nombre propio para las funciones de personalización.
 - [ ] Puertos predeterminados (7700, 7701, 7702 y 7703 por ahora).
-- [ ] Quién opera el relay oficial y con qué cuenta de donaciones (el directorio oficial lo hostea el creador del proyecto).
+- [ ] Quién opera el relay oficial y con qué cuenta de donaciones (el directorio oficial lo hostea el creador del proyecto) Sigue sin definir: se decide antes de la etapa 11; hasta entonces cada servidor usa "agregar relay" con el enlace de uno propio o de la comunidad.
 - [ ] Límites definitivos del modo servidor limitado y del relay oficial, después de probar.
 - [ ] Mensajes privados dentro de un servidor. Entre amigos ya están diseñados, sin servidor y cifrados de punta a punta (etapa 14, ver "Amigos y llamadas directas").
 - [ ] Qué implementación de MLS usar para la etapa 14: tiene que compilar para XP.

@@ -1,4 +1,5 @@
 #include "client/probar_desde_internet.h"
+#include "client/direcciones_aceptables.h"
 
 #include <chrono>
 #include <optional>
@@ -27,7 +28,7 @@ PruebaDesdeInternet probar_desde_internet(const protocolo::RelayConocido& relay,
 
   std::vector<red::Direccion> destinos;
   if (relay.camino.tipo == protocolo::TipoDeCamino::nombre) {
-    destinos = red::resolver(relay.camino.nombre, relay.camino.direccion.puerto);
+    destinos = solo_aceptables(red::resolver(relay.camino.nombre, relay.camino.direccion.puerto));
   } else {
     destinos.push_back(relay.camino.direccion);
   }

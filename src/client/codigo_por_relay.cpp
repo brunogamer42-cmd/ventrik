@@ -1,4 +1,5 @@
 #include "client/codigo_por_relay.h"
+#include "client/direcciones_aceptables.h"
 
 #include <array>
 #include <chrono>
@@ -42,7 +43,7 @@ CodigoEncontrado buscar_codigo(const protocolo::RelayConocido& relay, const prot
 
   std::vector<red::Direccion> destinos;
   if (relay.camino.tipo == protocolo::TipoDeCamino::nombre) {
-    destinos = red::resolver(relay.camino.nombre, relay.camino.direccion.puerto);
+    destinos = solo_aceptables(red::resolver(relay.camino.nombre, relay.camino.direccion.puerto));
   } else {
     destinos.push_back(relay.camino.direccion);
   }

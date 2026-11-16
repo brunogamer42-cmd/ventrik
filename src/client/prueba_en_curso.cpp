@@ -16,7 +16,7 @@ PruebaEnCurso::~PruebaEnCurso() {
 }
 
 bool PruebaEnCurso::empezar(PedidoDePrueba pedido) {
-  if (probando_) return false;
+  if (probando_ && !cortar_) return false;
   if (hilo_.joinable()) hilo_.join();
   cortar_ = false;
   cancelar_.vaciar();
@@ -97,3 +97,4 @@ void PruebaEnCurso::trabajar(const PedidoDePrueba& pedido) {
 }
 
 }
+

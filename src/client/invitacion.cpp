@@ -10,6 +10,26 @@
 #include "common/cifrado/secreto.h"
 
 namespace ventrik::cliente {
+namespace {
+void sumar_directas(protocolo::Caminos& caminos, const std::vector<red::Direccion>& directas) {
+  for (const auto& direccion : directas) {
+    if (caminos.directos.size() >= protocolo::kMaximoCaminosDirectos) {
+      break;
+    }
+    auto tipo = direccion.familia == red::Familia::ipv4 ? protocolo::TipoDeCamino::ipv4 : protocolo::TipoDeCamino::ipv6;
+    bool repetida = false;
+    for (const auto& existente : caminos.directos) {
+      if (red::normalizada(existente.direccion) == red::normalizada(direccion)) {
+        repetida = true;
+        break;
+      }
+    }
+    if (!repetida) {
+      caminos.directos.push_back(protocolo::Camino{tipo, direccion, {}});
+    }
+  }
+}
+}
 protocolo::ReglasDeEnlace reglas_de_esta_pc() {
   protocolo::ReglasDeEnlace reglas;
   for (const auto& placa : red::placas()) {
@@ -98,28 +118,23 @@ std::string enlace_para_compartir(const protocolo::SecretoInvitacion& secreto, c
   enlace.caminos = caminos;
 
   if (enlace.caminos.directos.empty() && !enlace.caminos.relay) {
-    for (const auto& direccion : extra) {
-      if (enlace.caminos.directos.size() >= protocolo::kMaximoCaminosDirectos) {
-        break;
-      }
-      auto tipo = direccion.familia == red::Familia::ipv4 ? protocolo::TipoDeCamino::ipv4 : protocolo::TipoDeCamino::ipv6;
-      bool repetida = false;
-      for (const auto& existente : enlace.caminos.directos) {
-        if (red::normalizada(existente.direccion) == red::normalizada(direccion)) {
-          repetida = true;
-          break;
-        }
-      }
-      if (!repetida) {
-        enlace.caminos.directos.push_back(protocolo::Camino{tipo, direccion, {}});
-      }
-    }
+    sumar_directas(enlace.caminos, extra);
   }
 
   return protocolo::armar_enlace(enlace);
 }
 std::vector<red::Direccion> direcciones_para_invitar(const std::vector<red::Placa>& placas, std::uint16_t puerto) {
   return protocolo::direcciones_para_invitar(placas, puerto);
+}
+protocolo::Caminos caminos_de_primera(const protocolo::ConfigDeRed& config, const std::vector<red::Direccion>& directas) {
+  protocolo::Caminos caminos;
+  if (!config.ocultar_ip) {
+    sumar_directas(caminos, directas);
+  }
+  if (config.usar_relay && !config.relays.empty()) {
+    caminos.relay = config.relays.front();
+  }
+  return caminos;
 }
 
 }

@@ -673,32 +673,6 @@ TEST_CASE("El registro del relay: una IP avisa una vez cada 30 segundos por even
   CHECK(lineas.todas[4] == std::string(ventrik::texto(es, ventrik::Clave::relay_evento_cerrando)));
 }
 
-TEST_CASE("El registro del relay: la tabla de silencios no pasa de su tope") {
-  using namespace std::chrono_literals;
-  Lineas lineas;
-  const ventrik::relay::Instante t0 = ventrik::relay::Reloj::now();
-  {
-    ventrik::relay::RegistroDelRelay registro(ventrik::elegir_idioma("en"), lineas.escribir());
-    for (std::uint32_t i = 0; i < ventrik::relay::kMaximoSilencios; ++i) {
-      registro.avisar(ventrik::relay::EventoRelay::no_es_tls, ventrik::red::Direccion{0x0A000000 + i, 40000}, t0);
-      if (i % 128 == 127) {
-        Sleep(5);
-      }
-    }
-    Sleep(200);
-    const std::size_t antes = [&lineas] {
-      const std::lock_guard<std::mutex> cerrado(lineas.candado);
-      return lineas.todas.size();
-    }();
-    registro.avisar(ventrik::relay::EventoRelay::no_es_tls, ventrik::red::Direccion{0x0B000001, 40000}, t0 + 1s);
-    registro.avisar(ventrik::relay::EventoRelay::no_es_tls, ventrik::red::Direccion{0x0B000002, 40000}, t0 + 30s);
-    Sleep(200);
-    const std::lock_guard<std::mutex> cerrado(lineas.candado);
-    CHECK(lineas.todas.size() == antes + 1);
-    CHECK(lineas.todas.back().find("11.0.0.2:40000") != std::string::npos);
-  }
-}
-
 TEST_CASE("Las consultas del relay: arranca vacía") {
   const ventrik::red::Direccion origen{0xC0000201, 50000};
   const ventrik::relay::ConexionDeConsulta consulta(origen);
@@ -1010,6 +984,7 @@ TEST_CASE("La tabla de servidores del relay: demasiadas anotaciones nuevas y ree
   using ventrik::relay::Anotacion;
   ventrik::relay::OpcionesRelay opciones;
   opciones.anotaciones_por_minuto = 3;
+  opciones.casi_lleno = 0;
   const ventrik::relay::Instante t0 = ventrik::relay::Reloj::now();
   ventrik::relay::TablaDeServidores tabla(opciones, t0);
   const auto a = tabla.anotar(huella_n(1), {0x0A000001, 1}, 10, t0);
@@ -1456,7 +1431,8 @@ TEST_CASE("Los puentes del relay: el saludo da un pase que se usa una sola vez")
   using ventrik::relay::Admision;
   using ventrik::relay::EtapaPuente;
   using ventrik::relay::Llamado;
-  const auto opciones = opciones_sin_apuro();
+  auto opciones = opciones_sin_apuro();
+  opciones.medias_por_ip = 1;
   const ventrik::relay::Instante t0 = ventrik::relay::Reloj::now();
   ventrik::relay::TablaDeServidores tabla(opciones, t0);
   const auto ip_servidor = ipv4(0x0A000001u, 5000);
@@ -2730,6 +2706,8 @@ TEST_CASE("Las consultas del relay: anotar con la tabla llena cede el lugar y de
 TEST_CASE("Las consultas del relay: anotar demasiado rapido") {
   ventrik::relay::OpcionesRelay opciones;
   opciones.anotaciones_por_minuto = 1;
+  opciones.casi_lleno = 0;
+  opciones.dificultad = 0;
   BancoDeConsultas banco(opciones);
   auto contexto = banco.contexto();
   const auto primera = identidad_de_consultas();
@@ -3446,4 +3424,106 @@ TEST_CASE("Filtro6663 el relay guarda la prueba de cada código y no deja que ot
   CHECK(codigos.prueba_de(lenta_n(1)) == renovado.prueba);
   codigos.quitar(1, lenta_n(1));
   CHECK(codigos.prueba_de(lenta_n(1)) == ventrik::relay::PruebaLenta{});
+}
+
+TEST_CASE("Arreglos 69 del relay: el tope global de anotar corre cerca de llenarse y no gasta fichas ajenas") {
+  using namespace std::chrono_literals;
+  using ventrik::relay::Anotacion;
+  ventrik::relay::OpcionesRelay opciones;
+  opciones.anotaciones_por_minuto = 3;
+  const ventrik::relay::Instante t0 = ventrik::relay::Reloj::now();
+  {
+    ventrik::relay::TablaDeServidores tabla(opciones, t0);
+    for (std::uint8_t i = 1; i <= 6; ++i) {
+      CHECK(tabla.anotar(huella_n(i), {0x0A000001u + (static_cast<std::uint32_t>(i) << 8), 1}, i, t0).anotacion ==
+            Anotacion::anotado);
+    }
+  }
+  opciones.casi_lleno = 0;
+  ventrik::relay::TablaDeServidores tabla(opciones, t0);
+  for (std::uint8_t i = 1; i <= 3; ++i) {
+    REQUIRE(tabla.anotar(huella_n(i), {0x0A000001u + (static_cast<std::uint32_t>(i) << 8), 1}, i, t0).anotacion ==
+            Anotacion::anotado);
+  }
+  for (int i = 0; i < 6; ++i) {
+    CHECK(tabla.anotar(huella_n(9), {0x0C000001u, 1}, 9, t0).anotacion == Anotacion::demasiado_rapido);
+  }
+  CHECK(tabla.anotar(huella_n(9), {0x0C000001u, 1}, 9, t0 + 25s).anotacion == Anotacion::anotado);
+}
+
+TEST_CASE("Arreglos 69 del relay: los intentos rechazados no borran la cuota gastada de una IP") {
+  using ventrik::relay::Anotacion;
+  ventrik::relay::OpcionesRelay opciones;
+  opciones.servidores = 1;
+  opciones.cuota_diaria_servidor = 0;
+  opciones.cuota_diaria_ip = 1500;
+  const ventrik::relay::Instante t0 = ventrik::relay::Reloj::now();
+  ventrik::relay::TablaDeServidores tabla(opciones, t0);
+  auto* a = tabla.anotar(huella_n(1), {0x0A000001u, 1}, 1, t0).servidor;
+  REQUIRE(a);
+  CHECK(tabla.sumar_cuota(*a, 1400, t0));
+  tabla.quitar(a->id);
+  auto* x = tabla.anotar(huella_n(2), {0x0B000001u, 1}, 2, t0).servidor;
+  REQUIRE(x);
+  const std::uint32_t id_x = x->id;
+  tabla.contar_admitidas(id_x, 1, t0);
+  for (std::uint32_t i = 0; i < 300; ++i) {
+    ventrik::cifrado::Huella::Bytes huella{};
+    huella[0] = static_cast<std::uint8_t>(i);
+    huella[1] = static_cast<std::uint8_t>(i >> 8);
+    huella[2] = 0x69;
+    CHECK(tabla.anotar(huella, {0x0C000001u + (i << 8), 1}, 10 + i, t0).anotacion == Anotacion::lleno);
+  }
+  tabla.quitar(id_x);
+  auto* otra_vez = tabla.anotar(huella_n(1), {0x0A000001u, 2}, 3, t0).servidor;
+  REQUIRE(otra_vez);
+  CHECK_FALSE(tabla.sumar_cuota(*otra_vez, 200, t0));
+}
+
+TEST_CASE("Arreglos 69 del relay: con la tabla de cuotas llena se borra la menos usada") {
+  using ventrik::relay::Anotacion;
+  auto opciones = opciones_sin_apuro();
+  opciones.servidores = 300;
+  opciones.cuota_diaria_servidor = 0;
+  opciones.cuota_diaria_ip = 1500;
+  const ventrik::relay::Instante t0 = ventrik::relay::Reloj::now();
+  ventrik::relay::TablaDeServidores tabla(opciones, t0);
+  auto* a = tabla.anotar(huella_n(1), {0x0A000001u, 1}, 1, t0).servidor;
+  REQUIRE(a);
+  CHECK(tabla.sumar_cuota(*a, 1400, t0));
+  tabla.quitar(a->id);
+  for (std::uint32_t i = 0; i + 1 < ventrik::relay::kMaximoCuotasPorIp; ++i) {
+    ventrik::cifrado::Huella::Bytes huella{};
+    huella[0] = static_cast<std::uint8_t>(i);
+    huella[1] = 0x69;
+    const auto resultado = tabla.anotar(huella, {0x0B000001u + (i << 8), 1}, 10 + i, t0);
+    REQUIRE(resultado.anotacion == Anotacion::anotado);
+    tabla.quitar(resultado.servidor->id);
+  }
+  CHECK(tabla.anotar(huella_n(2), {0x0C000001u, 1}, 2, t0).anotacion == Anotacion::anotado);
+  auto* otra_vez = tabla.anotar(huella_n(1), {0x0A000001u, 2}, 3, t0).servidor;
+  REQUIRE(otra_vez);
+  CHECK_FALSE(tabla.sumar_cuota(*otra_vez, 200, t0));
+}
+
+TEST_CASE("Arreglos 69 del relay: con CGNAT varias personas de una IPv4 empiezan puentes a la vez") {
+  using ventrik::protocolo::ClaseDeSaludo;
+  using ventrik::relay::Llamado;
+  const ventrik::relay::OpcionesRelay opciones;
+  const ventrik::relay::Instante t0 = ventrik::relay::Reloj::now();
+  ventrik::relay::TablaDeServidores tabla(opciones, t0);
+  REQUIRE(tabla.anotar(huella_n(1), ipv4(0x0A000001u, 5000), 7, t0).servidor);
+  REQUIRE(tabla.anotar(huella_n(2), ipv4(0x0B000001u, 5000), 8, t0).servidor);
+  ventrik::relay::Puentes puentes(opciones);
+  std::vector<ventrik::relay::Puente*> abiertos;
+  for (std::uint16_t puerto = 1; puerto <= 4; ++puerto) {
+    auto* puente = puentes.nuevo(ventrik::red::Socket(), ipv4(0xC0A80101u, puerto), t0);
+    REQUIRE(puente);
+    abiertos.push_back(puente);
+  }
+  CHECK_FALSE(puentes.nuevo(ventrik::red::Socket(), ipv4(0xC0A80101u, 5), t0));
+  CHECK(puentes.revisar_saludo(*abiertos[0], saludo_de(ClaseDeSaludo::puente, huella_n(1)), tabla, t0) ==
+        Llamado::avisar_al_servidor);
+  CHECK(puentes.revisar_saludo(*abiertos[1], saludo_de(ClaseDeSaludo::puente, huella_n(2)), tabla, t0) ==
+        Llamado::avisar_al_servidor);
 }

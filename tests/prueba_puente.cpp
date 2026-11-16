@@ -413,9 +413,10 @@ namespace {
 
 class RelayFalso {
  public:
-  explicit RelayFalso(std::uint16_t tope, std::optional<ventrik::protocolo::MotivoRelay> negar = std::nullopt)
+  explicit RelayFalso(std::uint16_t tope, std::optional<ventrik::protocolo::MotivoRelay> negar = std::nullopt,
+                      std::uint16_t personas = 4)
       : identidad_(prueba::identidad_nueva()), escucha_(ventrik::red::escuchar({prueba::kLocal, 0})), tope_(tope),
-        negar_(negar) {
+        negar_(negar), personas_(personas) {
     REQUIRE(escucha_.valido());
     const auto donde = ventrik::red::direccion_local(escucha_);
     REQUIRE(donde);
@@ -495,7 +496,7 @@ class RelayFalso {
     ventrik::protocolo::RelayTestigo testigo;
     testigo.testigo.fill(0x33);
     mandar(testigo);
-    for (std::uint16_t puerto = 1000; puerto < 1004; ++puerto) {
+    for (std::uint16_t puerto = 1000; puerto < 1000 + personas_; ++puerto) {
       ventrik::protocolo::RelayPersonaNueva persona;
       persona.pase = pase_de(puerto);
       persona.ip = {prueba::kLocal, puerto};
@@ -508,6 +509,7 @@ class RelayFalso {
   ventrik::red::Direccion donde_;
   std::uint16_t tope_;
   std::optional<ventrik::protocolo::MotivoRelay> negar_;
+  std::uint16_t personas_;
   std::unique_ptr<prueba::PuntaTls> punta_;
   bool saludado_ = false;
   ventrik::protocolo::Ensamblador ensamblador_;
@@ -842,5 +844,29 @@ TEST_CASE("Filtro6682 puente relay: la prueba viaja al anotar y la voz no pasa d
   CHECK(anotados[0].huella_lenta == con_prueba.huella_lenta);
   CHECK(anotados[0].vence_ms == 9);
   CHECK(anotados[0].prueba == con_prueba.prueba);
+  puente.cerrar();
+}
+
+TEST_CASE("Filtro69S01 puente relay: si llegan mas personas que puentes a medio abrir, las demas esperan su turno") {
+  const auto servidor = prueba::identidad_nueva();
+  const EnviarUdp enviar = [](const ventrik::red::Direccion&, gsl::span<const std::uint8_t>) { return true; };
+  RelayFalso falso(64, std::nullopt, 12);
+  ventrik::protocolo::ConfigDeRed config;
+  config.usar_relay = true;
+  config.relays = {falso.conocido()};
+  PuenteRelay puente;
+  puente.tope_de_conexiones(64);
+  REQUIRE(puente.iniciar(config, servidor, enviar, std::chrono::steady_clock::now()));
+  std::vector<NuevaPorRelay> nuevas;
+  llevar_puente(puente, falso, nuevas, [&] { return nuevas.size() >= 11; });
+  const auto hasta = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+  llevar_puente(puente, falso, nuevas, [&] { return std::chrono::steady_clock::now() > hasta; });
+  REQUIRE(nuevas.size() == 11);
+  std::sort(nuevas.begin(), nuevas.end(),
+            [](const NuevaPorRelay& a, const NuevaPorRelay& b) { return a.ip.puerto < b.ip.puerto; });
+  for (std::size_t i = 0; i < nuevas.size(); ++i) {
+    CHECK(static_cast<std::size_t>(nuevas[i].ip.puerto) == 1001 + i);
+    CHECK(nuevas[i].pase == falso.pase_de(static_cast<std::uint16_t>(1001 + i)));
+  }
   puente.cerrar();
 }

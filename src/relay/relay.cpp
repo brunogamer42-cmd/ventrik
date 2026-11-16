@@ -14,6 +14,7 @@ Relay::Relay(cifrado::IdentidadServidor& identidad, OpcionesRelay opciones, Regi
       proteccion_(opciones_.proteccion),
       servidores_(opciones_, Reloj::now()),
       puentes_(opciones_),
+      codigos_(64, 64 * opciones_.servidores),
       pruebas_(opciones_, Reloj::now()),
       total_(opciones_.bytes_por_segundo_total, Reloj::now()),
       redes_(redes_propias()) {}

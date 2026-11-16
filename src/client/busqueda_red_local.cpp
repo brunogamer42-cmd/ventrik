@@ -31,7 +31,7 @@ std::optional<std::vector<Encontrado>> BusquedaRedLocal::novedades() {
 }
 
 bool BusquedaRedLocal::empezar(Destinos destinos, bool por_puerto) {
-  if (buscando_) return false;
+  if (buscando_ && !cortar_) return false;
   if (hilo_.joinable()) hilo_.join();
   cortar_ = false;
   if (!por_puerto) {

@@ -35,7 +35,7 @@ struct OpcionesRelay {
   std::size_t otras_por_servidor = 16;
   std::size_t otras_por_ip = 4;
   std::size_t medias_por_servidor = 4;
-  std::size_t medias_por_ip = 1;
+  std::size_t medias_por_ip = 4;
   std::chrono::milliseconds plazo_puente{5000};
   std::chrono::milliseconds vence_pase{10000};
   std::chrono::milliseconds tiempo_para_saludar{10000};
@@ -68,3 +68,4 @@ struct LineaDeComandos {
 LineaDeComandos leer_linea_de_comandos(int cantidad, wchar_t** argumentos);
 
 }
+

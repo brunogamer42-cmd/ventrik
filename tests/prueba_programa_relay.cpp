@@ -1,3 +1,4 @@
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -8,6 +9,7 @@
 #include "client/guardados.h"
 #include "client/ui/ventana.h"
 #include "common/archivos.h"
+#include "common/protocol/relay.h"
 #include "common/red/red.h"
 #include "proceso_de_prueba.h"
 #include "relay_de_prueba.h"
@@ -87,11 +89,11 @@ TEST_CASE("Programa por relay: ventrik.exe con el directo cortado entra por el r
   REQUIRE(esperar_que(
       [&] {
         leidos = m.leidos();
-        return leidos.servidores.size() == 1 && leidos.servidores[0].ultima_vez_ms > 1 && !leidos.relays.empty();
+        return leidos.servidores.size() == 1 && leidos.servidores[0].ultima_vez_ms > 1;
       },
       40s));
   CHECK(m.servidor.cuantos(ventrik::servidor::Evento::presentada) >= 1);
-  CHECK(leidos.relays.front().huella == m.relay.huella().bytes());
+  CHECK(leidos.relays.empty());
   REQUIRE(leidos.servidores[0].caminos.relay);
   CHECK(leidos.servidores[0].caminos.relay->huella == m.relay.huella().bytes());
   CHECK(abierto.vivo());
@@ -112,5 +114,55 @@ TEST_CASE("Programa por relay: con usar_relay apagado ventrik.exe no usa el rela
       },
       15s));
   CHECK(m.servidor.cuantos(ventrik::servidor::Evento::presentada) == 0);
+  CHECK(abierto.vivo());
+}
+
+TEST_CASE("Programa por relay: un servidor que solo se alcanza por el relay entra con usar_relay apagado" *
+          doctest::timeout(120)) {
+  const std::wstring programa = falso::carpeta_del_exe() + L"\\ventrik.exe";
+  if (!se_puede_lanzar(programa)) {
+    return;
+  }
+  ProgramaConRelay m;
+  auto guardados = m.guardados_con_el_directo_cortado(false);
+  guardados.servidores[0].direccion = ventrik::red::Direccion{kLocal, m.relay.puerto()};
+  REQUIRE(cliente::guardar_guardados(guardados, m.datos));
+  const Proceso abierto(programa, {L"--carpeta", m.datos});
+  CHECK(esperar_que(
+      [&] {
+        const auto leidos = m.leidos();
+        return leidos.servidores.size() == 1 && leidos.servidores[0].ultima_vez_ms > 1;
+      },
+      40s));
+  CHECK(m.servidor.cuantos(ventrik::servidor::Evento::presentada) >= 1);
+  CHECK(abierto.vivo());
+}
+
+TEST_CASE("Programa al abrir: con buscar en la red local al abrir pregunta en la red local sin abrir Explorar" *
+          doctest::timeout(60)) {
+  const std::wstring programa = falso::carpeta_del_exe() + L"\\ventrik.exe";
+  if (!se_puede_lanzar(programa)) {
+    return;
+  }
+  const auto escucha = ventrik::red::abrir_udp_compartido(ventrik::red::Direccion{0, ventrik::red::kPuertoRedLocal});
+  REQUIRE(escucha.valido());
+  falso::CarpetaTemporal carpeta{L"programa_al_abrir"};
+  const std::wstring datos = carpeta.ruta + L"\\programa";
+  REQUIRE(ventrik::crear_carpetas(datos));
+  cliente::Guardados guardados;
+  guardados.nombre = "Ventana";
+  cliente::poner_ajuste(guardados, cliente::Ajuste::buscar_red_local_al_abrir, 1);
+  REQUIRE(cliente::guardar_guardados(guardados, datos));
+  const Proceso abierto(programa, {L"--carpeta", datos});
+  std::array<std::uint8_t, ventrik::protocolo::kBytesPreguntaRedLocal + 1> lectura{};
+  CHECK(esperar_que(
+      [&] {
+        if (ventrik::red::esperar(escucha, true, false, 200ms) != ventrik::red::Espera::lista) {
+          return false;
+        }
+        const auto recibido = ventrik::red::recibir_de(escucha, lectura);
+        return recibido && recibido->largo == ventrik::protocolo::kBytesPreguntaRedLocal;
+      },
+      20s));
   CHECK(abierto.vivo());
 }

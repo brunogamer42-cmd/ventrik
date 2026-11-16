@@ -153,21 +153,18 @@ std::optional<CodigoCorto> leer_codigo_corto(std::string_view texto) {
   return codigo;
 }
 
-std::string armar_enlace(const EnlaceDeInvitacion& enlace) {
-  if (enlace.caminos.directos.empty() && !enlace.caminos.relay.has_value()) {
-    return std::string();
-  }
+static std::optional<std::string> armar_invitacion(const EnlaceDeInvitacion& enlace, const Caminos& caminos) {
   std::vector<std::uint8_t> lugar;
   lugar.reserve(2048);
   Escritor escritor(std::move(lugar));
   escritor.escribir_u8(kVersionDeEnlace);
   escritor.escribir_bytes(gsl::span<const std::uint8_t>(enlace.secreto.data(), enlace.secreto.size()));
   escritor.escribir_bytes(gsl::span<const std::uint8_t>(enlace.huella.data(), enlace.huella.size()));
-  escribir_caminos(escritor, enlace.caminos);
+  escribir_caminos(escritor, caminos);
   if (!escritor.ok()) {
     std::vector<std::uint8_t> sobrantes = std::move(escritor).soltar();
     cifrado::borrar(sobrantes);
-    return std::string();
+    return std::nullopt;
   }
   std::vector<std::uint8_t> bytes = std::move(escritor).soltar();
   constexpr std::size_t prefijo = 18;
@@ -183,6 +180,29 @@ std::string armar_enlace(const EnlaceDeInvitacion& enlace) {
     return std::string();
   }
   return texto;
+}
+
+std::string armar_enlace(const EnlaceDeInvitacion& enlace) {
+  if (enlace.caminos.directos.empty() && !enlace.caminos.relay.has_value()) {
+    return std::string();
+  }
+  Caminos copia = enlace.caminos;
+  while (true) {
+    auto resultado = armar_invitacion(enlace, copia);
+    if (!resultado.has_value()) {
+      return std::string();
+    }
+    if (!resultado->empty()) {
+      return std::move(*resultado);
+    }
+    if (copia.directos.empty()) {
+      return std::string();
+    }
+    copia.directos.pop_back();
+    if (copia.directos.empty() && !copia.relay.has_value()) {
+      return std::string();
+    }
+  }
 }
 
 std::string armar_enlace(const EnlaceDeRelay& enlace) {

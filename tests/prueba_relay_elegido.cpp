@@ -22,13 +22,17 @@ RelayConocido relay(std::uint8_t marca, std::uint16_t puerto) {
 
 }
 
-TEST_CASE("Relay elegido: con usar_relay en 0 no hay relay") {
+TEST_CASE("Relay elegido: usar_relay en 0 no lo decide elegir_relay sino quien conecta") {
   cliente::Guardados guardados;
   cliente::poner_ajuste(guardados, cliente::Ajuste::usar_relay, 0);
   cliente::ServidorGuardado guardado;
   guardado.caminos.relay = relay(1, 4000);
-  CHECK_FALSE(cliente::elegir_relay(guardados, relay(2, 5000), &guardado));
-  CHECK_FALSE(cliente::elegir_relay(guardados, std::nullopt, &guardado));
+  const auto del_enlace = cliente::elegir_relay(guardados, relay(2, 5000), &guardado);
+  REQUIRE(del_enlace);
+  CHECK(del_enlace->direccion.puerto == 5000);
+  const auto del_guardado = cliente::elegir_relay(guardados, std::nullopt, &guardado);
+  REQUIRE(del_guardado);
+  CHECK(del_guardado->direccion.puerto == 4000);
 }
 
 TEST_CASE("Relay elegido: el del enlace gana sobre el del servidor guardado") {
@@ -74,29 +78,44 @@ TEST_CASE("Relay elegido: para el codigo corto va el primero, aunque usar_relay 
   CHECK(primero->huella == relay(4, 0).huella);
 }
 
-TEST_CASE("Relay elegido: recordar no repite huellas ni pasa de 8") {
+TEST_CASE("Relay elegido: recordar no agrega relays ni cambia camino ni orden y solo completa un nombre vacio") {
   cliente::Guardados guardados;
   cliente::recordar_relay(guardados, relay(1, 4000));
-  cliente::recordar_relay(guardados, relay(2, 4001));
-  REQUIRE(guardados.relays.size() == 2);
-  CHECK(guardados.relays.front().huella == relay(2, 0).huella);
+  CHECK(guardados.relays.empty());
 
-  auto cambiado = relay(1, 4999);
-  cambiado.nombre = "nuevo nombre";
-  cliente::recordar_relay(guardados, cambiado);
+  auto sin_nombre = relay(1, 4000);
+  sin_nombre.nombre.clear();
+  guardados.relays = {sin_nombre, relay(2, 4001)};
+  auto llegado = relay(1, 4999);
+  llegado.nombre = "nuevo nombre";
+  cliente::recordar_relay(guardados, llegado);
+  auto otro = relay(2, 9999);
+  otro.nombre = "otro nombre";
+  cliente::recordar_relay(guardados, otro);
+  cliente::recordar_relay(guardados, relay(3, 4002));
   REQUIRE(guardados.relays.size() == 2);
-  CHECK(guardados.relays[0].huella == relay(2, 0).huella);
-  CHECK(guardados.relays[1].nombre == "nuevo nombre");
-  CHECK(guardados.relays[1].camino.direccion.puerto == 4999);
+  CHECK(guardados.relays[0].huella == relay(1, 0).huella);
+  CHECK(guardados.relays[0].nombre == "nuevo nombre");
+  CHECK(guardados.relays[0].camino.direccion.puerto == 4000);
+  CHECK(guardados.relays[1].huella == relay(2, 0).huella);
+  CHECK(guardados.relays[1].nombre == "relay 2");
+  CHECK(guardados.relays[1].camino.direccion.puerto == 4001);
+}
 
-  for (std::uint8_t marca = 10; marca < 30; ++marca) {
-    cliente::recordar_relay(guardados, relay(marca, static_cast<std::uint16_t>(5000 + marca)));
-  }
-  REQUIRE(guardados.relays.size() == ventrik::protocolo::kMaximoRelays);
-  CHECK(guardados.relays.front().huella == relay(29, 0).huella);
-  for (std::size_t i = 0; i < guardados.relays.size(); ++i) {
-    for (std::size_t j = i + 1; j < guardados.relays.size(); ++j) {
-      CHECK(guardados.relays[i].huella != guardados.relays[j].huella);
-    }
-  }
+TEST_CASE("Relay elegido: solo por relay si no hay puerto o si lo guardado es el relay") {
+  const auto uno = relay(1, 4000);
+  const ventrik::red::Direccion del_relay{0x0A000001u, 4000};
+  const ventrik::red::Direccion otra{0x0A000002u, 7700};
+  CHECK(cliente::solo_por_relay(ventrik::red::Direccion{0x0A000002u, 0}, std::nullopt, nullptr));
+  CHECK(cliente::solo_por_relay(del_relay, uno.camino, nullptr));
+  CHECK_FALSE(cliente::solo_por_relay(otra, uno.camino, nullptr));
+  CHECK_FALSE(cliente::solo_por_relay(otra, std::nullopt, nullptr));
+  cliente::ServidorGuardado guardado;
+  auto por_nombre = uno;
+  por_nombre.camino = Camino{TipoDeCamino::nombre, {0, 7700}, "relay.ejemplo.org"};
+  guardado.caminos.relay = por_nombre;
+  CHECK(cliente::solo_por_relay(otra, por_nombre.camino, &guardado));
+  CHECK_FALSE(cliente::solo_por_relay(ventrik::red::Direccion{0x0A000002u, 7701}, por_nombre.camino, &guardado));
+  guardado.caminos.relay = uno;
+  CHECK_FALSE(cliente::solo_por_relay(otra, uno.camino, &guardado));
 }

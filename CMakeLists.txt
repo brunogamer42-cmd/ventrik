@@ -320,6 +320,7 @@ add_executable(ventrik_pruebas
   tests/prueba_conexion_invitacion.cpp
   tests/prueba_servidor_real_invitaciones.cpp
   tests/prueba_invitacion.cpp
+  tests/prueba_69_programa_aceptables.cpp
   tests/prueba_invitacion_relay.cpp
   tests/prueba_motivos_nuevos.cpp
   tests/prueba_config_seguridad.cpp
@@ -373,6 +374,8 @@ add_executable(ventrik_pruebas
   tests/prueba_relay.cpp
   tests/prueba_relay_formatos.cpp
   tests/prueba_relay_partes.cpp
+  tests/prueba_69_relay_registro.cpp
+  tests/prueba_69_relay_codigos.cpp
   tests/prueba_firmas_relay.cpp
   tests/prueba_relay_elegido.cpp
   tests/prueba_lista_de_relays.cpp
@@ -385,6 +388,7 @@ add_executable(ventrik_pruebas
   tests/prueba_archivos_por_relay.cpp
   tests/prueba_qr.cpp
   tests/prueba_red.cpp
+  tests/prueba_69_comun_mapeada.cpp
   tests/prueba_red_local.cpp
   tests/prueba_registro.cpp
   tests/prueba_respaldo.cpp
@@ -392,6 +396,9 @@ add_executable(ventrik_pruebas
   tests/prueba_sala.cpp
   tests/prueba_servidor_red.cpp
   tests/prueba_servidor_invitaciones.cpp
+  tests/prueba_69_servidor_invitaciones.cpp
+  tests/prueba_69_servidor_upnp.cpp
+  tests/prueba_servidor_voz_renovar.cpp
   tests/prueba_sesion.cpp
   tests/prueba_sesion_red.cpp
   tests/prueba_sobre.cpp
