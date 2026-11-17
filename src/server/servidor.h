@@ -35,6 +35,7 @@
 namespace ventrik::servidor {
 struct Opciones {
   red::Direccion escuchar{0, red::kPuertoPredeterminado};
+  bool puerto_de_la_config = false;
   std::chrono::milliseconds tiempo_para_saludar{10000};
   std::chrono::milliseconds tiempo_para_la_llave{180000};
   std::size_t esperando_llave = 32;

@@ -105,7 +105,11 @@ const red::Socket& Servidor::udp_para(const red::Direccion& destino) const {
 }
 
 bool Servidor::abrir_sockets() {
-  const red::Direccion pedida = red::normalizada(opciones_.escuchar);
+  red::Direccion pedida = red::normalizada(opciones_.escuchar);
+  if (opciones_.puerto_de_la_config && config_red_.puerto >= 1024) {
+    pedida.puerto = config_red_.puerto;
+  }
+  puerto_ = pedida.puerto;
   const bool en_todas = (pedida.familia == red::Familia::ipv4 && pedida.ipv4 == 0u) ||
                         (pedida.familia == red::Familia::ipv6 &&
                          std::all_of(pedida.ipv6.begin(), pedida.ipv6.end(), [](std::uint8_t b) { return b == 0; }));

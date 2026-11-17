@@ -305,6 +305,7 @@ int wmain(int cantidad, wchar_t** argumentos) {
 
   std::wstring carpeta;
   std::uint16_t puerto = ventrik::red::kPuertoPredeterminado;
+  bool puerto_pedido = false;
   bool solo_huella = false;
   bool local = false;
   bool nuevo_codigo = false;
@@ -390,6 +391,7 @@ int wmain(int cantidad, wchar_t** argumentos) {
       continue;
     }
     if (opcion == L"--puerto" && hay_valor && ventrik::servidor::leer_puerto(argumentos[i + 1], puerto)) {
+      puerto_pedido = true;
       ++i;
       continue;
     }
@@ -684,6 +686,7 @@ int wmain(int cantidad, wchar_t** argumentos) {
   }
   const std::wstring archivo_codigo = carpeta + L"\\codigo_dueno.txt";
   opciones.escuchar = {local ? 0x7F000001u : 0u, puerto};
+  opciones.puerto_de_la_config = !puerto_pedido;
   opciones.archivo_base = archivo_base;
   opciones.archivo_publico = carpeta + ventrik::protocolo::kArchivoPublico;
   opciones.archivos.carpeta = carpeta + ventrik::servidor::kSubcarpetaArchivos;
@@ -759,7 +762,7 @@ int wmain(int cantidad, wchar_t** argumentos) {
     escribir_linea(servidor.falta_la_placa()
                        ? texto(ventrik::Clave::placa_no_existe)
                        : servidor.base_abierta()
-                             ? texto(ventrik::Clave::servidor_error_puerto) + " " + std::to_string(puerto)
+                             ? texto(ventrik::Clave::servidor_error_puerto) + " " + std::to_string(servidor.puerto())
                              : texto(ventrik::Clave::servidor_error_base) + " " + ventrik::a_utf8(opciones.archivo_base));
     if (servidor.base_abierta() && opciones.poner_contrasena) {
       escribir_linea(texto(ventrik::Clave::servidor_contrasena_guardada));

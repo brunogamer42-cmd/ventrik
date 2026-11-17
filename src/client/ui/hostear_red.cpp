@@ -3,6 +3,7 @@
 #include <vector>
 #include "client/ui/theme.h"
 #include "common/utf.h"
+#include "common/protocol/caminos.h"
 
 namespace ventrik::ui {
 namespace {
@@ -45,6 +46,21 @@ std::string resumen_de_red(Idioma idioma, const RedDelPaso& red, bool largo) {
   }
   return con_datos(texto(idioma, largo ? Clave::hostear_conexion_resumen : Clave::hostear_conexion_abajo),
                    {std::to_string(red.config.puerto), texto(idioma, estado)});
+}
+
+std::string ip_publica_para_mostrar(Idioma idioma, const RedDelPaso& red) {
+  if (red.prueba && red.prueba->ip_publica) {
+    red::Direccion copia = *red.prueba->ip_publica;
+    copia.puerto = 65535;
+    if (protocolo::es_direccion_aceptable(copia, protocolo::ReglasDeEnlace{})) {
+      return solo_ip(*red.prueba->ip_publica);
+    }
+    return std::string(texto(idioma, Clave::hostear_red_no_se_sabe));
+  }
+  if (red.probando) {
+    return std::string(texto(idioma, Clave::hostear_red_preguntando));
+  }
+  return std::string(texto(idioma, Clave::hostear_red_no_se_sabe));
 }
 
 float dibujar_puerto_y_placa(Idioma idioma, RedDelPaso& red, bool configurando, CambioDeRed& cambio, float x, float y,
@@ -137,14 +153,7 @@ float dibujar_puerto_y_placa(Idioma idioma, RedDelPaso& red, bool configurando, 
                                         : std::string(texto(idioma, Clave::hostear_red_no_se_sabe));
   }
 
-  std::string ip_publica_valor;
-  if (red.prueba && red.prueba->ip_publica) {
-    ip_publica_valor = solo_ip(*red.prueba->ip_publica);
-  } else if (red.probando) {
-    ip_publica_valor = std::string(texto(idioma, Clave::hostear_red_preguntando));
-  } else {
-    ip_publica_valor = std::string(texto(idioma, Clave::hostear_red_no_se_sabe));
-  }
+  const std::string ip_publica_valor = ip_publica_para_mostrar(idioma, red);
 
   const std::string valor_puerto =
       con_datos(texto(idioma, Clave::hostear_red_puerto_valor), {std::to_string(red.config.puerto)});
@@ -155,7 +164,7 @@ float dibujar_puerto_y_placa(Idioma idioma, RedDelPaso& red, bool configurando, 
   dibujar_celda(x, y_actual + px(46), Clave::hostear_puerto, valor_puerto);
   dibujar_celda(x_derecha, y_actual + px(46), Clave::hostear_red_descubrimiento, valor_descubrimiento);
 
-  return y_actual + px(46) + px(18);
+  return y_actual + px(46) + px(18) + px(medida::letra);
 }
 
 }

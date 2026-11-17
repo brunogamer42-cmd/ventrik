@@ -397,6 +397,9 @@ add_executable(ventrik_pruebas
   tests/prueba_servidor_red.cpp
   tests/prueba_servidor_invitaciones.cpp
   tests/prueba_69_servidor_invitaciones.cpp
+  tests/prueba_69_puerto_guardado.cpp
+  tests/prueba_69_puerto_exe.cpp
+  tests/prueba_69_ip_publica.cpp
   tests/prueba_69_servidor_upnp.cpp
   tests/prueba_servidor_voz_renovar.cpp
   tests/prueba_sesion.cpp

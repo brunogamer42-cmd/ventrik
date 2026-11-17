@@ -2179,6 +2179,10 @@ class Programa {
         poner(pantalla_.direccion, red::a_texto(elegido->direccion));
         poner(pantalla_.huella, elegido->huella ? cifrado::Huella(*elegido->huella).a_texto() : std::string());
         en_explorar_ = false;
+        pantalla_.enlace.fill('\0');
+        if (es_nombre_valido(pantalla_.nombre.data())) {
+          entrar_con_formulario();
+        }
       }
       if (!en_explorar_) {
         busqueda_.cancelar();
