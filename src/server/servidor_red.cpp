@@ -15,6 +15,8 @@ namespace {
 using protocolo::MotivoNegado;
 using protocolo::TipoMensaje;
 
+bool con_upnp(const protocolo::ConfigDeRed& config) { return config.upnp && !config.usar_relay; }
+
 bool mismos_relays(const std::vector<protocolo::RelayConocido>& a, const std::vector<protocolo::RelayConocido>& b) {
   if (a.size() != b.size()) return false;
   for (std::size_t i = 0; i < a.size(); ++i) {
@@ -250,10 +252,10 @@ void Servidor::pedir_upnp() {
   if (!upnp_) {
     return;
   }
-  auto accion = config_red_.upnp ? protocolo::AccionUpnp::poner : protocolo::AccionUpnp::quitar;
+  auto accion = con_upnp(config_red_) ? protocolo::AccionUpnp::poner : protocolo::AccionUpnp::quitar;
   if (!upnp_->empezar(pedido_upnp(accion))) {
     renovar_upnp_ = Instante::min();
-  } else if (config_red_.upnp && estado_upnp_ != protocolo::EstadoUpnp::abierto) {
+  } else if (con_upnp(config_red_) && estado_upnp_ != protocolo::EstadoUpnp::abierto) {
     estado_upnp_ = protocolo::EstadoUpnp::abriendo;
   }
 }
@@ -266,9 +268,9 @@ void Servidor::atender_upnp(Instante ahora) {
   if (respuesta) {
     const bool estaba_pendiente = renovar_upnp_ == Instante::min();
     guardar_upnp(*respuesta);
-    estado_upnp_ = config_red_.upnp ? respuesta->estado : protocolo::EstadoUpnp::apagado;
+    estado_upnp_ = con_upnp(config_red_) ? respuesta->estado : protocolo::EstadoUpnp::apagado;
     ip_del_modem_ = respuesta->ip_externa;
-    renovar_upnp_ = estaba_pendiente ? Instante::min() : config_red_.upnp ? ahora + kRenovarUpnp : Instante::max();
+    renovar_upnp_ = estaba_pendiente ? Instante::min() : con_upnp(config_red_) ? ahora + kRenovarUpnp : Instante::max();
     avisar_config_de_red();
   }
   if (ahora >= renovar_upnp_) {
@@ -353,7 +355,7 @@ void Servidor::cambiar_config_de_red(Conexion& conexion, const protocolo::Marco&
                         },
                         std::chrono::steady_clock::now());
       }
-      if (vieja.upnp != config.upnp) {
+      if (con_upnp(vieja) != con_upnp(config_red_)) {
         pedir_upnp();
       }
       avisar_config_de_red();

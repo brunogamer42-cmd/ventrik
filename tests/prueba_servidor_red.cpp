@@ -746,3 +746,58 @@ TEST_CASE("Sin UPnP marcado el servidor quita al arrancar lo que dejó abierto u
     DeleteFileW((archivo + final).c_str());
   }
 }
+
+TEST_CASE("UpnpConRelay69: con el relay prendido el servidor no abre nada por UPnP aunque este marcado, y sin relay si") {
+  ModemDePrueba modem;
+  REQUIRE(modem.ok());
+  ventrik::antivirus::falso::CarpetaTemporal carpeta(L"servidor_upnp_relay");
+  ConfigDeRed con_relay;
+  con_relay.upnp = true;
+  con_relay.usar_relay = true;
+  const std::wstring archivo = base_de_prueba();
+  {
+    auto base = ventrik::servidor::Base::abrir(archivo, "General");
+    REQUIRE(base);
+    REQUIRE(base->guardar_config_de_red(con_relay));
+  }
+  {
+    auto opciones = opciones_de_prueba();
+    opciones.archivo_base = archivo;
+    opciones.programa_upnp = ventrik::cliente::exe_del_servidor();
+    REQUIRE_FALSE(opciones.programa_upnp.empty());
+    opciones.carpeta_upnp = carpeta.ruta;
+    opciones.upnp_descripcion_url = modem.url_de_descripcion();
+    ServidorDePrueba servidor(opciones);
+    const auto puerto = servidor.direccion().puerto;
+    CHECK_FALSE(esperar_que([&] { return modem.cantidad_de_reenvios() > 0; }, 8s));
+    Manual duena(servidor);
+    REQUIRE(duena.presentarse("Ana", opciones.codigo_dueno));
+    std::optional<ConfigDeRedDelServidor> leida;
+    duena.mandar(PedirConfigDeRed{});
+    leida = duena.esperar<ConfigDeRedDelServidor>();
+    REQUIRE(leida);
+    CHECK(leida->config.upnp);
+    CHECK(leida->config.usar_relay);
+    CHECK(leida->estado.upnp == EstadoUpnp::apagado);
+    ConfigDeRed sin_relay = con_relay;
+    sin_relay.usar_relay = false;
+    duena.mandar(CambiarConfigDeRed{sin_relay});
+    REQUIRE(duena.esperar<ConfigDeRedDelServidor>());
+    CHECK(esperar_que([&] { return modem.reenvio(puerto, "TCP").has_value() && modem.reenvio(puerto, "UDP").has_value(); },
+                      20s));
+    duena.mandar(CambiarConfigDeRed{con_relay});
+    REQUIRE(duena.esperar<ConfigDeRedDelServidor>());
+    CHECK(esperar_que([&] { return modem.cantidad_de_reenvios() == 0; }, 20s));
+    CHECK(esperar_que(
+        [&] {
+          duena.mandar(PedirConfigDeRed{});
+          leida = duena.esperar<ConfigDeRedDelServidor>();
+          return leida && leida->estado.upnp == EstadoUpnp::apagado && leida->config.upnp;
+        },
+        20s));
+  }
+  CHECK(modem.cantidad_de_reenvios() == 0);
+  for (const auto* final : {L"", L"-wal", L"-shm"}) {
+    DeleteFileW((archivo + final).c_str());
+  }
+}
