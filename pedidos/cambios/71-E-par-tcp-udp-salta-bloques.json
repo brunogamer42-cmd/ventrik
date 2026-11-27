@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Windows reparte los puertos en orden y tiene bloques UDP reservados: si el par TCP+UDP falla con el puerto 0, se prueba un puerto explicito 257 mas alla, dentro de 49152-65535. Una sola funcion en red.h para el relay, el servidor y las pruebas.",
+ "cambios": [
+  {
+   "archivo": "src/common/red/red.h",
+   "viejo": "class PrioridadDeVoz {",
+   "nuevo": "inline std::uint16_t escuchar_con_udp(Direccion donde, Socket& tcp, Socket& udp) {\r\n  for (int vuelta = 0; vuelta < 8; ++vuelta) {\r\n    tcp = escuchar(donde);\r\n    const auto local = direccion_local(tcp);\r\n    const std::uint16_t probado = local ? local->puerto : donde.puerto;\r\n    if (local) {\r\n      Direccion para_udp = donde;\r\n      para_udp.puerto = probado;\r\n      udp = abrir_udp(para_udp);\r\n      if (udp.valido()) {\r\n        return probado;\r\n      }\r\n    }\r\n    if (vuelta == 0 && (donde.puerto != 0 || !local)) {\r\n      break;\r\n    }\r\n    donde.puerto = static_cast<std::uint16_t>(49152 + ((probado < 49152 ? 0 : probado - 49152) + 257) % 16384);\r\n  }\r\n  tcp = Socket();\r\n  return 0;\r\n}\r\n\r\nclass PrioridadDeVoz {"
+  },
+  {
+   "archivo": "src/relay/relay.cpp",
+   "viejo": "  for (int vuelta = 0; vuelta < 8 && !udp4_.valido(); ++vuelta) {\r\n    escucha4_ = red::escuchar(donde);\r\n    const auto local = red::direccion_local(escucha4_);\r\n    if (!escucha4_.valido() || !local) {\r\n      break;\r\n    }\r\n    red::Direccion para_udp = donde;\r\n    para_udp.puerto = local->puerto;\r\n    udp4_ = red::abrir_udp(para_udp);\r\n    puerto_ = local->puerto;\r\n    if (donde.puerto != 0) {\r\n      break;\r\n    }\r\n  }\r\n  if (!udp4_.valido()) {\r\n    escucha4_ = red::Socket();\r\n    puerto_ = 0;\r\n    return false;\r\n  }",
+   "nuevo": "  puerto_ = red::escuchar_con_udp(donde, escucha4_, udp4_);\r\n  if (puerto_ == 0) {\r\n    return false;\r\n  }"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_71_puertos_seguidos.cpp,*prueba_relay.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

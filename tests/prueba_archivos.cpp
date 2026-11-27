@@ -948,7 +948,8 @@ TEST_CASE("Sin base, el servidor corre freshclam, queda listo y cuenta si ClamAV
   falso::Falso clamav(0);
   REQUIRE(clamav.listo);
   const auto cabecera = ventrik::antivirus::leer_cabecera_de_archivo(origen.ruta + L"\\daily.cvd");
-  const std::uint64_t hoy_ms = (cabecera ? cabecera->fecha_s + 86400ull : 0ull) * 1000ull;
+  REQUIRE(cabecera);
+  const std::uint64_t hoy_ms = (cabecera->fecha_s + 86400ull) * 1000ull;
   Montaje montaje([&clamav, &oficial, hoy_ms](ventrik::servidor::Opciones& opciones) {
     opciones.seguridad = con_antivirus();
     const std::wstring datos = opciones.archivos.carpeta + ventrik::servidor::kSubcarpetaAnalisis + L"\\fresh\\datos";

@@ -1,0 +1,53 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Invitar gente y el paso final de Hostear arrancan con las opciones guardadas, y cada cambio del usuario se guarda.",
+ "cambios": [
+  {
+   "archivo": "src/client/ui/invitar.h",
+   "viejo": "  bool cerrar = false;\r\n",
+   "nuevo": "  bool cerrar = false;\r\n  bool recordar = false;\r\n"
+  },
+  {
+   "archivo": "src/client/ui/invitar.cpp",
+   "viejo": "void elegir(const char* id, ImVec2 donde, float ancho, const std::vector<std::uint8_t>& ofrecidos, std::uint8_t& valor,",
+   "nuevo": "bool elegir(const char* id, ImVec2 donde, float ancho, const std::vector<std::uint8_t>& ofrecidos, std::uint8_t& valor,"
+  },
+  {
+   "archivo": "src/client/ui/invitar.cpp",
+   "viejo": "    valor = ofrecidos[static_cast<std::size_t>(*nueva) % ofrecidos.size()];\r\n  }\r\n}\r\n",
+   "nuevo": "    valor = ofrecidos[static_cast<std::size_t>(*nueva) % ofrecidos.size()];\r\n    return true;\r\n  }\r\n  return false;\r\n}\r\n"
+  },
+  {
+   "archivo": "src/client/ui/invitar.cpp",
+   "viejo": "  elegir(\"##vence\", ImVec2(x, y), mitad, vencimientos_que_se_ofrecen(pantalla.solo_un_uso), pantalla.opciones.vence,\r\n         [&](std::uint8_t vence) { return nombre_de_vencimiento(idioma, vence); });\r\n  elegir(\"##usos\", ImVec2(derecha_x, y), mitad, usos_que_se_ofrecen(pantalla.solo_un_uso), pantalla.opciones.usos,\r\n         [&](std::uint8_t usos) { return nombre_de_usos(idioma, usos); });\r\n",
+   "nuevo": "  pedido.recordar = elegir(\"##vence\", ImVec2(x, y), mitad, vencimientos_que_se_ofrecen(pantalla.solo_un_uso),\r\n                           pantalla.opciones.vence, [&](std::uint8_t vence) { return nombre_de_vencimiento(idioma, vence); });\r\n  pedido.recordar = elegir(\"##usos\", ImVec2(derecha_x, y), mitad, usos_que_se_ofrecen(pantalla.solo_un_uso),\r\n                           pantalla.opciones.usos, [&](std::uint8_t usos) { return nombre_de_usos(idioma, usos); }) ||\r\n                    pedido.recordar;\r\n"
+  },
+  {
+   "archivo": "src/client/ui/invitar.cpp",
+   "viejo": "    if (casilla(t(clave), ImVec2(x, y), *valor)) {\r\n      *valor = !*valor;\r\n",
+   "nuevo": "    if (casilla(t(clave), ImVec2(x, y), *valor)) {\r\n      *valor = !*valor;\r\n      pedido.recordar = true;\r\n"
+  },
+  {
+   "archivo": "src/client/ui/programa.cpp",
+   "viejo": "    PantallaInvitar reglas;\r\n",
+   "nuevo": "    PantallaInvitar reglas;\r\n    reglas.opciones = cliente::opciones_de_invitar(guardados_);\r\n"
+  },
+  {
+   "archivo": "src/client/ui/programa.cpp",
+   "viejo": "    pantalla.solo_un_uso = un_solo_uso_;\r\n    pantalla.conectado = sala_ != nullptr;\r\n",
+   "nuevo": "    pantalla.solo_un_uso = un_solo_uso_;\r\n    pantalla.opciones = cliente::opciones_de_invitar(guardados_);\r\n    pantalla.conectado = sala_ != nullptr;\r\n"
+  },
+  {
+   "archivo": "src/client/ui/programa.cpp",
+   "viejo": "  void atender_invitar(PantallaInvitar& pantalla, const PedidoInvitar& pedido) {\r\n",
+   "nuevo": "  void atender_invitar(PantallaInvitar& pantalla, const PedidoInvitar& pedido) {\r\n    if (pedido.recordar && cliente::recordar_opciones_de_invitar(guardados_, pantalla.opciones)) {\r\n      guardar();\r\n    }\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> \"build\\$v\\invitar_recuerda.log\"; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_guardados.cpp,*prueba_invitar.cpp' *> \"build\\$v\\invitar_recuerda_pruebas.log\"; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

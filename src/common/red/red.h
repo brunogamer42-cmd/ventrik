@@ -126,6 +126,28 @@ Socket conectar_udp(const Direccion& destino, const Direccion* origen = nullptr)
 bool enviar_a(const Socket& cual, const Direccion& destino, gsl::span<const std::uint8_t> datos);
 std::optional<Recibido> recibir_de(const Socket& cual, gsl::span<std::uint8_t> destino);
 
+inline std::uint16_t escuchar_con_udp(Direccion donde, Socket& tcp, Socket& udp) {
+  for (int vuelta = 0; vuelta < 8; ++vuelta) {
+    tcp = escuchar(donde);
+    const auto local = direccion_local(tcp);
+    const std::uint16_t probado = local ? local->puerto : donde.puerto;
+    if (local) {
+      Direccion para_udp = donde;
+      para_udp.puerto = probado;
+      udp = abrir_udp(para_udp);
+      if (udp.valido()) {
+        return probado;
+      }
+    }
+    if (vuelta == 0 && (donde.puerto != 0 || !local)) {
+      break;
+    }
+    donde.puerto = static_cast<std::uint16_t>(49152 + ((probado < 49152 ? 0 : probado - 49152) + 257) % 16384);
+  }
+  tcp = Socket();
+  return 0;
+}
+
 class PrioridadDeVoz {
  public:
   PrioridadDeVoz() = default;

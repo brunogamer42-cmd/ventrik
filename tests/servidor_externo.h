@@ -18,15 +18,11 @@
 namespace prueba {
 
 inline std::uint16_t puerto_libre() {
-  for (int intento = 0;; ++intento) {
-    REQUIRE(intento < 20);
-    const auto escucha = ventrik::red::escuchar({kLocal, 0});
-    const auto donde = ventrik::red::direccion_local(escucha);
-    REQUIRE(donde);
-    if (ventrik::red::abrir_udp(*donde).valido()) {
-      return donde->puerto;
-    }
-  }
+  ventrik::red::Socket escucha;
+  ventrik::red::Socket udp;
+  const std::uint16_t puerto = ventrik::red::escuchar_con_udp({kLocal, 0}, escucha, udp);
+  REQUIRE(puerto != 0);
+  return puerto;
 }
 
 class ServidorExterno {

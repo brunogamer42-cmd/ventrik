@@ -83,3 +83,20 @@ TEST_CASE("Invitar gente: solo se puede anular una invitación que sigue andando
   info.usos = 500;
   CHECK(ui::se_puede_anular(info, 1000));
 }
+
+TEST_CASE("Invitar gente: con invitaciones de un solo uso, recordar no pisa usos ni vence") {
+  OpcionesDeInvitacion guardadas;
+  guardadas.vence = static_cast<std::uint8_t>(kVencimientosDeInvitacion.size() - 1);
+  guardadas.usos = static_cast<std::uint8_t>(kUsosDeInvitacion.size() - 1);
+  ui::PantallaInvitar pantalla;
+  pantalla.solo_un_uso = true;
+  pantalla.opciones = ui::opciones_para_crear(pantalla, false);
+  pantalla.opciones.sin_contrasena = true;
+  const auto recordadas = ui::opciones_para_recordar(pantalla, guardadas);
+  CHECK(recordadas.vence == guardadas.vence);
+  CHECK(recordadas.usos == guardadas.usos);
+  CHECK(recordadas.sin_contrasena);
+  pantalla.solo_un_uso = false;
+  pantalla.opciones.usos = 0;
+  CHECK(ui::opciones_para_recordar(pantalla, guardadas).usos == 0);
+}

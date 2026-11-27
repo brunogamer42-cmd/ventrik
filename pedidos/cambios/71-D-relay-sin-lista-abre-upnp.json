@@ -1,0 +1,6 @@
+{"carril": "masticado", "autor": "claude",
+ "motivo": "Decision del duenio (2026-11-27): con el relay marcado pero sin ningun relay en la lista, el servidor lo toma como relay apagado y abre UPnP, igual que el puente y las invitaciones.",
+ "cambios": [{"archivo": "src/server/servidor_red.cpp",
+              "viejo": "bool con_upnp(const protocolo::ConfigDeRed& config) { return config.upnp && !config.usar_relay; }",
+              "nuevo": "bool con_upnp(const protocolo::ConfigDeRed& config) { return config.upnp && !(config.usar_relay && !config.relays.empty()); }"}],
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=UpnpConRelay69*' *> $null; if($LASTEXITCODE){ exit 2 } }"]}

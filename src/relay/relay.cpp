@@ -28,23 +28,8 @@ bool Relay::escuchar() {
     return false;
   }
   const red::Direccion donde = opciones_.escuchar;
-  for (int vuelta = 0; vuelta < 8 && !udp4_.valido(); ++vuelta) {
-    escucha4_ = red::escuchar(donde);
-    const auto local = red::direccion_local(escucha4_);
-    if (!escucha4_.valido() || !local) {
-      break;
-    }
-    red::Direccion para_udp = donde;
-    para_udp.puerto = local->puerto;
-    udp4_ = red::abrir_udp(para_udp);
-    puerto_ = local->puerto;
-    if (donde.puerto != 0) {
-      break;
-    }
-  }
-  if (!udp4_.valido()) {
-    escucha4_ = red::Socket();
-    puerto_ = 0;
+  puerto_ = red::escuchar_con_udp(donde, escucha4_, udp4_);
+  if (puerto_ == 0) {
     return false;
   }
   if (donde.familia == red::Familia::ipv4 && donde.ipv4 == 0) {

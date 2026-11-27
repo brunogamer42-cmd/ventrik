@@ -342,7 +342,8 @@ TEST_CASE("estres: muchas contraseñas equivocadas a la vez no frenan al canario
   bool siempre = true;
   for (int i = 0; i < 10; ++i) {
     std::this_thread::sleep_for(300ms);
-    const auto durante = canario.ida_y_vuelta(5s);
+    const auto durante =
+        canario.ida_y_vuelta(servidor_exe.find(L"\\asan64\\") != std::wstring::npos ? 8s : 5s);
     siempre = siempre && durante.has_value();
     peor = std::max(peor, durante.value_or(0));
   }

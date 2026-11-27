@@ -372,6 +372,7 @@ add_executable(ventrik_pruebas
   tests/prueba_proteccion.cpp
   tests/prueba_protocolo.cpp
   tests/prueba_relay.cpp
+  tests/prueba_71_puertos_seguidos.cpp
   tests/prueba_relay_formatos.cpp
   tests/prueba_relay_partes.cpp
   tests/prueba_69_relay_registro.cpp

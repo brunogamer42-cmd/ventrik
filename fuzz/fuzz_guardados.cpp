@@ -81,6 +81,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
   }
   {
     auto copia = guardados;
+    const auto opciones = ventrik::cliente::opciones_de_invitar(guardados);
+    exigir(ventrik::protocolo::es_opciones_de_invitacion_validas(opciones) && !opciones.un_solo_uso);
+    ventrik::cliente::recordar_opciones_de_invitar(copia, opciones);
+    const auto de_nuevo = ventrik::cliente::opciones_de_invitar(copia);
+    exigir(de_nuevo.vence == opciones.vence && de_nuevo.usos == opciones.usos &&
+           de_nuevo.sin_contrasena == opciones.sin_contrasena && de_nuevo.temporal == opciones.temporal &&
+           !ventrik::cliente::recordar_opciones_de_invitar(copia, opciones));
+  }
+  {
+    auto copia = guardados;
     for (const auto& relay : guardados.relays) {
       exigir(ventrik::cliente::agregar_relay(copia, relay) == ventrik::cliente::AgregarRelay::repetido);
     }

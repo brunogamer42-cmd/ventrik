@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Windows reparte los puertos en orden y tiene bloques UDP reservados: si el par TCP+UDP falla con el puerto 0, se prueba un puerto explicito 257 mas alla, dentro de 49152-65535. Una sola funcion en red.h para el relay, el servidor y las pruebas.",
+ "cambios": [
+  {
+   "archivo": "src/server/servidor_red.cpp",
+   "viejo": "  for (int i = 0; i < 8 && !udp_.valido(); ++i) {\r\n    escucha_ = red::escuchar(donde[0]);\r\n    auto local_abierta = red::direccion_local(escucha_);\r\n    if (!escucha_.valido() || !local_abierta) {\r\n      break;\r\n    }\r\n    puerto_ = local_abierta->puerto;\r\n    red::Direccion para_udp = donde[0];\r\n    para_udp.puerto = puerto_;\r\n    udp_ = red::abrir_udp(para_udp);\r\n    if (donde[0].puerto != 0) {\r\n      break;\r\n    }\r\n  }\r\n  if (!udp_.valido()) {\r\n    escucha_ = red::Socket();\r\n    return false;\r\n  }",
+   "nuevo": "  puerto_ = red::escuchar_con_udp(donde[0], escucha_, udp_);\r\n  if (puerto_ == 0) {\r\n    return false;\r\n  }"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_servidor_red.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

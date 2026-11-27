@@ -15,7 +15,7 @@ namespace {
 using protocolo::MotivoNegado;
 using protocolo::TipoMensaje;
 
-bool con_upnp(const protocolo::ConfigDeRed& config) { return config.upnp && !config.usar_relay; }
+bool con_upnp(const protocolo::ConfigDeRed& config) { return config.upnp && !(config.usar_relay && !config.relays.empty()); }
 
 bool mismos_relays(const std::vector<protocolo::RelayConocido>& a, const std::vector<protocolo::RelayConocido>& b) {
   if (a.size() != b.size()) return false;
@@ -167,22 +167,8 @@ bool Servidor::abrir_sockets() {
   if (donde.empty()) {
     return false;
   }
-  for (int i = 0; i < 8 && !udp_.valido(); ++i) {
-    escucha_ = red::escuchar(donde[0]);
-    auto local_abierta = red::direccion_local(escucha_);
-    if (!escucha_.valido() || !local_abierta) {
-      break;
-    }
-    puerto_ = local_abierta->puerto;
-    red::Direccion para_udp = donde[0];
-    para_udp.puerto = puerto_;
-    udp_ = red::abrir_udp(para_udp);
-    if (donde[0].puerto != 0) {
-      break;
-    }
-  }
-  if (!udp_.valido()) {
-    escucha_ = red::Socket();
+  puerto_ = red::escuchar_con_udp(donde[0], escucha_, udp_);
+  if (puerto_ == 0) {
     return false;
   }
   familia_principal_ = donde[0].familia;

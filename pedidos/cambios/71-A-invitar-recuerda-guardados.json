@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Las opciones de Invitar gente (vence, usos, sin contrasena, temporal) se guardan como ajustes de programa.dat; un valor fuera de rango vuelve al de siempre.",
+ "cambios": [
+  {
+   "archivo": "src/client/guardados.h",
+   "viejo": "  usar_relay = 94,\r\n  buscar_red_local_al_abrir = 95\r\n};",
+   "nuevo": "  usar_relay = 94,\r\n  buscar_red_local_al_abrir = 95,\r\n  invitar_vence = 96,\r\n  invitar_usos = 97,\r\n  invitar_sin_contrasena = 98,\r\n  invitar_temporal = 99\r\n};"
+  },
+  {
+   "archivo": "src/client/guardados.h",
+   "viejo": "void poner_texto(Guardados& guardados, Ajuste ajuste, std::string_view texto);\r\n",
+   "nuevo": "void poner_texto(Guardados& guardados, Ajuste ajuste, std::string_view texto);\r\nprotocolo::OpcionesDeInvitacion opciones_de_invitar(const Guardados& guardados);\r\nbool recordar_opciones_de_invitar(Guardados& guardados, const protocolo::OpcionesDeInvitacion& opciones);\r\n"
+  },
+  {
+   "archivo": "src/client/guardados.cpp",
+   "viejo": "    guardados.ajustes[static_cast<std::uint16_t>(ajuste)] = std::vector<std::uint8_t>(texto.begin(), texto.end());\r\n  }\r\n}\r\n",
+   "nuevo": "    guardados.ajustes[static_cast<std::uint16_t>(ajuste)] = std::vector<std::uint8_t>(texto.begin(), texto.end());\r\n  }\r\n}\r\n\r\nprotocolo::OpcionesDeInvitacion opciones_de_invitar(const Guardados& guardados) {\r\n  protocolo::OpcionesDeInvitacion opciones;\r\n  const std::uint8_t vence = ajuste_o(guardados, Ajuste::invitar_vence, opciones.vence);\r\n  const std::uint8_t usos = ajuste_o(guardados, Ajuste::invitar_usos, opciones.usos);\r\n  opciones.vence = static_cast<std::size_t>(vence) < protocolo::kVencimientosDeInvitacion.size() ? vence : opciones.vence;\r\n  opciones.usos = static_cast<std::size_t>(usos) < protocolo::kUsosDeInvitacion.size() ? usos : opciones.usos;\r\n  opciones.sin_contrasena = ajuste_o(guardados, Ajuste::invitar_sin_contrasena, 0) == 1;\r\n  opciones.temporal = ajuste_o(guardados, Ajuste::invitar_temporal, 0) == 1;\r\n  return opciones;\r\n}\r\n\r\nbool recordar_opciones_de_invitar(Guardados& guardados, const protocolo::OpcionesDeInvitacion& opciones) {\r\n  const auto antes = opciones_de_invitar(guardados);\r\n  if (!protocolo::es_opciones_de_invitacion_validas(opciones) ||\r\n      (antes.vence == opciones.vence && antes.usos == opciones.usos && antes.sin_contrasena == opciones.sin_contrasena &&\r\n       antes.temporal == opciones.temporal)) {\r\n    return false;\r\n  }\r\n  poner_ajuste(guardados, Ajuste::invitar_vence, opciones.vence);\r\n  poner_ajuste(guardados, Ajuste::invitar_usos, opciones.usos);\r\n  poner_ajuste(guardados, Ajuste::invitar_sin_contrasena, opciones.sin_contrasena ? 1 : 0);\r\n  poner_ajuste(guardados, Ajuste::invitar_temporal, opciones.temporal ? 1 : 0);\r\n  return true;\r\n}\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> \"build\\$v\\invitar_recuerda.log\"; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_guardados.cpp' *> \"build\\$v\\invitar_recuerda_pruebas.log\"; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

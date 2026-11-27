@@ -1339,3 +1339,62 @@ TEST_CASE("Filtro6692 una conexion solo por relay sin relay guardable no se guar
   CHECK(recordar(guardados, otro_directo));
   CHECK(guardados.servidores.size() == 5);
 }
+
+TEST_CASE("Invitar gente: las opciones elegidas quedan en programa.dat y vuelven al abrir Ventrik") {
+  using ventrik::cliente::opciones_de_invitar;
+  using ventrik::cliente::recordar_opciones_de_invitar;
+  const ventrik::protocolo::OpcionesDeInvitacion de_siempre;
+  Guardados guardados;
+  auto opciones = opciones_de_invitar(guardados);
+  CHECK(opciones.vence == de_siempre.vence);
+  CHECK(opciones.usos == de_siempre.usos);
+  CHECK_FALSE(opciones.sin_contrasena);
+  CHECK_FALSE(opciones.temporal);
+  CHECK_FALSE(recordar_opciones_de_invitar(guardados, opciones));
+  opciones.vence = 2;
+  opciones.usos = 3;
+  opciones.sin_contrasena = true;
+  opciones.temporal = true;
+  CHECK(recordar_opciones_de_invitar(guardados, opciones));
+  CHECK_FALSE(recordar_opciones_de_invitar(guardados, opciones));
+  Guardados leidos;
+  REQUIRE(leer_guardados(armar_guardados(guardados), leidos) == LecturaGuardados::leidos);
+  const auto vueltas = opciones_de_invitar(leidos);
+  CHECK(vueltas.vence == 2);
+  CHECK(vueltas.usos == 3);
+  CHECK(vueltas.sin_contrasena);
+  CHECK(vueltas.temporal);
+  CHECK_FALSE(vueltas.un_solo_uso);
+  opciones.temporal = false;
+  CHECK(recordar_opciones_de_invitar(leidos, opciones));
+  CHECK_FALSE(opciones_de_invitar(leidos).temporal);
+  opciones.vence = 200;
+  CHECK_FALSE(recordar_opciones_de_invitar(leidos, opciones));
+  CHECK(opciones_de_invitar(leidos).vence == 2);
+}
+
+TEST_CASE("Invitar gente: un valor guardado fuera de rango vuelve al de siempre sin dañar programa.dat") {
+  using ventrik::cliente::Ajuste;
+  using ventrik::cliente::opciones_de_invitar;
+  using ventrik::cliente::poner_ajuste;
+  const ventrik::protocolo::OpcionesDeInvitacion de_siempre;
+  Guardados guardados;
+  poner_ajuste(guardados, Ajuste::invitar_vence, 200);
+  poner_ajuste(guardados, Ajuste::invitar_usos, 77);
+  poner_ajuste(guardados, Ajuste::invitar_sin_contrasena, 5);
+  poner_ajuste(guardados, Ajuste::invitar_temporal, 2);
+  Guardados leidos;
+  REQUIRE(leer_guardados(armar_guardados(guardados), leidos) == LecturaGuardados::leidos);
+  auto opciones = opciones_de_invitar(leidos);
+  CHECK(ventrik::protocolo::es_opciones_de_invitacion_validas(opciones));
+  CHECK(opciones.vence == de_siempre.vence);
+  CHECK(opciones.usos == de_siempre.usos);
+  CHECK_FALSE(opciones.sin_contrasena);
+  CHECK_FALSE(opciones.temporal);
+  poner_ajuste(leidos, Ajuste::invitar_vence, 1);
+  opciones = opciones_de_invitar(leidos);
+  CHECK(opciones.vence == 1);
+  CHECK(opciones.usos == de_siempre.usos);
+  leidos.ajustes[static_cast<std::uint16_t>(Ajuste::invitar_vence)] = {1, 2};
+  CHECK(opciones_de_invitar(leidos).vence == de_siempre.vence);
+}

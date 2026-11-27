@@ -27,7 +27,7 @@ std::string nombre_de_usos(Idioma idioma, std::uint8_t usos) {
 }
 
 template <typename Nombre>
-void elegir(const char* id, ImVec2 donde, float ancho, const std::vector<std::uint8_t>& ofrecidos, std::uint8_t& valor,
+bool elegir(const char* id, ImVec2 donde, float ancho, const std::vector<std::uint8_t>& ofrecidos, std::uint8_t& valor,
             Nombre&& nombre) {
   std::vector<std::string> nombres;
   int elegida = 0;
@@ -39,7 +39,9 @@ void elegir(const char* id, ImVec2 donde, float ancho, const std::vector<std::ui
   }
   if (const auto nueva = desplegable(id, donde, ancho, nombres, elegida); nueva && !ofrecidos.empty()) {
     valor = ofrecidos[static_cast<std::size_t>(*nueva) % ofrecidos.size()];
+    return true;
   }
+  return false;
 }
 
 std::string estado_de(Idioma idioma, const protocolo::InvitacionInfo& info) {
@@ -102,6 +104,16 @@ std::vector<std::uint8_t> usos_que_se_ofrecen(bool solo_un_uso) {
     }
   }
   return ofrecidos;
+}
+
+protocolo::OpcionesDeInvitacion opciones_para_recordar(const PantallaInvitar& pantalla,
+                                                       const protocolo::OpcionesDeInvitacion& guardadas) {
+  protocolo::OpcionesDeInvitacion opciones = pantalla.opciones;
+  if (pantalla.solo_un_uso) {
+    opciones.vence = guardadas.vence;
+    opciones.usos = guardadas.usos;
+  }
+  return opciones;
 }
 
 protocolo::OpcionesDeInvitacion opciones_para_crear(const PantallaInvitar& pantalla, bool de_un_solo_uso) {
@@ -186,15 +198,17 @@ float dibujar_invitaciones(PantallaInvitar& pantalla, PedidoInvitar& pedido, flo
   escribir(ImVec2(x, y), t(Clave::invitar_vence_en), color::apagado, Letra::normal, medida::letra_chica);
   escribir(ImVec2(derecha_x, y), t(Clave::invitar_usos), color::apagado, Letra::normal, medida::letra_chica);
   y += px(20);
-  elegir("##vence", ImVec2(x, y), mitad, vencimientos_que_se_ofrecen(pantalla.solo_un_uso), pantalla.opciones.vence,
-         [&](std::uint8_t vence) { return nombre_de_vencimiento(idioma, vence); });
-  elegir("##usos", ImVec2(derecha_x, y), mitad, usos_que_se_ofrecen(pantalla.solo_un_uso), pantalla.opciones.usos,
-         [&](std::uint8_t usos) { return nombre_de_usos(idioma, usos); });
+  pedido.recordar = elegir("##vence", ImVec2(x, y), mitad, vencimientos_que_se_ofrecen(pantalla.solo_un_uso),
+                           pantalla.opciones.vence, [&](std::uint8_t vence) { return nombre_de_vencimiento(idioma, vence); });
+  pedido.recordar = elegir("##usos", ImVec2(derecha_x, y), mitad, usos_que_se_ofrecen(pantalla.solo_un_uso),
+                           pantalla.opciones.usos, [&](std::uint8_t usos) { return nombre_de_usos(idioma, usos); }) ||
+                    pedido.recordar;
   y += px(medida::alto_campo + 16);
   for (auto [valor, clave] : {std::make_pair(&pantalla.opciones.sin_contrasena, Clave::invitar_sin_contrasena),
                               std::make_pair(&pantalla.opciones.temporal, Clave::invitar_temporal)}) {
     if (casilla(t(clave), ImVec2(x, y), *valor)) {
       *valor = !*valor;
+      pedido.recordar = true;
     }
     y += px(32);
   }

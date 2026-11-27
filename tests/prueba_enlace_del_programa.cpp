@@ -250,14 +250,26 @@ TEST_CASE("Al volver a entrar a un servidor guardado, ventrik.exe conserva sus c
   const prueba::Proceso abierto(programa, {L"--carpeta", datos, L"--entrar",
                                            ventrik::a_utf16(ventrik::red::a_texto(servidor.direccion())),
                                            ventrik::a_utf16(servidor.huella().a_texto()), L"Ventana"});
+  const HWND principal = abierto.ventana(20s);
+  if (principal == nullptr) {
+    const HWND aviso = abierto.ventana(0ms, L"#32770");
+    REQUIRE(aviso != nullptr);
+    std::wstring cartel(512, L'\0');
+    cartel.resize(static_cast<std::size_t>(GetDlgItemTextW(aviso, 0xFFFF, &cartel[0], static_cast<int>(cartel.size()))));
+    REQUIRE(cartel == ventrik::a_utf16(ventrik::texto(ventrik::idioma_de_windows(), ventrik::Clave::aviso_ya_abierto)));
+    MESSAGE("Hay otro Ventrik abierto: se saltea");
+    return;
+  }
   ventrik::cliente::Guardados leidos;
-  REQUIRE(prueba::esperar_que(
-      [&] {
-        leidos = ventrik::cliente::Guardados{};
-        return ventrik::cliente::cargar_guardados(leidos, datos) == ventrik::cliente::LecturaGuardados::leidos &&
-               leidos.servidores.size() == 1 && leidos.servidores[0].ultima_vez_ms > 1;
-      },
-      30s));
+  const auto leer = [&] {
+    leidos = ventrik::cliente::Guardados{};
+    return ventrik::cliente::cargar_guardados(leidos, datos) == ventrik::cliente::LecturaGuardados::leidos &&
+           leidos.servidores.size() == 1 && leidos.servidores[0].ultima_vez_ms > 1;
+  };
+  prueba::esperar_que(leer, 30s);
+  PostMessageW(principal, WM_COMMAND, ventrik::ui::kOrdenSalir, 0);
+  REQUIRE(abierto.esperar_salida(15s) == std::optional<DWORD>(0));
+  REQUIRE(leer());
   const auto& caminos = leidos.servidores[0].caminos.directos;
   REQUIRE(caminos.size() == 1);
   CHECK(caminos[0].tipo == ventrik::protocolo::TipoDeCamino::ipv4);

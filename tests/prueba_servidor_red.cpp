@@ -747,13 +747,18 @@ TEST_CASE("Sin UPnP marcado el servidor quita al arrancar lo que dejó abierto u
   }
 }
 
-TEST_CASE("UpnpConRelay69: con el relay prendido el servidor no abre nada por UPnP aunque este marcado, y sin relay si") {
+TEST_CASE("UpnpConRelay69: con el relay prendido el servidor no abre nada por UPnP aunque este marcado; sin relay, o marcado sin ninguno en la lista, si") {
   ModemDePrueba modem;
   REQUIRE(modem.ok());
   ventrik::antivirus::falso::CarpetaTemporal carpeta(L"servidor_upnp_relay");
   ConfigDeRed con_relay;
   con_relay.upnp = true;
   con_relay.usar_relay = true;
+  ventrik::protocolo::RelayConocido relay;
+  relay.nombre = "relay";
+  relay.camino.direccion = ventrik::red::Direccion{0xC0000201u, 7703};
+  relay.huella.fill(7);
+  con_relay.relays.push_back(relay);
   const std::wstring archivo = base_de_prueba();
   {
     auto base = ventrik::servidor::Base::abrir(archivo, "General");
@@ -795,6 +800,12 @@ TEST_CASE("UpnpConRelay69: con el relay prendido el servidor no abre nada por UP
           return leida && leida->estado.upnp == EstadoUpnp::apagado && leida->config.upnp;
         },
         20s));
+    ConfigDeRed relay_sin_lista = con_relay;
+    relay_sin_lista.relays.clear();
+    duena.mandar(CambiarConfigDeRed{relay_sin_lista});
+    REQUIRE(duena.esperar<ConfigDeRedDelServidor>());
+    CHECK(esperar_que([&] { return modem.reenvio(puerto, "TCP").has_value() && modem.reenvio(puerto, "UDP").has_value(); },
+                      20s));
   }
   CHECK(modem.cantidad_de_reenvios() == 0);
   for (const auto* final : {L"", L"-wal", L"-shm"}) {

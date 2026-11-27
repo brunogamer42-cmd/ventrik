@@ -660,6 +660,7 @@ class Programa {
   void preparar_invitar(PantallaInvitar& pantalla) {
     ui::olvidar_invitacion(pantalla);
     pantalla.solo_un_uso = un_solo_uso_;
+    pantalla.opciones = cliente::opciones_de_invitar(guardados_);
     pantalla.conectado = sala_ != nullptr;
     pantalla.huella = cifrado::Huella(pendiente_.huella).a_texto();
     pantalla.cargando = true;
@@ -680,6 +681,11 @@ class Programa {
   }
 
   void atender_invitar(PantallaInvitar& pantalla, const PedidoInvitar& pedido) {
+    if (pedido.recordar &&
+        cliente::recordar_opciones_de_invitar(
+            guardados_, ui::opciones_para_recordar(pantalla, cliente::opciones_de_invitar(guardados_)))) {
+      guardar();
+    }
     if (pedido.crear && sala_) {
       pidiendo_invitacion_ = *pedido.crear;
       pantalla.error.clear();
@@ -804,6 +810,7 @@ class Programa {
     nuevo.red.solo_con_invitacion = creacion.solo_con_invitacion;
     red_de_primera_ = nuevo.red;
     PantallaInvitar reglas;
+    reglas.opciones = cliente::opciones_de_invitar(guardados_);
     reglas.solo_un_uso = creacion.seguridad.opciones[Opcion::invitaciones_de_un_uso] != 0;
     primera_ = cliente::primera_invitacion(ui::opciones_para_crear(reglas, false));
     nuevo.invitacion = primera_;

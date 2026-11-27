@@ -90,7 +90,11 @@ enum class Ajuste : std::uint16_t {
   descargas_velocidad = 92,
   subidas_velocidad = 93,
   usar_relay = 94,
-  buscar_red_local_al_abrir = 95
+  buscar_red_local_al_abrir = 95,
+  invitar_vence = 96,
+  invitar_usos = 97,
+  invitar_sin_contrasena = 98,
+  invitar_temporal = 99
 };
 constexpr std::array<std::uint16_t, 4> kSeguirAlSoltarMs = {0, 200, 500, 1000};
 constexpr std::uint8_t kBloqueoConWindows = 1;
@@ -193,6 +197,8 @@ std::uint8_t ajuste_o(const Guardados& guardados, Ajuste ajuste, std::uint8_t de
 std::string ajuste_texto(const Guardados& guardados, Ajuste ajuste);
 void poner_ajuste(Guardados& guardados, Ajuste ajuste, std::uint8_t valor);
 void poner_texto(Guardados& guardados, Ajuste ajuste, std::string_view texto);
+protocolo::OpcionesDeInvitacion opciones_de_invitar(const Guardados& guardados);
+bool recordar_opciones_de_invitar(Guardados& guardados, const protocolo::OpcionesDeInvitacion& opciones);
 AjustesDeLimpieza limpieza_de(const Guardados& guardados, bool un_nucleo);
 std::optional<Susurro> susurro_de(const Guardados& guardados, std::size_t lugar);
 bool sonido_prendido(const Guardados& guardados, std::size_t sonido);

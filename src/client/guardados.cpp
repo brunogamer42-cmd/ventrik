@@ -646,6 +646,31 @@ void poner_texto(Guardados& guardados, Ajuste ajuste, std::string_view texto) {
   }
 }
 
+protocolo::OpcionesDeInvitacion opciones_de_invitar(const Guardados& guardados) {
+  protocolo::OpcionesDeInvitacion opciones;
+  const std::uint8_t vence = ajuste_o(guardados, Ajuste::invitar_vence, opciones.vence);
+  const std::uint8_t usos = ajuste_o(guardados, Ajuste::invitar_usos, opciones.usos);
+  opciones.vence = static_cast<std::size_t>(vence) < protocolo::kVencimientosDeInvitacion.size() ? vence : opciones.vence;
+  opciones.usos = static_cast<std::size_t>(usos) < protocolo::kUsosDeInvitacion.size() ? usos : opciones.usos;
+  opciones.sin_contrasena = ajuste_o(guardados, Ajuste::invitar_sin_contrasena, 0) == 1;
+  opciones.temporal = ajuste_o(guardados, Ajuste::invitar_temporal, 0) == 1;
+  return opciones;
+}
+
+bool recordar_opciones_de_invitar(Guardados& guardados, const protocolo::OpcionesDeInvitacion& opciones) {
+  const auto antes = opciones_de_invitar(guardados);
+  if (!protocolo::es_opciones_de_invitacion_validas(opciones) ||
+      (antes.vence == opciones.vence && antes.usos == opciones.usos && antes.sin_contrasena == opciones.sin_contrasena &&
+       antes.temporal == opciones.temporal)) {
+    return false;
+  }
+  poner_ajuste(guardados, Ajuste::invitar_vence, opciones.vence);
+  poner_ajuste(guardados, Ajuste::invitar_usos, opciones.usos);
+  poner_ajuste(guardados, Ajuste::invitar_sin_contrasena, opciones.sin_contrasena ? 1 : 0);
+  poner_ajuste(guardados, Ajuste::invitar_temporal, opciones.temporal ? 1 : 0);
+  return true;
+}
+
 Ajuste ajuste_de_sonido(std::size_t sonido) {
   return static_cast<Ajuste>(static_cast<std::size_t>(Ajuste::sonido_1) + sonido);
 }

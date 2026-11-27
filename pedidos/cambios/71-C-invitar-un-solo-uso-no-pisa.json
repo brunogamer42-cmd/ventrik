@@ -1,0 +1,12 @@
+{"carril": "masticado", "autor": "claude",
+ "motivo": "Con invitaciones de un solo uso la pantalla recorta usos y vence: al recordar se guardan los de antes y solo cambian las casillas.",
+ "cambios": [{"archivo": "src/client/ui/invitar.h",
+              "viejo": "protocolo::OpcionesDeInvitacion opciones_para_crear(const PantallaInvitar& pantalla, bool de_un_solo_uso);",
+              "nuevo": "protocolo::OpcionesDeInvitacion opciones_para_crear(const PantallaInvitar& pantalla, bool de_un_solo_uso);\nprotocolo::OpcionesDeInvitacion opciones_para_recordar(const PantallaInvitar& pantalla,\n                                                       const protocolo::OpcionesDeInvitacion& guardadas);"},
+             {"archivo": "src/client/ui/invitar.cpp",
+              "viejo": "protocolo::OpcionesDeInvitacion opciones_para_crear(const PantallaInvitar& pantalla, bool de_un_solo_uso) {",
+              "nuevo": "protocolo::OpcionesDeInvitacion opciones_para_recordar(const PantallaInvitar& pantalla,\n                                                       const protocolo::OpcionesDeInvitacion& guardadas) {\n  protocolo::OpcionesDeInvitacion opciones = pantalla.opciones;\n  if (pantalla.solo_un_uso) {\n    opciones.vence = guardadas.vence;\n    opciones.usos = guardadas.usos;\n  }\n  return opciones;\n}\n\nprotocolo::OpcionesDeInvitacion opciones_para_crear(const PantallaInvitar& pantalla, bool de_un_solo_uso) {"},
+             {"archivo": "src/client/ui/programa.cpp",
+              "viejo": "    if (pedido.recordar && cliente::recordar_opciones_de_invitar(guardados_, pantalla.opciones)) {",
+              "nuevo": "    if (pedido.recordar &&\n        cliente::recordar_opciones_de_invitar(\n            guardados_, ui::opciones_para_recordar(pantalla, cliente::opciones_de_invitar(guardados_)))) {"}],
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_invitar.cpp,*prueba_guardados.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"]}

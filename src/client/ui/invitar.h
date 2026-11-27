@@ -35,6 +35,7 @@ struct PantallaInvitar {
 
 struct PedidoInvitar {
   bool cerrar = false;
+  bool recordar = false;
   std::optional<protocolo::OpcionesDeInvitacion> crear;
   std::optional<std::uint32_t> anular;
 };
@@ -56,6 +57,8 @@ void olvidar_invitacion(PantallaInvitar& pantalla);
 std::vector<std::uint8_t> vencimientos_que_se_ofrecen(bool solo_un_uso);
 std::vector<std::uint8_t> usos_que_se_ofrecen(bool solo_un_uso);
 protocolo::OpcionesDeInvitacion opciones_para_crear(const PantallaInvitar& pantalla, bool de_un_solo_uso);
+protocolo::OpcionesDeInvitacion opciones_para_recordar(const PantallaInvitar& pantalla,
+                                                       const protocolo::OpcionesDeInvitacion& guardadas);
 void negar_invitacion(PantallaInvitar& pantalla, const protocolo::Negado& negado);
 float dibujar_invitaciones(PantallaInvitar& pantalla, PedidoInvitar& pedido, float x, float y, float ancho);
 PedidoInvitar dibujar_invitar(PantallaInvitar& pantalla);
