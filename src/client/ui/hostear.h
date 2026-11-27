@@ -148,6 +148,7 @@ PantallaHostear configuracion(Idioma idioma, std::string_view nombre, bool en_es
 void borrar_contrasenas(PantallaHostear& pantalla);
 void borrar_contrasenas(DialogoDeServidor& dialogo);
 void pedir_contrasenas(DialogoDeServidor& dialogo, PideContrasena cual, bool con_arranque, bool andando = false);
+inline bool upnp_en_la_prueba(const protocolo::ConfigDeRed& config, bool sin_upnp) { return config.upnp && !config.usar_relay && !sin_upnp; }
 std::optional<Contrasenas> dibujar_dialogo(Idioma idioma, DialogoDeServidor& dialogo);
 PedidoHostear dibujar_hostear(PantallaHostear& pantalla);
 std::string resumen_de_archivos(Idioma idioma, const Seguridad& seguridad, const protocolo::ConfigDeArchivos& archivos,

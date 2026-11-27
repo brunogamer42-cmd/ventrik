@@ -1093,7 +1093,7 @@ class Programa {
     cliente::PedidoDePrueba pedido;
     pedido.relay = paso.config.relays.front();
     pedido.puerto = puerto;
-    pedido.upnp = paso.config.upnp && !paso.sin_upnp;
+    pedido.upnp = upnp_en_la_prueba(paso.config, paso.sin_upnp);
     pedido.publicas = paso.config.abrir_en_redes_publicas;
     pedido.pedir_firewall = puerto != 0 && paso.firewall == servidor::EstadoDelFirewall::faltan;
     pedido.carpeta = carpeta_config_.empty() ? raiz_servidores_ : carpeta_config_;

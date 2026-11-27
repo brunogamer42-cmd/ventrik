@@ -461,3 +461,17 @@ TEST_CASE("Prueba en curso: enseguida de cancelar se puede empezar otra") {
   CHECK_FALSE(prueba_en_curso.probando());
   CHECK(puerto_libre(40196));
 }
+
+#include "client/ui/hostear.h"
+
+TEST_CASE("PruebaAfueraSinUpnpConRelay69: con el relay prendido la prueba de afuera no pide UPnP") {
+  ventrik::protocolo::ConfigDeRed config;
+  config.upnp = true;
+  config.usar_relay = true;
+  CHECK_FALSE(ventrik::ui::upnp_en_la_prueba(config, false));
+  config.usar_relay = false;
+  CHECK(ventrik::ui::upnp_en_la_prueba(config, false));
+  CHECK_FALSE(ventrik::ui::upnp_en_la_prueba(config, true));
+  config.upnp = false;
+  CHECK_FALSE(ventrik::ui::upnp_en_la_prueba(config, false));
+}

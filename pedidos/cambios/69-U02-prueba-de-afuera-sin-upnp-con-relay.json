@@ -1,0 +1,6 @@
+{"carril": "masticado", "autor": "claude",
+ "motivo": "Con el relay prendido, la prueba de afuera no pide UPnP (invariante 69).",
+ "cambios": [{"archivo": "src/client/ui/programa.cpp",
+              "viejo": "    pedido.upnp = paso.config.upnp && !paso.sin_upnp;",
+              "nuevo": "    pedido.upnp = upnp_en_la_prueba(paso.config, paso.sin_upnp);"}],
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_hostear_red.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"]}
