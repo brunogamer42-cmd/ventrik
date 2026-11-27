@@ -947,12 +947,23 @@ TEST_CASE("Sin base, el servidor corre freshclam, queda listo y cuenta si ClamAV
   }
   falso::Falso clamav(0);
   REQUIRE(clamav.listo);
-  Montaje montaje([&clamav, &oficial](ventrik::servidor::Opciones& opciones) {
+  const auto cabecera = ventrik::antivirus::leer_cabecera_de_archivo(origen.ruta + L"\\daily.cvd");
+  const std::uint64_t hoy_ms = (cabecera ? cabecera->fecha_s + 86400ull : 0ull) * 1000ull;
+  Montaje montaje([&clamav, &oficial, hoy_ms](ventrik::servidor::Opciones& opciones) {
     opciones.seguridad = con_antivirus();
     const std::wstring datos = opciones.archivos.carpeta + ventrik::servidor::kSubcarpetaAnalisis + L"\\fresh\\datos";
     ventrik::crear_carpetas(datos);
     falso::escribir_texto(datos + L"\\ventrik_falso.txt", "fresh_vieja\n" + oficial);
-    ventrik::servidor::usar_clamav(opciones.archivos, clamav.opciones(), true);
+    auto con_reloj = clamav.opciones();
+    con_reloj.ahora_ms = [hoy_ms] { return hoy_ms; };
+    ventrik::servidor::usar_clamav(opciones.archivos, con_reloj, true);
+    opciones.archivos.antivirus = [propias = clamav.opciones(), hoy_ms](const ventrik::servidor::ContextoDelAntivirus& contexto) {
+      auto copia = propias;
+      copia.carpeta_trabajo = contexto.carpeta_de_analisis;
+      auto entorno = ventrik::antivirus::entorno_de_la_pc(contexto.alguien_en_la_voz);
+      entorno.ahora_ms = [hoy_ms] { return hoy_ms; };
+      return ventrik::antivirus::clamav(std::move(copia), std::move(entorno));
+    };
   });
   Cliente ana(*montaje.servidor, "Ana", montaje.codigo);
   ana.entrar();

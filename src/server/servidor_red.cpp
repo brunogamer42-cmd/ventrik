@@ -108,7 +108,7 @@ const red::Socket& Servidor::udp_para(const red::Direccion& destino) const {
 
 bool Servidor::abrir_sockets() {
   red::Direccion pedida = red::normalizada(opciones_.escuchar);
-  if (opciones_.puerto_de_la_config && config_red_.puerto >= 1024) {
+  if (opciones_.puerto_de_la_config && config_red_.puerto >= 1024 && config_red_.puerto != red::kPuertoRedLocal) {
     pedida.puerto = config_red_.puerto;
   }
   puerto_ = pedida.puerto;
@@ -270,7 +270,10 @@ void Servidor::atender_upnp(Instante ahora) {
     guardar_upnp(*respuesta);
     estado_upnp_ = con_upnp(config_red_) ? respuesta->estado : protocolo::EstadoUpnp::apagado;
     ip_del_modem_ = respuesta->ip_externa;
-    renovar_upnp_ = estaba_pendiente ? Instante::min() : con_upnp(config_red_) ? ahora + kRenovarUpnp : Instante::max();
+    renovar_upnp_ = estaba_pendiente          ? Instante::min()
+                    : con_upnp(config_red_)   ? ahora + kRenovarUpnp
+                    : reenvios_upnp_.empty()  ? Instante::max()
+                                              : ahora + std::chrono::minutes(5);
     avisar_config_de_red();
   }
   if (ahora >= renovar_upnp_) {

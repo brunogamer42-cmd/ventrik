@@ -1,0 +1,6 @@
+{"carril": "masticado", "autor": "claude",
+ "motivo": "Con el relay prendido, si el modem no contesto al quitar y quedan reenvios, se reintenta cada 5 minutos.",
+ "cambios": [{"archivo": "src/server/servidor_red.cpp",
+              "viejo": "    renovar_upnp_ = estaba_pendiente ? Instante::min() : con_upnp(config_red_) ? ahora + kRenovarUpnp : Instante::max();",
+              "nuevo": "    renovar_upnp_ = estaba_pendiente          ? Instante::min()\r\n                    : con_upnp(config_red_)   ? ahora + kRenovarUpnp\r\n                    : reenvios_upnp_.empty()  ? Instante::max()\r\n                                              : ahora + std::chrono::minutes(5);"}],
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_servidor_red.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"]}

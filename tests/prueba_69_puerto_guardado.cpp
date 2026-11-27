@@ -14,6 +14,7 @@
 #include "common/protocol/caminos.h"
 #include "common/niveles.h"
 #include "common/protocol/hostear.h"
+#include "common/red/red.h"
 #include "server/base.h"
 #include "server/crear.h"
 #include "server/mudanza.h"
@@ -82,4 +83,10 @@ TEST_CASE("PuertoGuardado69: sin puerto_de_la_config se respeta el pedido") {
   const std::uint16_t pedido = prueba::puerto_libre();
   REQUIRE(guardado != pedido);
   CHECK(puerto_al_escuchar(guardado, pedido, false) == pedido);
+}
+
+TEST_CASE("PuertoGuardado69: el puerto de la busqueda en la red local no se toma como guardado") {
+  const std::uint16_t pedido = prueba::puerto_libre();
+  REQUIRE(pedido != ventrik::red::kPuertoRedLocal);
+  CHECK(puerto_al_escuchar(ventrik::red::kPuertoRedLocal, pedido, true) == pedido);
 }

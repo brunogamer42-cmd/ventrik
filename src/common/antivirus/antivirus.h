@@ -202,6 +202,7 @@ struct Opciones {
   std::string motor_esperado;
   bool solo_base_oficial = true;
   std::function<bool()> cortar;
+  std::function<std::uint64_t()> ahora_ms;
 };
 
 class Antivirus {

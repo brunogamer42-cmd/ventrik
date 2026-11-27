@@ -1,0 +1,9 @@
+{"carril": "masticado", "autor": "claude",
+ "motivo": "actualizar_base usa un reloj inyectable (Opciones.ahora_ms) en vez del del sistema: las pruebas con la base real no vencen el 2026-12-08.",
+ "cambios": [{"archivo": "src/common/antivirus/antivirus.h",
+              "viejo": "  std::function<bool()> cortar;\r\n};\r\n\r\nclass Antivirus {",
+              "nuevo": "  std::function<bool()> cortar;\r\n  std::function<std::uint64_t()> ahora_ms;\r\n};\r\n\r\nclass Antivirus {"},
+             {"archivo": "src/common/antivirus/clamav.cpp",
+              "viejo": "  const std::uint64_t ahora_ms = ahora_en_ms_del_sistema();\r\n  const protocolo::BaseDeVirus bases[]",
+              "nuevo": "  const std::uint64_t ahora_ms = opciones.ahora_ms ? opciones.ahora_ms() : ahora_en_ms_del_sistema();\r\n  const protocolo::BaseDeVirus bases[]"}],
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_archivos.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"]}

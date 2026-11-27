@@ -1,0 +1,6 @@
+{"carril": "masticado", "autor": "claude",
+ "motivo": "El puerto guardado 7701 es el de la busqueda en la red local: no se usa para escuchar.",
+ "cambios": [{"archivo": "src/server/servidor_red.cpp",
+              "viejo": "  if (opciones_.puerto_de_la_config && config_red_.puerto >= 1024) {",
+              "nuevo": "  if (opciones_.puerto_de_la_config && config_red_.puerto >= 1024 && config_red_.puerto != red::kPuertoRedLocal) {"}],
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_69_puerto_guardado.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"]}

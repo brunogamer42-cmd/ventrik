@@ -684,7 +684,7 @@ Actualizacion actualizar_base(const Opciones& opciones, InformeDeActualizacion* 
   }
   bool alguno_movido = false;
   bool alguno_valido = false;
-  const std::uint64_t ahora_ms = ahora_en_ms_del_sistema();
+  const std::uint64_t ahora_ms = opciones.ahora_ms ? opciones.ahora_ms() : ahora_en_ms_del_sistema();
   const protocolo::BaseDeVirus bases[] = {protocolo::BaseDeVirus::principal, protocolo::BaseDeVirus::diaria,
                                           protocolo::BaseDeVirus::bytecode};
   for (const protocolo::BaseDeVirus b : bases) {
