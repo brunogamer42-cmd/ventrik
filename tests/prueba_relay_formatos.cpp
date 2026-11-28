@@ -111,6 +111,7 @@ TEST_CASE("El primer byte dice la clase de conexión y el saludo binario tiene 3
                                    : byte == 0xB1 ? ClaseDeSaludo::puente
                                    : byte == 0xB2 ? ClaseDeSaludo::datos
                                    : byte == 0xB3 ? ClaseDeSaludo::prueba
+                                   : byte == 0xB4 ? ClaseDeSaludo::comprobacion
                                                   : ClaseDeSaludo::invalido;
     CHECK(clase == esperada);
   }

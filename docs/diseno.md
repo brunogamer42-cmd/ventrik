@@ -1075,7 +1075,7 @@ Además de la búsqueda en la red local, el programa muestra una lista de servid
 - **Detalle:** al elegir un servidor se ven sus canales, reglas, acceso, nivel de seguridad y huella, antes de conectarse.
 - **También con CGNAT y contraseña:** Mumble solo lista servidores sin contraseña y accesibles desde todo internet. Acá un servidor detrás de CGNAT figura a través del relay, y uno con contraseña figura con su candado.
 - **Directorio oficial en una PC común:** lo hostea el creador del proyecto en su propia PC. Es un programa chico (incluido en el instalador del servidor) que corre junto a lo demás, sin servidor alquilado. Necesita IP pública con un puerto abierto (7702 TCP por ahora) y un nombre de DNS dinámico gratuito, para que los programas lo sigan encontrando aunque cambie la IP.
-- **No es una dependencia:** si el directorio está apagado, se pausan la lista pública, los enlaces cortos de invitación y el buzón de reportes (los reportes esperan en cada PC). Todo lo demás anda igual: los servidores guardados, la conexión por IP, la búsqueda en la red local y las invitaciones con enlace completo. El programa muestra la última copia de la lista que descargó, marcada con su fecha, y cuando el directorio vuelve, los servidores se anotan solos de nuevo.
+- **No es una dependencia:** si el directorio está apagado, se pausan la lista pública y el buzón de reportes (los reportes esperan en cada PC). Todo lo demás anda igual: los servidores guardados, la conexión por IP, la búsqueda en la red local, los códigos cortos (los traduce el relay) y las invitaciones con enlace completo. El programa muestra la última copia de la lista que descargó, marcada con su fecha, y cuando el directorio vuelve, los servidores se anotan solos de nuevo.
 - **Varios directorios:** cualquiera puede montar otro con el mismo programa, y el programa permite agregarlos. Nadie controla la lista entera.
 - **Seguridad del directorio:** el servidor se anota firmando con su clave, y el directorio comprueba que responde antes de listarlo, así nadie anota un servidor ajeno. Un servidor por relay no publica su IP. Hay límites contra servidores falsos en masa y contra nombres que imitan a otros. La huella la publica el directorio; si un conocido te pasó otra, vale la del conocido.
 
@@ -1143,7 +1143,7 @@ Inicio suma arriba las pestañas "Servidores | Amigos", con la cantidad de solic
   - un dígito de control.
 
   Se muestra como VK1-XXXX-… y se comparte copiando y pegando.
-- **Código corto opcional:** un código como K7Q2-9XPL, de un solo uso, que vence en 24 horas. Lo resuelve el directorio, igual que los enlaces cortos de invitación.
+- **Código corto opcional:** un código como K7Q2-9XPL, de un solo uso, que vence en 24 horas. Lo resuelve el relay, igual que los códigos cortos de invitación.
 - **"Cambiar la parte antispam":** el ID viejo deja de recibir solicitudes, y los amigos actuales no se enteran.
 - **Solicitudes:**
   - agregar a alguien pide que el otro acepte;
@@ -1600,8 +1600,8 @@ Para que Ventrik sea gratis y siga funcionando sin una empresa detrás, no puede
 | Descargas y actualizaciones | Instaladores y actualizaciones firmadas | Ninguno | Se publican en GitHub, gratis para proyectos públicos |
 | Firma de código | Que Windows no muestre el programa como peligroso | Ninguno | [SignPath Foundation](https://signpath.org/) firma gratis proyectos de código abierto y verifica que el .exe salga del código publicado |
 | Base de virus | Mantener ClamAV al día | Ninguno | Cada PC la baja de ClamAV; el servidor la comparte con sus usuarios si eso falla |
-| Directorio de la lista pública | Guardar la lista, la prueba desde internet, los enlaces cortos y el buzón de reportes | Ninguno: corre en la PC del creador del proyecto | Si está apagado, nada deja de conectar; y cualquiera puede montar otro |
-| Relay oficial | Servidores detrás de CGNAT o en XP y 7 | El más caro: crece con el uso | Límites, donaciones y relays de la comunidad |
+| Directorio de la lista pública | Guardar la lista, la prueba desde internet y el buzón de reportes | Ninguno: corre en la PC del creador del proyecto | Si está apagado, nada deja de conectar; y cualquiera puede montar otro |
+| Relay oficial | Servidores detrás de CGNAT o en XP y 7, y los códigos cortos | El más caro: crece con el uso | Límites, donaciones y relays de la comunidad |
 
 **Relay oficial con límites:**
 

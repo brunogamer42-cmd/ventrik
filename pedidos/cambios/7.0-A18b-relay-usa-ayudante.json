@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.0, A18b: la rama relay/ de leer_enlace usa leer_enlace_de_camino, como pide el pedido A18 (el combo la dejo repetida). El enlace de relay no cambia: lo cuidan las pruebas viejas de enlaces.",
+ "cambios": [
+  {
+   "archivo": "src/common/protocol/enlaces.cpp",
+   "viejo": "  if (empieza_con(resto, \"relay/\")) {\r\n    std::string_view datos = resto.substr(6);\r\n    auto bytes_opt = decodificar(datos);\r\n    if (!bytes_opt) {\r\n      return std::nullopt;\r\n    }\r\n    std::vector<std::uint8_t> bytes = std::move(*bytes_opt);\r\n    Lector lector(bytes);\r\n    if (lector.leer_u8() != kVersionDeEnlace) {\r\n      cifrado::borrar(bytes);\r\n      return std::nullopt;\r\n    }\r\n\r\n    EnlaceDeRelay relay;\r\n    leer_camino(lector, relay.camino);\r\n    auto huella_span = lector.leer_bytes(32);\r\n    if (huella_span.size() != 32) {\r\n      cifrado::borrar(bytes);\r\n      return std::nullopt;\r\n    }\r\n    std::copy(huella_span.begin(), huella_span.end(), std::begin(relay.huella));\r\n    if (!lector.terminado()) {\r\n      cifrado::borrar(bytes);\r\n      return std::nullopt;\r\n    }\r\n    if (!camino_aceptable(relay.camino, reglas)) {\r\n      cifrado::borrar(bytes);\r\n      return std::nullopt;\r\n    }\r\n    cifrado::borrar(bytes);\r\n    return relay;\r\n  }",
+   "nuevo": "  if (empieza_con(resto, \"relay/\")) {\r\n    auto leido = leer_enlace_de_camino(resto.substr(6), reglas);\r\n    if (!leido) {\r\n      return std::nullopt;\r\n    }\r\n    EnlaceDeRelay relay;\r\n    relay.camino = std::move(leido->first);\r\n    relay.huella = leido->second;\r\n    return relay;\r\n  }"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=EnlaceDe*,Los tres enlaces*,Los enlaces con formas raras*,Un enlace cortado en cualquier punto*,Un enlace sin camino*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

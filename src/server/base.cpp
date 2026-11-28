@@ -26,7 +26,7 @@ namespace {
 constexpr std::size_t kPedidosPorTanda = 64;
 constexpr std::chrono::hours kCadaCuantoLimpiar{1};
 constexpr std::chrono::minutes kCadaCuantoAsentar{1};
-constexpr int kVersionEsquema = 10;
+constexpr int kVersionEsquema = 11;
 constexpr int kMaximoFila = 64 * 1024;
 
 const char kAjustes[] =
@@ -99,7 +99,8 @@ const char kEsquema[] =
     "CREATE TABLE IF NOT EXISTS reenvios_upnp(puerto_externo INTEGER NOT NULL, udp INTEGER NOT NULL,"
     " ip_interna TEXT NOT NULL, puerto_interno INTEGER NOT NULL, vence INTEGER NOT NULL,"
     " PRIMARY KEY(puerto_externo, udp));"
-    "CREATE TABLE IF NOT EXISTS relays(orden INTEGER PRIMARY KEY, relay BLOB NOT NULL);";
+    "CREATE TABLE IF NOT EXISTS relays(orden INTEGER PRIMARY KEY, relay BLOB NOT NULL);"
+    "CREATE TABLE IF NOT EXISTS directorios(orden INTEGER PRIMARY KEY, directorio BLOB NOT NULL);";
 
 const char kParaEsteEquipo[] =
     "clave = ?1 AND (salvo IS NULL OR (salvo <> ?2 AND EXISTS (SELECT 1 FROM equipos"
@@ -311,7 +312,7 @@ std::unique_ptr<Base> Base::abrir(const std::wstring& archivo, const std::string
       sqlite3_db_config(abierta, SQLITE_DBCONFIG_ENABLE_VIEW, 0, nullptr) != SQLITE_OK ||
       guardada < 0 || guardada > kVersionEsquema || !ejecutar(abierta, kEsquema) ||
       (guardada == 1 && !ejecutar(abierta, kMigrarDe1)) || (guardada >= 1 && guardada < 5 && !ejecutar(abierta, kMigrarA5)) ||
-      (guardada >= 1 && guardada < 8 && !ejecutar(abierta, kMigrarA8)) || (guardada == 9 && !ejecutar(abierta, kMigrarA10)) || !ejecutar(abierta, "PRAGMA user_version=10")) {
+      (guardada >= 1 && guardada < 8 && !ejecutar(abierta, kMigrarA8)) || (guardada == 9 && !ejecutar(abierta, kMigrarA10)) || !ejecutar(abierta, "PRAGMA user_version=11")) {
     return nullptr;
   }
   Consulta general(abierta,

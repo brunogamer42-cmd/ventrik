@@ -33,7 +33,7 @@ inline std::vector<std::uint8_t> a_la(const std::vector<std::uint8_t>& bytes, st
     copiar(6);
   };
   copiar(4);
-  CHECK(lector.leer_u16() == 13);
+  CHECK(lector.leer_u16() == 14);
   escritor.escribir_u16(version);
   copiar(6);
   copiar_texto();
@@ -78,6 +78,7 @@ inline std::vector<std::uint8_t> a_la(const std::vector<std::uint8_t>& bytes, st
     copiar_texto();
   }
   CHECK(lector.leer_u8() == 0);
+  CHECK(lector.leer_u8() == 0);
   if (version >= 12) {
     escritor.escribir_u8(0);
   }
@@ -89,5 +90,14 @@ inline std::vector<std::uint8_t> a_la(const std::vector<std::uint8_t>& bytes, st
 inline std::vector<std::uint8_t> a_la_11(const std::vector<std::uint8_t>& bytes) { return a_la(bytes, 11); }
 
 inline std::vector<std::uint8_t> a_la_12(const std::vector<std::uint8_t>& bytes) { return a_la(bytes, 12); }
+
+inline std::vector<std::uint8_t> a_la_13(std::vector<std::uint8_t> bytes) {
+  REQUIRE(bytes.size() > 7);
+  CHECK(bytes[4] == 14);
+  CHECK(bytes.back() == 0);
+  bytes[4] = 13;
+  bytes.pop_back();
+  return bytes;
+}
 
 }

@@ -18,11 +18,12 @@ constexpr std::uint8_t kPrimerByteTls = 0x16;
 constexpr std::uint8_t kSaludoPuente = 0xB1;
 constexpr std::uint8_t kSaludoDatos = 0xB2;
 constexpr std::uint8_t kSaludoPrueba = 0xB3;
+constexpr std::uint8_t kSaludoComprobacion = 0xB4;
 constexpr std::uint8_t kVersionSaludo = 1;
 constexpr std::size_t kBytesSaludoBinario = 34;
 constexpr std::size_t kBytesValorDeSaludo = 32;
 
-enum class ClaseDeSaludo : std::uint8_t { tls, puente, datos, prueba, invalido };
+enum class ClaseDeSaludo : std::uint8_t { tls, puente, datos, prueba, invalido, comprobacion };
 
 struct SaludoBinario {
   ClaseDeSaludo clase = ClaseDeSaludo::invalido;

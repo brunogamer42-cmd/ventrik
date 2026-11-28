@@ -27,12 +27,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
            !guardados.por_voz && guardados.sensibilidad == ventrik::cliente::kSensibilidadPorDefecto &&
            guardados.silencio == 0 && guardados.volumen_microfono == ventrik::cliente::kVolumenPorDefecto &&
            guardados.volumen_salida == ventrik::cliente::kVolumenPorDefecto && guardados.ajustes.empty() &&
-           guardados.bajadas.empty() && guardados.relays.empty());
+           guardados.bajadas.empty() && guardados.relays.empty() && guardados.directorios.empty());
     return 0;
   }
   const std::vector<std::uint8_t> armado = ventrik::cliente::armar_guardados(guardados);
   exigir(guardados.relays.size() <= ventrik::protocolo::kMaximoRelays);
-  if (entrada[4] != 13) {
+  exigir(guardados.directorios.size() <= ventrik::protocolo::kMaximoDirectoriosAgregados);
+  if (entrada[4] != 14) {
     ventrik::cliente::Guardados de_nuevo;
     exigir(ventrik::cliente::leer_guardados(armado, de_nuevo) == ventrik::cliente::LecturaGuardados::leidos &&
            ventrik::cliente::armar_guardados(de_nuevo) == armado);

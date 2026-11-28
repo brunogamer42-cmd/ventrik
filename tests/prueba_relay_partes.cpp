@@ -2818,15 +2818,15 @@ TEST_CASE("Las consultas del relay: atender negocia el saludo sin cortar") {
     return rechazo->motivo;
   };
 
-  const auto& bien = saludo(1, marco_de_hola(11, 11));
+  const auto& bien = saludo(1, marco_de_hola(12, 12));
   const auto marcos = salida_de(bien);
   REQUIRE(marcos.back().tipo == static_cast<std::uint16_t>(TipoMensaje::bienvenida));
   const auto bienvenida = ventrik::protocolo::leer_bienvenida(marcos.back().cuerpo);
   REQUIRE(bienvenida);
-  CHECK(bienvenida->protocolo == 11);
+  CHECK(bienvenida->protocolo == 12);
   CHECK(bienvenida->funciones == 0);
 
-  CHECK(motivo_de(saludo(2, marco_de_hola(12, 12))) == MotivoRechazo::servidor_viejo);
+  CHECK(motivo_de(saludo(2, marco_de_hola(13, 13))) == MotivoRechazo::servidor_viejo);
   CHECK(motivo_de(saludo(3, marco_de_hola(1, 10))) == MotivoRechazo::programa_viejo);
   CHECK(motivo_de(saludo(4, marco_de_bytes(TipoMensaje::hola, {1, 2}))) == MotivoRechazo::saludo_invalido);
 }
@@ -2882,7 +2882,7 @@ TEST_CASE("Las consultas del relay: atender reparte entre programa y servidor") 
   CHECK(curiosa.conexion.cortada());
 
   auto& saludadora = servidor_a_mano(banco, 4, 0x92, ip_de_consultas(0x0A000201u, 5000));
-  ventrik::relay::atender(saludadora, marco_de_hola(11, 11), contexto, banco.t0);
+  ventrik::relay::atender(saludadora, marco_de_hola(12, 12), contexto, banco.t0);
   CHECK(saludadora.conexion.cortada());
   CHECK(salida_de(saludadora).empty());
 

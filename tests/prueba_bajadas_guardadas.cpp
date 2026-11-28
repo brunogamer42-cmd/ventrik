@@ -69,7 +69,7 @@ TEST_CASE("programa.dat versión 11 recuerda los archivos bajados, y uno de la 1
   REQUIRE(guardados.bajadas.size() == 3u);
   const auto bytes = armar_guardados(guardados);
   REQUIRE_FALSE(bytes.empty());
-  CHECK(bytes[4] == 13);
+  CHECK(bytes[4] == 14);
   Guardados leidos;
   REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
   CHECK(armar_guardados(leidos) == bytes);

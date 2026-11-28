@@ -22,6 +22,8 @@ ClaseDeSaludo clase_de_saludo(std::uint8_t primer_byte) {
       return ClaseDeSaludo::datos;
     case kSaludoPrueba:
       return ClaseDeSaludo::prueba;
+    case kSaludoComprobacion:
+      return ClaseDeSaludo::comprobacion;
     default:
       return ClaseDeSaludo::invalido;
   }
@@ -68,7 +70,8 @@ std::optional<SaludoBinario> leer_saludo(gsl::span<const std::uint8_t> datos) {
   }
 
   const auto clase = clase_de_saludo(primer_byte);
-  if ((clase == ClaseDeSaludo::tls || clase == ClaseDeSaludo::invalido) || version != kVersionSaludo) {
+  if ((clase == ClaseDeSaludo::tls || clase == ClaseDeSaludo::invalido || clase == ClaseDeSaludo::comprobacion) ||
+      version != kVersionSaludo) {
     return std::nullopt;
   }
 

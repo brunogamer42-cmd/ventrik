@@ -1,0 +1,38 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.0, arreglo de la revision de seguridad: las minusculas griegas, cirilicas y armenias que se ven como una letra latina pero en mayuscula pasan a otra (eta, ni, ipsilon, omega, ge, pe, signo blando, de komi y las armenias no, se, o) se cambian por su letra antes de pasar a mayusculas, para que un nombre como Bru(eta)o no se escape de la comparacion con Bruno.",
+ "cambios": [
+  {
+   "archivo": "src/common/plegado.cpp",
+   "viejo": "constexpr std::size_t kTotalLetrasParecidas = sizeof(kLetrasParecidas) / sizeof(kLetrasParecidas[0]);\r\n",
+   "nuevo": "constexpr LetraParecida kMinusculasParecidas[] = {\r\n    {0x03B7, 'N'}, {0x03BD, 'V'}, {0x03C5, 'U'}, {0x03C9, 'W'}, {0x0433, 'R'}, {0x043F, 'N'},\r\n    {0x044C, 'B'}, {0x0501, 'D'}, {0x0578, 'N'}, {0x057D, 'U'}, {0x0585, 'O'}};\r\n"
+  },
+  {
+   "archivo": "src/common/plegado.cpp",
+   "viejo": "wchar_t parecida(wchar_t valor) {\r\n",
+   "nuevo": "template <std::size_t N>\r\nwchar_t parecida(const LetraParecida (&tabla)[N], wchar_t valor) {\r\n"
+  },
+  {
+   "archivo": "src/common/plegado.cpp",
+   "viejo": "  const LetraParecida* fin = kLetrasParecidas + kTotalLetrasParecidas;\r\n  const auto encontrada = std::lower_bound(kLetrasParecidas, fin, codigo,\r\n",
+   "nuevo": "  const LetraParecida* fin = tabla + N;\r\n  const auto encontrada = std::lower_bound(tabla, fin, codigo,\r\n"
+  },
+  {
+   "archivo": "src/common/plegado.cpp",
+   "viejo": "    std::wstring plano = nombre_para_comparar(texto);\r\n",
+   "nuevo": "    std::wstring minusculas = a_utf16(texto);\r\n    for (wchar_t& letra : minusculas) letra = parecida(kMinusculasParecidas, letra);\r\n    std::wstring plano = nombre_para_comparar(a_utf8(minusculas));\r\n"
+  },
+  {
+   "archivo": "src/common/plegado.cpp",
+   "viejo": "        resultado.forma_de_letras.push_back(parecida(resultado.base[i]));\r\n",
+   "nuevo": "        resultado.forma_de_letras.push_back(parecida(kLetrasParecidas, resultado.base[i]));\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=Plegado*,Nombre*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

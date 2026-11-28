@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.0, A17: el tipo EnlaceDeDirectorio y su armar_enlace declarado; el variant Enlace suma la alternativa. Hoy Enlace se usa solo con get_if y holds_alternative.",
+ "cambios": [
+  {
+   "archivo": "src/common/protocol/caminos.h",
+   "viejo": "struct EnlaceCorto {\r\n  CodigoCorto codigo{};\r\n};\r\n",
+   "nuevo": "struct EnlaceCorto {\r\n  CodigoCorto codigo{};\r\n};\r\n\r\nstruct EnlaceDeDirectorio {\r\n  Camino camino;\r\n  cifrado::Huella::Bytes huella{};\r\n};\r\n"
+  },
+  {
+   "archivo": "src/common/protocol/caminos.h",
+   "viejo": "using Enlace = std::variant<EnlaceDeInvitacion, EnlaceDeRelay, EnlaceCorto>;",
+   "nuevo": "using Enlace = std::variant<EnlaceDeInvitacion, EnlaceDeRelay, EnlaceCorto, EnlaceDeDirectorio>;"
+  },
+  {
+   "archivo": "src/common/protocol/caminos.h",
+   "viejo": "std::string armar_enlace(const EnlaceCorto& enlace);",
+   "nuevo": "std::string armar_enlace(const EnlaceCorto& enlace);\r\nstd::string armar_enlace(const EnlaceDeDirectorio& enlace);"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=Los tres enlaces*,Los enlaces con formas raras*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

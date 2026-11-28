@@ -16,6 +16,7 @@
 #include "common/cifrado/secreto.h"
 #include "common/cifrado/sobre.h"
 #include "common/niveles.h"
+#include "common/protocol/directorio_config.h"
 #include "common/protocol/pedidos.h"
 #include "common/protocol/relay.h"
 #include "common/red/red.h"
@@ -39,6 +40,7 @@ constexpr std::size_t kMaximoGeneracionesSueltas = 10000;
 using ClaveDeUsuario = std::array<std::uint8_t, protocolo::kBytesClavePublica>;
 using Equipo = std::array<std::uint8_t, protocolo::kBytesEquipo>;
 using LecturaDeRed = std::optional<protocolo::ConfigDeRed>;
+using LecturaDeLista = std::optional<protocolo::ConfigDeLista>;
 using CuentaDeInvitaciones = std::optional<std::size_t>;
 
 struct UsuarioGuardado {
@@ -233,6 +235,8 @@ class Base {
   std::vector<HuellaLentaGuardada> huellas_lentas(std::uint64_t ahora_ms);
   LecturaDeRed leer_config_de_red();
   bool guardar_config_de_red(const protocolo::ConfigDeRed& config);
+  LecturaDeLista leer_config_de_lista();
+  bool guardar_config_de_lista(const protocolo::ConfigDeLista& config);
   std::vector<ReenvioUpnp> reenvios_upnp();
   bool anotar_reenvio_upnp(const ReenvioUpnp& reenvio);
   bool quitar_reenvio_upnp(std::uint16_t puerto_externo, bool udp);

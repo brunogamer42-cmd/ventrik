@@ -82,6 +82,10 @@ void probar_enlace(std::string_view texto, bool esta_pc) {
   } else if (const auto* relay = std::get_if<protocolo::EnlaceDeRelay>(&*enlace)) {
     exigir_camino(relay->camino, reglas);
     exigir_rearmado(*relay, reglas);
+  } else if (const auto* directorio = std::get_if<protocolo::EnlaceDeDirectorio>(&*enlace)) {
+    exigir_camino(directorio->camino, reglas);
+    exigir(protocolo::armar_enlace(*directorio).rfind("ventrik://directorio/", 0) == 0);
+    exigir_rearmado(*directorio, reglas);
   } else {
     const auto& corto = std::get<protocolo::EnlaceCorto>(*enlace);
     exigir(protocolo::leer_codigo_corto(protocolo::codigo_a_texto(corto.codigo)) == corto.codigo);

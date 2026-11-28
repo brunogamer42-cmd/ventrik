@@ -1,0 +1,23 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Paso 7.0, C5: forma() de la red local pasa a plegar(nombre).forma, asi marca tambien cirilico, griego, numeros por letras y L por I (diseno seccion 5).",
+  "cambios": [
+    {
+      "archivo": "src/client/red_local.cpp",
+      "viejo": "#include \"common/textos.h\"\r\n",
+      "nuevo": "#include \"common/plegado.h\"\r\n#include \"common/textos.h\"\r\n"
+    },
+    {
+      "archivo": "src/client/red_local.cpp",
+      "viejo": "std::wstring forma(std::string_view nombre) {\r\n  if (nombre.empty()) {\r\n    return {};\r\n  }\r\n  const std::wstring texto = nombre_para_comparar(nombre);\r\n  if (texto.empty()) {\r\n    return {};\r\n  }\r\n  std::vector<WORD> tipos(texto.size());\r\n  if (GetStringTypeW(CT_CTYPE1, texto.data(), static_cast<int>(texto.size()), tipos.data()) == 0) {\r\n    return {};\r\n  }\r\n  std::wstring limpia;\r\n  for (std::size_t i = 0; i < texto.size(); ++i) {\r\n    if ((tipos[i] & (C1_ALPHA | C1_DIGIT)) != 0) {\r\n      limpia.push_back(texto[i]);\r\n    }\r\n  }\r\n  return limpia;\r\n}\r\n",
+      "nuevo": "std::wstring forma(std::string_view nombre) { return plegar(nombre).forma; }\r\n"
+    }
+  ],
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=RedLocal*,Red local*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ]
+}

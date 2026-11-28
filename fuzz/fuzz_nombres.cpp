@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/plegado.h"
 #include "common/texto.h"
 #include "common/utf.h"
 
@@ -105,6 +106,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
     const std::wstring comparable = ventrik::nombre_para_comparar(texto);
     exigir(!comparable.empty());
     exigir(ventrik::nombre_para_comparar(ventrik::a_utf8(comparable)) == comparable);
+  }
+  const ventrik::Plegado plegado = ventrik::plegar(texto);
+  exigir(plegado.forma.size() == plegado.forma_de_letras.size());
+  exigir(plegado.forma_de_letras.size() <= plegado.base.size());
+  if (!plegado.forma.empty()) {
+    exigir(ventrik::parecido(plegado, plegado) == ventrik::Parecido::iguales);
+    exigir(ventrik::parecido(plegado, ventrik::Plegado{}) == ventrik::Parecido::distintos);
+  }
+  if (!ventrik::es_utf8_valido(texto) || texto.size() > ventrik::kMaximoBytesPlegado) {
+    exigir(plegado.busqueda.empty() && plegado.base.empty());
   }
   return 0;
 }

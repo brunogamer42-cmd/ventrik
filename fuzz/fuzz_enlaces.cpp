@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include <gsl/gsl>
@@ -34,6 +35,9 @@ protocolo::ReglasDeEnlace reglas_de(bool con_redes) {
 void probar_invitacion(std::string_view texto, bool con_redes) {
   const protocolo::ReglasDeEnlace reglas = reglas_de(con_redes);
   const cliente::InvitacionLeida leida = cliente::leer_invitacion(texto, reglas);
+  if (const auto otro = protocolo::leer_enlace(texto, reglas); otro && std::holds_alternative<protocolo::EnlaceDeDirectorio>(*otro)) {
+    exigir(leida.lectura == cliente::LecturaDeInvitacion::ilegible);
+  }
   switch (leida.lectura) {
     case cliente::LecturaDeInvitacion::vacia:
     case cliente::LecturaDeInvitacion::ilegible:

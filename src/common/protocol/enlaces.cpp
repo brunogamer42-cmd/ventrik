@@ -1,6 +1,7 @@
 #include "common/protocol/caminos.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "common/cifrado/base32.h"
 #include "common/cifrado/secreto.h"
@@ -106,6 +107,57 @@ static bool camino_aceptable(const Camino& camino, const ReglasDeEnlace& reglas)
   return true;
 }
 
+static std::string armar_enlace_de_camino(const char* clase, const Camino& camino,
+                                          const cifrado::Huella::Bytes& huella) {
+  Escritor escritor;
+  escritor.escribir_u8(kVersionDeEnlace);
+  escribir_camino(escritor, camino);
+  escritor.escribir_bytes(gsl::span<const std::uint8_t>(huella.data(), huella.size()));
+  if (!escritor.ok()) {
+    return std::string();
+  }
+  std::vector<std::uint8_t> bytes = std::move(escritor).soltar();
+  std::string texto = std::string("ventrik://") + clase + "/" + cifrado::a_base32(bytes, false);
+  cifrado::borrar(bytes);
+  if (texto.size() > kMaximoLargoDeEnlace) {
+    return std::string();
+  }
+  return texto;
+}
+
+static std::optional<std::pair<Camino, cifrado::Huella::Bytes>> leer_enlace_de_camino(
+    std::string_view datos, const ReglasDeEnlace& reglas) {
+  auto bytes_opt = decodificar(datos);
+  if (!bytes_opt) {
+    return std::nullopt;
+  }
+  std::vector<std::uint8_t> bytes = std::move(*bytes_opt);
+  Lector lector(bytes);
+  if (lector.leer_u8() != kVersionDeEnlace) {
+    cifrado::borrar(bytes);
+    return std::nullopt;
+  }
+  Camino camino;
+  leer_camino(lector, camino);
+  auto huella_span = lector.leer_bytes(32);
+  if (huella_span.size() != 32) {
+    cifrado::borrar(bytes);
+    return std::nullopt;
+  }
+  cifrado::Huella::Bytes huella{};
+  std::copy(huella_span.begin(), huella_span.end(), huella.begin());
+  if (!lector.terminado()) {
+    cifrado::borrar(bytes);
+    return std::nullopt;
+  }
+  if (!camino_aceptable(camino, reglas)) {
+    cifrado::borrar(bytes);
+    return std::nullopt;
+  }
+  cifrado::borrar(bytes);
+  return std::make_pair(camino, huella);
+}
+
 std::string codigo_a_texto(const CodigoCorto& codigo) {
   for (std::size_t i = 0; i < kLetrasCodigoCorto; ++i) {
     if (!es_letra_del_alfabeto_mayuscula(static_cast<char>(codigo[i]))) {
@@ -206,20 +258,11 @@ std::string armar_enlace(const EnlaceDeInvitacion& enlace) {
 }
 
 std::string armar_enlace(const EnlaceDeRelay& enlace) {
-  Escritor escritor;
-  escritor.escribir_u8(kVersionDeEnlace);
-  escribir_camino(escritor, enlace.camino);
-  escritor.escribir_bytes(gsl::span<const std::uint8_t>(enlace.huella.data(), enlace.huella.size()));
-  if (!escritor.ok()) {
-    return std::string();
-  }
-  std::vector<std::uint8_t> bytes = std::move(escritor).soltar();
-  std::string texto = std::string("ventrik://") + std::string("relay/") + cifrado::a_base32(bytes, false);
-  cifrado::borrar(bytes);
-  if (texto.size() > kMaximoLargoDeEnlace) {
-    return std::string();
-  }
-  return texto;
+  return armar_enlace_de_camino("relay", enlace.camino, enlace.huella);
+}
+
+std::string armar_enlace(const EnlaceDeDirectorio& enlace) {
+  return armar_enlace_de_camino("directorio", enlace.camino, enlace.huella);
 }
 
 std::string armar_enlace(const EnlaceCorto& enlace) {
@@ -253,6 +296,17 @@ std::optional<Enlace> leer_enlace(std::string_view texto, const ReglasDeEnlace& 
   std::string_view resto = texto.substr(10);
   if (!resto.empty() && resto.back() == '/') {
     resto = resto.substr(0, resto.size() - 1);
+  }
+
+  if (empieza_con(resto, "directorio/")) {
+    auto leido = leer_enlace_de_camino(resto.substr(11), reglas);
+    if (!leido) {
+      return std::nullopt;
+    }
+    EnlaceDeDirectorio enlace;
+    enlace.camino = std::move(leido->first);
+    enlace.huella = leido->second;
+    return Enlace(std::move(enlace));
   }
 
   if (empieza_con(resto, "invitar/")) {
@@ -307,35 +361,13 @@ std::optional<Enlace> leer_enlace(std::string_view texto, const ReglasDeEnlace& 
   }
 
   if (empieza_con(resto, "relay/")) {
-    std::string_view datos = resto.substr(6);
-    auto bytes_opt = decodificar(datos);
-    if (!bytes_opt) {
+    auto leido = leer_enlace_de_camino(resto.substr(6), reglas);
+    if (!leido) {
       return std::nullopt;
     }
-    std::vector<std::uint8_t> bytes = std::move(*bytes_opt);
-    Lector lector(bytes);
-    if (lector.leer_u8() != kVersionDeEnlace) {
-      cifrado::borrar(bytes);
-      return std::nullopt;
-    }
-
     EnlaceDeRelay relay;
-    leer_camino(lector, relay.camino);
-    auto huella_span = lector.leer_bytes(32);
-    if (huella_span.size() != 32) {
-      cifrado::borrar(bytes);
-      return std::nullopt;
-    }
-    std::copy(huella_span.begin(), huella_span.end(), std::begin(relay.huella));
-    if (!lector.terminado()) {
-      cifrado::borrar(bytes);
-      return std::nullopt;
-    }
-    if (!camino_aceptable(relay.camino, reglas)) {
-      cifrado::borrar(bytes);
-      return std::nullopt;
-    }
-    cifrado::borrar(bytes);
+    relay.camino = std::move(leido->first);
+    relay.huella = leido->second;
     return relay;
   }
 

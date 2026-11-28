@@ -16,6 +16,7 @@
 #include "common/archivos.h"
 #include "common/cifrado/inicio.h"
 #include "common/cifrado/sobre.h"
+#include "common/protocol/directorio_config.h"
 #include "common/texto.h"
 #include "server/base.h"
 
@@ -241,6 +242,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
   if (const auto red = base->leer_config_de_red()) {
     exigir(ventrik::protocolo::es_config_de_red_valida(*red));
     base->guardar_config_de_red(*red);
+  }
+  if (const auto lista = base->leer_config_de_lista()) {
+    exigir(ventrik::protocolo::es_config_de_lista_valida(*lista));
+    if (base->guardar_config_de_lista(*lista)) {
+      const auto otra = base->leer_config_de_lista();
+      exigir(otra && otra->directorios.size() == lista->directorios.size());
+    }
   }
   const auto invitaciones = base->invitaciones(kAhora);
   exigir(invitaciones.size() <= ventrik::protocolo::kMaximoInvitaciones);

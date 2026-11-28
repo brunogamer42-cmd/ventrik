@@ -1,0 +1,33 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Paso 7.0, A2: el primer byte 0xB4 es la clase de saludo 'comprobacion' (la comprobacion del directorio, 66 bytes). armar_saludo no se toca: su default ya devuelve ceros. leer_saludo rechaza 0xB4: la comprobacion mide 66 bytes y nunca es un saludo de relay de 34.",
+  "cambios": [
+    {
+      "archivo": "src/common/protocol/relay.h",
+      "viejo": "constexpr std::uint8_t kSaludoPrueba = 0xB3;",
+      "nuevo": "constexpr std::uint8_t kSaludoPrueba = 0xB3;\r\nconstexpr std::uint8_t kSaludoComprobacion = 0xB4;"
+    },
+    {
+      "archivo": "src/common/protocol/relay.h",
+      "viejo": "enum class ClaseDeSaludo : std::uint8_t { tls, puente, datos, prueba, invalido };",
+      "nuevo": "enum class ClaseDeSaludo : std::uint8_t { tls, puente, datos, prueba, invalido, comprobacion };"
+    },
+    {
+      "archivo": "src/common/protocol/relay.cpp",
+      "viejo": "    case kSaludoPrueba:\r\n      return ClaseDeSaludo::prueba;\r\n",
+      "nuevo": "    case kSaludoPrueba:\r\n      return ClaseDeSaludo::prueba;\r\n    case kSaludoComprobacion:\r\n      return ClaseDeSaludo::comprobacion;\r\n"
+    },
+    {
+      "archivo": "src/common/protocol/relay.cpp",
+      "viejo": "  if ((clase == ClaseDeSaludo::tls || clase == ClaseDeSaludo::invalido) || version != kVersionSaludo) {",
+      "nuevo": "  if ((clase == ClaseDeSaludo::tls || clase == ClaseDeSaludo::invalido || clase == ClaseDeSaludo::comprobacion) ||\r\n      version != kVersionSaludo) {"
+    }
+  ],
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=ClaseDeSaludoComprobacion*,El primer byte dice la clase*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ]
+}

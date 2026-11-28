@@ -16,6 +16,7 @@ namespace ventrik::red {
 constexpr std::uint16_t kPuertoPredeterminado = 7700;
 constexpr std::uint16_t kPuertoRedLocal = 7701;
 constexpr std::uint16_t kPuertoRelay = 7703;
+constexpr std::uint16_t kPuertoDirectorio = 7702;
 
 enum class Familia : std::uint8_t { ipv4 = 4, ipv6 = 6 };
 

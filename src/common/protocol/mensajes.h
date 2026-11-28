@@ -112,6 +112,17 @@ enum class TipoMensaje : std::uint16_t {
   relay_buscar_codigo = 109,
   relay_codigo = 110,
   relay_negado = 111,
+  directorio_anotar = 112,
+  directorio_anotado = 113,
+  directorio_baja = 114,
+  directorio_pedir_lista = 115,
+  directorio_parte_de_lista = 116,
+  directorio_sin_cambios = 117,
+  directorio_mandar_reporte = 118,
+  directorio_reporte_recibido = 119,
+  directorio_consultar_reportes = 120,
+  directorio_estado_de_reportes = 121,
+  directorio_negado = 122,
 };
 
 using Funciones = std::uint64_t;

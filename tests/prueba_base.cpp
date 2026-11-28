@@ -408,7 +408,7 @@ TEST_CASE("Una base de una versión futura o que no es una base no se abre") {
       archivo, gsl::make_span(reinterpret_cast<const std::uint8_t*>(basura.data()), basura.size())));
   CHECK_FALSE(Base::abrir(archivo, "General"));
   REQUIRE(DeleteFileW(archivo.c_str()));
-  armar_base(archivo, "PRAGMA user_version=11");
+  armar_base(archivo, "PRAGMA user_version=12");
   CHECK_FALSE(Base::abrir(archivo, "General"));
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM sqlite_master") == 0);
   CHECK(DeleteFileW(archivo.c_str()));
@@ -558,7 +558,7 @@ TEST_CASE("Las identidades se guardan, se renombran y las que no vuelven en 180 
   }
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM equipos") == 0);
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM usuarios") == 0);
-  CHECK(leer_numero(archivo, "PRAGMA user_version") == 10);
+  CHECK(leer_numero(archivo, "PRAGMA user_version") == 11);
   for (const auto* final : {L"", L"-wal", L"-shm"}) {
     DeleteFileW((archivo + final).c_str());
   }
@@ -708,7 +708,7 @@ TEST_CASE("Una base de la versión 2 pasa sola a la 5 y suma las tablas de ident
     CHECK(base->canales().size() == 2);
     CHECK(base->usuarios(1800000000000ull)->empty());
   }
-  CHECK(leer_numero(archivo, "PRAGMA user_version") == 10);
+  CHECK(leer_numero(archivo, "PRAGMA user_version") == 11);
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('mensajes') WHERE name = 'sellado'") == 1);
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('usuarios', 'equipos', 'textos', 'avisos', 'seguridad')") == 5);
   for (const auto* final : {L"", L"-wal", L"-shm"}) {
@@ -734,7 +734,7 @@ TEST_CASE("Una base de la versión 4 pasa a la 5: sus mensajes se siguen leyendo
     REQUIRE(base->cifrar_historial(true));
     CHECK(base->historial({kCanalGeneral, 0}, 65536).mensajes.at(0).texto == "de antes");
   }
-  CHECK(leer_numero(archivo, "PRAGMA user_version") == 10);
+  CHECK(leer_numero(archivo, "PRAGMA user_version") == 11);
   CHECK_FALSE(en_el_disco(archivo, "de antes"));
   borrar_base(archivo);
 }
@@ -1219,7 +1219,7 @@ TEST_CASE("Una base de la versión 6 pasa a la 7 y suma las tablas de las llaves
     CHECK(base->llaves()->empty());
     REQUIRE(base->guardar_llaves({ana.clave, 3, {}}));
   }
-  CHECK(leer_numero(archivo, "PRAGMA user_version") == 10);
+  CHECK(leer_numero(archivo, "PRAGMA user_version") == 11);
   CHECK(leer_numero(archivo, "SELECT generacion FROM generaciones") == 3);
   borrar_base(archivo);
 }
@@ -1383,7 +1383,7 @@ TEST_CASE("Una base de la versión 7 pasa a la 8 con la tabla de archivos y la c
     REQUIRE(base);
     CHECK(base->historial({kCanalGeneral, 0}, 65536).mensajes.at(0).texto == "de la siete");
   }
-  CHECK(leer_numero(archivo, "PRAGMA user_version") == 10);
+  CHECK(leer_numero(archivo, "PRAGMA user_version") == 11);
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('mensajes') WHERE name = 'archivo'") == 1);
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('archivos', 'archivos_por_autor',"
                              " 'archivos_por_estado')") == 3);
@@ -1391,7 +1391,7 @@ TEST_CASE("Una base de la versión 7 pasa a la 8 con la tabla de archivos y la c
     auto base = Base::abrir(archivo, "General");
     REQUIRE(base);
   }
-  CHECK(leer_numero(archivo, "PRAGMA user_version") == 10);
+  CHECK(leer_numero(archivo, "PRAGMA user_version") == 11);
   borrar_base(archivo);
 }
 
@@ -1495,7 +1495,7 @@ TEST_CASE("Base esquema 10: una base 9 se migra con la huella lenta y su relay e
   const std::wstring archivo = archivo_temporal();
   borrar_base(archivo);
   REQUIRE(Base::abrir(archivo, "General"));
-  CHECK(leer_numero(archivo, "PRAGMA user_version") == 10);
+  CHECK(leer_numero(archivo, "PRAGMA user_version") == 11);
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('invitaciones')") == 14);
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('invitaciones')"
                              " WHERE name IN ('huella_lenta', 'prueba_lenta') AND type = 'BLOB' AND pk = 0") == 2);
@@ -1514,7 +1514,7 @@ TEST_CASE("Base esquema 10: una base 9 se migra con la huella lenta y su relay e
     REQUIRE(base);
     CHECK(base->invitaciones_activas(5) == 1);
   }
-  CHECK(leer_numero(archivo, "PRAGMA user_version") == 10);
+  CHECK(leer_numero(archivo, "PRAGMA user_version") == 11);
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('invitaciones')") == 14);
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM invitaciones WHERE huella_lenta IS NULL AND prueba_lenta IS NULL") == 1);
   CHECK(leer_numero(archivo, "SELECT COUNT(*) FROM invitaciones WHERE secreto = zeroblob(32) AND creada = 1234"
@@ -1524,6 +1524,6 @@ TEST_CASE("Base esquema 10: una base 9 se migra con la huella lenta y su relay e
     REQUIRE(base);
     CHECK(base->invitaciones_activas(5) == 1);
   }
-  CHECK(leer_numero(archivo, "PRAGMA user_version") == 10);
+  CHECK(leer_numero(archivo, "PRAGMA user_version") == 11);
   borrar_base(archivo);
 }

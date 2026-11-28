@@ -539,6 +539,30 @@ TEST_CASE("Red local: el nombre de fabrica de cualquier idioma no marca como fal
   CHECK_FALSE(lista[1].parece_falso);
 }
 
+TEST_CASE("RedLocalMarcaNombreConLetraCirilica") {
+  std::vector<ventrik::cliente::ServidorGuardado> guardados(1);
+  guardados[0].direccion = Direccion{0xC0A8010A, 7700};
+  guardados[0].huella.fill(1);
+  guardados[0].nombre_servidor = "Escuadr\xC3\xB3n";
+  std::vector<ventrik::cliente::Encontrado> lista = {
+      encontrado(0xC0A80114, 2, "\xD0\x95" "scuadr\xC3\xB3n"), encontrado(0xC0A80115, 3, "Otro nombre")};
+  ventrik::cliente::marcar(lista, guardados);
+  CHECK(lista[0].parece_falso);
+  CHECK_FALSE(lista[1].parece_falso);
+}
+
+TEST_CASE("RedLocalMarcaNombreConCeroPorO") {
+  std::vector<ventrik::cliente::ServidorGuardado> guardados(1);
+  guardados[0].direccion = Direccion{0xC0A8010A, 7700};
+  guardados[0].huella.fill(1);
+  guardados[0].nombre_servidor = "Sala de Bruno";
+  std::vector<ventrik::cliente::Encontrado> lista = {encontrado(0xC0A80114, 2, "Sala de Brun0"),
+                                                     encontrado(0xC0A80115, 3, "Sala de Bruna")};
+  ventrik::cliente::marcar(lista, guardados);
+  CHECK(lista[0].parece_falso);
+  CHECK_FALSE(lista[1].parece_falso);
+}
+
 TEST_CASE("Red local: la difusion se pregunta solo en placas de la red local") {
   const std::vector<ventrik::red::Placa> placas = {
       placa_con({Subred{Direccion{0x08080808, 0}, 24}, Subred{Direccion{0xC0A8010A, 0}, 24}})};

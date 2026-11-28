@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.0 fila B2: Base declara leer_config_de_lista y guardar_config_de_lista (la definicion va en base_lista.cpp, fila B3). Depende de directorio_config.h (fila A19).",
+ "cambios": [
+  {
+   "archivo": "src/server/base.h",
+   "viejo": "#include \"common/protocol/pedidos.h\"",
+   "nuevo": "#include \"common/protocol/directorio_config.h\"\r\n#include \"common/protocol/pedidos.h\""
+  },
+  {
+   "archivo": "src/server/base.h",
+   "viejo": "using LecturaDeRed = std::optional<protocolo::ConfigDeRed>;",
+   "nuevo": "using LecturaDeRed = std::optional<protocolo::ConfigDeRed>;\r\nusing LecturaDeLista = std::optional<protocolo::ConfigDeLista>;"
+  },
+  {
+   "archivo": "src/server/base.h",
+   "viejo": "  bool guardar_config_de_red(const protocolo::ConfigDeRed& config);",
+   "nuevo": "  bool guardar_config_de_red(const protocolo::ConfigDeRed& config);\r\n  LecturaDeLista leer_config_de_lista();\r\n  bool guardar_config_de_lista(const protocolo::ConfigDeLista& config);"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_base_red.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

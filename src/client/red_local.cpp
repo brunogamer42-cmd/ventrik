@@ -3,32 +3,14 @@
 #include <algorithm>
 #include <utility>
 #include "common/texto.h"
+#include "common/plegado.h"
 #include "common/textos.h"
 
 namespace ventrik::cliente {
 
 namespace {
 
-std::wstring forma(std::string_view nombre) {
-  if (nombre.empty()) {
-    return {};
-  }
-  const std::wstring texto = nombre_para_comparar(nombre);
-  if (texto.empty()) {
-    return {};
-  }
-  std::vector<WORD> tipos(texto.size());
-  if (GetStringTypeW(CT_CTYPE1, texto.data(), static_cast<int>(texto.size()), tipos.data()) == 0) {
-    return {};
-  }
-  std::wstring limpia;
-  for (std::size_t i = 0; i < texto.size(); ++i) {
-    if ((tipos[i] & (C1_ALPHA | C1_DIGIT)) != 0) {
-      limpia.push_back(texto[i]);
-    }
-  }
-  return limpia;
-}
+std::wstring forma(std::string_view nombre) { return plegar(nombre).forma; }
 
 }
 

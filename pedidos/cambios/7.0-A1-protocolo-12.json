@@ -1,0 +1,38 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.0, A1: version 0.8.0, protocolo 12, los mensajes 112 a 122 del directorio y el puerto 7702. Las pruebas de prueba_conexion.cpp y prueba_relay_partes.cpp ya estan en 11/12.",
+ "cambios": [
+  {
+   "archivo": "src/common/version.h",
+   "viejo": "constexpr VersionPrograma kVersionPrograma{0, 7, 0};",
+   "nuevo": "constexpr VersionPrograma kVersionPrograma{0, 8, 0};"
+  },
+  {
+   "archivo": "src/common/version.h",
+   "viejo": "constexpr std::uint16_t kProtocoloMinimo = 11;\r\nconstexpr std::uint16_t kProtocoloMaximo = 11;",
+   "nuevo": "constexpr std::uint16_t kProtocoloMinimo = 12;\r\nconstexpr std::uint16_t kProtocoloMaximo = 12;"
+  },
+  {
+   "archivo": "src/common/version.h",
+   "viejo": "    {0, 7, 0},\r\n};",
+   "nuevo": "    {0, 7, 0},\r\n    {0, 8, 0},\r\n};"
+  },
+  {
+   "archivo": "src/common/protocol/mensajes.h",
+   "viejo": "  relay_negado = 111,\r\n};",
+   "nuevo": "  relay_negado = 111,\r\n  directorio_anotar = 112,\r\n  directorio_anotado = 113,\r\n  directorio_baja = 114,\r\n  directorio_pedir_lista = 115,\r\n  directorio_parte_de_lista = 116,\r\n  directorio_sin_cambios = 117,\r\n  directorio_mandar_reporte = 118,\r\n  directorio_reporte_recibido = 119,\r\n  directorio_consultar_reportes = 120,\r\n  directorio_estado_de_reportes = 121,\r\n  directorio_negado = 122,\r\n};"
+  },
+  {
+   "archivo": "src/common/red/red.h",
+   "viejo": "constexpr std::uint16_t kPuertoRelay = 7703;",
+   "nuevo": "constexpr std::uint16_t kPuertoRelay = 7703;\r\nconstexpr std::uint16_t kPuertoDirectorio = 7702;"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=El protocolo 11 contra el 12*,Las consultas del relay: atender negocia*,Las consultas del relay: atender reparte*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

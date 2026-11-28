@@ -193,35 +193,36 @@ TEST_CASE("Una base 8 de verdad pasa a la 9 con las tablas de red y conserva tod
     CHECK(base->texto_guardado("nombre") == "Casa de Ana");
     CHECK(base->retencion() == Retencion::dias_30);
   }
-  CHECK(numero(archivo, "PRAGMA user_version") == 10);
+  CHECK(numero(archivo, "PRAGMA user_version") == 11);
   CHECK(numero(archivo, kTablasDeRed) == 5);
   {
     auto base = Base::abrir(archivo, "General");
     REQUIRE(base);
     CHECK(base->historial({kCanalGeneral, 0}, 65536).mensajes.size() == 1);
   }
-  CHECK(numero(archivo, "PRAGMA user_version") == 10);
+  CHECK(numero(archivo, "PRAGMA user_version") == 11);
   borrar_base_de_prueba(archivo);
 }
 
-TEST_CASE("Una base nueva nace en la 10 con las tablas de red, y una de la 11 no se abre") {
+TEST_CASE("Una base nueva nace en la 11 con las tablas de red y una de la 12 no se abre") {
   const std::wstring archivo = archivo_de_prueba(L"nueva");
   borrar_base_de_prueba(archivo);
   {
     auto base = Base::abrir(archivo, "General");
     REQUIRE(base);
   }
-  CHECK(numero(archivo, "PRAGMA user_version") == 10);
+  CHECK(numero(archivo, "PRAGMA user_version") == 11);
   CHECK(numero(archivo, kTablasDeRed) == 5);
   CHECK(numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('invitaciones')") == 14);
   CHECK(numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('usos_de_invitaciones')") == 3);
   CHECK(numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('reenvios_upnp')") == 5);
   CHECK(numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('relays')") == 2);
+  CHECK(numero(archivo, "SELECT COUNT(*) FROM pragma_table_info('directorios')") == 2);
   CHECK(numero(archivo, "SELECT COUNT(*) FROM pragma_index_list('invitaciones') WHERE \"unique\" = 1") == 2);
   CHECK(numero(archivo, "SELECT COUNT(*) FROM pragma_index_list('reenvios_upnp') WHERE origin = 'pk'") == 1);
-  correr_sql(archivo, "PRAGMA user_version=11;");
+  correr_sql(archivo, "PRAGMA user_version=12;");
   CHECK_FALSE(Base::abrir(archivo, "General"));
-  CHECK(numero(archivo, "PRAGMA user_version") == 11);
+  CHECK(numero(archivo, "PRAGMA user_version") == 12);
   borrar_base_de_prueba(archivo);
 }
 

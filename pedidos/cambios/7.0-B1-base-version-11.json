@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.0 fila B1: la base del servidor pasa a la version 11 con la tabla directorios (hasta 8 directorios de terceros, un blob de relay por fila). Una base 12 no abre. Sin ALTER: la tabla nueva va en kEsquema que corre con IF NOT EXISTS.",
+ "cambios": [
+  {
+   "archivo": "src/server/base.cpp",
+   "viejo": "constexpr int kVersionEsquema = 10;",
+   "nuevo": "constexpr int kVersionEsquema = 11;"
+  },
+  {
+   "archivo": "src/server/base.cpp",
+   "viejo": "relay BLOB NOT NULL);\";",
+   "nuevo": "relay BLOB NOT NULL);\"\r\n    \"CREATE TABLE IF NOT EXISTS directorios(orden INTEGER PRIMARY KEY, directorio BLOB NOT NULL);\";"
+  },
+  {
+   "archivo": "src/server/base.cpp",
+   "viejo": "!ejecutar(abierta, \"PRAGMA user_version=10\")",
+   "nuevo": "!ejecutar(abierta, \"PRAGMA user_version=11\")"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_base.cpp,*prueba_base_red.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

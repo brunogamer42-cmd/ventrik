@@ -1,0 +1,73 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.0 fila B4: programa.dat pasa a la version 14 con hasta 8 directorios agregados (RelayConocido) despues de los relays, y dos ajustes nuevos: directorio_oficial=100 y directorio_oficial_local=101. Un archivo 13 se lee sin directorios; uno 15 da version_nueva. Depende de directorio.h (fila A3a).",
+ "cambios": [
+  {
+   "archivo": "src/client/guardados.h",
+   "viejo": "#include \"common/protocol/caminos.h\"",
+   "nuevo": "#include \"common/protocol/caminos.h\"\r\n#include \"common/protocol/directorio.h\""
+  },
+  {
+   "archivo": "src/client/guardados.h",
+   "viejo": "constexpr std::uint8_t kBuscarRedLocalDeFabrica = 0;",
+   "nuevo": "constexpr std::uint8_t kBuscarRedLocalDeFabrica = 0;\r\nconstexpr std::uint8_t kDirectorioOficialDeFabrica = 1;\r\nconstexpr std::uint8_t kDirectorioOficialLocalDeFabrica = 0;"
+  },
+  {
+   "archivo": "src/client/guardados.h",
+   "viejo": "  invitar_temporal = 99\r\n};",
+   "nuevo": "  invitar_temporal = 99,\r\n  directorio_oficial = 100,\r\n  directorio_oficial_local = 101\r\n};"
+  },
+  {
+   "archivo": "src/client/guardados.h",
+   "viejo": "  std::vector<protocolo::RelayConocido> relays;\r\n};",
+   "nuevo": "  std::vector<protocolo::RelayConocido> relays;\r\n  std::vector<protocolo::RelayConocido> directorios;\r\n};"
+  },
+  {
+   "archivo": "src/client/guardados.cpp",
+   "viejo": "constexpr std::uint16_t kVersion = 13;",
+   "nuevo": "constexpr std::uint16_t kVersion = 14;"
+  },
+  {
+   "archivo": "src/client/guardados.cpp",
+   "viejo": "constexpr std::uint16_t kVersionConNombreDelServidor = 13;",
+   "nuevo": "constexpr std::uint16_t kVersionConNombreDelServidor = 13;\r\nconstexpr std::uint16_t kVersionConDirectorios = 14;\r\nstatic_assert(protocolo::kMaximoDirectoriosAgregados == protocolo::kMaximoRelays);"
+  },
+  {
+   "archivo": "src/client/guardados.cpp",
+   "viejo": "1 + protocolo::kMaximoRelays * kRelay);",
+   "nuevo": "1 + protocolo::kMaximoRelays * kRelay + 1 + protocolo::kMaximoDirectoriosAgregados * kRelay);"
+  },
+  {
+   "archivo": "src/client/guardados.cpp",
+   "viejo": "constexpr std::array<MaximoDeAjuste, 30> kMaximos = {",
+   "nuevo": "constexpr std::array<MaximoDeAjuste, 32> kMaximos = {"
+  },
+  {
+   "archivo": "src/client/guardados.cpp",
+   "viejo": "{Ajuste::buscar_red_local_al_abrir, 1, 0}}};",
+   "nuevo": "{Ajuste::buscar_red_local_al_abrir, 1, 0},\r\n     {Ajuste::directorio_oficial, 1, 0},\r\n     {Ajuste::directorio_oficial_local, 1, 0}}};"
+  },
+  {
+   "archivo": "src/client/guardados.cpp",
+   "viejo": "son_validos(guardados.relays) && es_tecla_valida",
+   "nuevo": "son_validos(guardados.relays) && son_validos(guardados.directorios) && es_tecla_valida"
+  },
+  {
+   "archivo": "src/client/guardados.cpp",
+   "viejo": "  if (version == 0 || !lector.terminado() || !son_validos(leidos)) {",
+   "nuevo": "  if (version >= kVersionConDirectorios) {\r\n    const std::size_t directorios = lector.leer_u8();\r\n    if (directorios > protocolo::kMaximoDirectoriosAgregados) {\r\n      return LecturaGuardados::danados;\r\n    }\r\n    for (std::size_t i = 0; i < directorios && lector.ok(); ++i) {\r\n      protocolo::RelayConocido directorio;\r\n      protocolo::leer_relay(lector, directorio);\r\n      leidos.directorios.push_back(std::move(directorio));\r\n    }\r\n  }\r\n  if (version == 0 || !lector.terminado() || !son_validos(leidos)) {"
+  },
+  {
+   "archivo": "src/client/guardados.cpp",
+   "viejo": "    protocolo::escribir_relay(escritor, relay);\r\n  }\r\n",
+   "nuevo": "    protocolo::escribir_relay(escritor, relay);\r\n  }\r\n  escritor.escribir_u8(static_cast<std::uint8_t>(guardados.directorios.size()));\r\n  for (const protocolo::RelayConocido& directorio : guardados.directorios) {\r\n    protocolo::escribir_relay(escritor, directorio);\r\n  }\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_guardados.cpp,*prueba_guardados_directorios.cpp,*prueba_bajadas_guardadas.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

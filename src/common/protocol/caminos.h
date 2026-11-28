@@ -77,7 +77,12 @@ struct EnlaceCorto {
   CodigoCorto codigo{};
 };
 
-using Enlace = std::variant<EnlaceDeInvitacion, EnlaceDeRelay, EnlaceCorto>;
+struct EnlaceDeDirectorio {
+  Camino camino;
+  cifrado::Huella::Bytes huella{};
+};
+
+using Enlace = std::variant<EnlaceDeInvitacion, EnlaceDeRelay, EnlaceCorto, EnlaceDeDirectorio>;
 
 struct ReglasDeEnlace {
   std::vector<red::Subred> redes;
@@ -104,6 +109,7 @@ std::optional<CodigoCorto> leer_codigo_corto(std::string_view texto);
 std::string armar_enlace(const EnlaceDeInvitacion& enlace);
 std::string armar_enlace(const EnlaceDeRelay& enlace);
 std::string armar_enlace(const EnlaceCorto& enlace);
+std::string armar_enlace(const EnlaceDeDirectorio& enlace);
 std::optional<Enlace> leer_enlace(std::string_view texto, const ReglasDeEnlace& reglas);
 std::vector<red::Direccion> direcciones_para_invitar(const std::vector<red::Placa>& placas, std::uint16_t puerto);
 

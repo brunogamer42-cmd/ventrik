@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.0, arreglos de la revision de seguridad: el relay por nombre de una ficha tambien exige puerto 1024 o mas, y los directorios de la configuracion de la lista se validan igual que los relays de la configuracion de red (sin multicast, 0.0.0.0, difusion ni puertos bajos).",
+ "cambios": [
+  {
+   "archivo": "src/common/protocol/directorio_fichas.cpp",
+   "viejo": "  return camino.tipo == TipoDeCamino::nombre || es_direccion_aceptable(camino.direccion, reglas);\r\n",
+   "nuevo": "  return camino.tipo == TipoDeCamino::nombre ? camino.direccion.puerto >= kPuertoMinimoFicha\r\n                                             : es_direccion_aceptable(camino.direccion, reglas);\r\n"
+  },
+  {
+   "archivo": "src/common/protocol/directorio_config.cpp",
+   "viejo": "  std::set<cifrado::Huella::Bytes> huellas;\r\n  for (const RelayConocido& directorio : config.directorios) {\r\n    if (!huellas.insert(directorio.huella).second) return false;\r\n  }\r\n",
+   "nuevo": "  ConfigDeRed de_red;\r\n  de_red.relays = config.directorios;\r\n  if (!es_config_de_red_valida(de_red)) return false;\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=Ficha*,RelayPorNombre*,PuertoMenor*,MsAlRelay*,ConfigDeLista*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

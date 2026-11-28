@@ -14,7 +14,7 @@
 namespace ventrik::cliente {
 namespace {
 constexpr std::uint32_t kMarca = 0x52504B56;
-constexpr std::uint16_t kVersion = 13;
+constexpr std::uint16_t kVersion = 14;
 constexpr std::uint16_t kVersionConLeidos = 2;
 constexpr std::uint16_t kVersionConModo = 3;
 constexpr std::uint16_t kVersionConSilencio = 4;
@@ -27,6 +27,8 @@ constexpr std::uint16_t kVersionConArchivos = 10;
 constexpr std::uint16_t kVersionConBajadas = 11;
 constexpr std::uint16_t kVersionConRed = 12;
 constexpr std::uint16_t kVersionConNombreDelServidor = 13;
+constexpr std::uint16_t kVersionConDirectorios = 14;
+static_assert(protocolo::kMaximoDirectoriosAgregados == protocolo::kMaximoRelays);
 constexpr std::size_t kTexto = 2 + kMaximoBytesNombre;
 constexpr std::size_t kAjuste = 10;
 constexpr std::size_t kHuella = std::tuple_size<cifrado::Huella::Bytes>::value;
@@ -46,7 +48,7 @@ static_assert(kMaximoArchivoGuardados >=
                                  kCaminos) +
                   2 + kMaximoAjustes * 4 + kMaximoBloqueDeAjustes + 1 +
                   (kMaximoSubidasAMedias + kMaximoBajadasAMedias) * kAMedias + 2 + kMaximoBajadasRecordadas * kBajada +
-                  1 + protocolo::kMaximoRelays * kRelay);
+                  1 + protocolo::kMaximoRelays * kRelay + 1 + protocolo::kMaximoDirectoriosAgregados * kRelay);
 
 struct MaximoDeAjuste {
   Ajuste ajuste;
@@ -54,7 +56,7 @@ struct MaximoDeAjuste {
   std::size_t texto;
 };
 
-constexpr std::array<MaximoDeAjuste, 30> kMaximos = {
+constexpr std::array<MaximoDeAjuste, 32> kMaximos = {
     {{Ajuste::ruido, static_cast<std::uint8_t>(Ruido::alta), 0},
      {Ajuste::eco, static_cast<std::uint8_t>(Eco::prendido), 0},
      {Ajuste::volumen_automatico, 1, 0},
@@ -84,7 +86,9 @@ constexpr std::array<MaximoDeAjuste, 30> kMaximos = {
      {Ajuste::descargas_velocidad, static_cast<std::uint8_t>(protocolo::kVelocidades.size() - 1), 0},
      {Ajuste::subidas_velocidad, static_cast<std::uint8_t>(protocolo::kVelocidades.size() - 1), 0},
      {Ajuste::usar_relay, 1, 0},
-     {Ajuste::buscar_red_local_al_abrir, 1, 0}}};
+     {Ajuste::buscar_red_local_al_abrir, 1, 0},
+     {Ajuste::directorio_oficial, 1, 0},
+     {Ajuste::directorio_oficial_local, 1, 0}}};
 constexpr std::array<std::size_t, 3> kSonidosApagados = {8, 9, 22};
 
 bool es_valido(const MaximoDeAjuste& regla, const std::vector<std::uint8_t>& valor) {
@@ -421,7 +425,7 @@ bool son_validos(const Guardados& guardados) {
   }
   return servidores.size() <= kMaximoServidoresGuardados && nombre_opcional(guardados.nombre) &&
          son_validos(guardados.ajustes) && son_validas(guardados.a_medias) && son_validas(guardados.bajadas) &&
-         son_validos(guardados.relays) && es_tecla_valida(guardados.tecla_hablar) &&
+         son_validos(guardados.relays) && son_validos(guardados.directorios) && es_tecla_valida(guardados.tecla_hablar) &&
          guardados.sensibilidad <= kSensibilidadMaxima && protocolo::es_silencio_valido(guardados.silencio) &&
          guardados.volumen_microfono <= kVolumenMaximo && guardados.volumen_salida <= kVolumenMaximo;
 }
@@ -543,6 +547,17 @@ LecturaGuardados leer_guardados(gsl::span<const std::uint8_t> datos, Guardados& 
       leidos.relays.push_back(std::move(relay));
     }
   }
+  if (version >= kVersionConDirectorios) {
+    const std::size_t directorios = lector.leer_u8();
+    if (directorios > protocolo::kMaximoDirectoriosAgregados) {
+      return LecturaGuardados::danados;
+    }
+    for (std::size_t i = 0; i < directorios && lector.ok(); ++i) {
+      protocolo::RelayConocido directorio;
+      protocolo::leer_relay(lector, directorio);
+      leidos.directorios.push_back(std::move(directorio));
+    }
+  }
   if (version == 0 || !lector.terminado() || !son_validos(leidos)) {
     return LecturaGuardados::danados;
   }
@@ -612,6 +627,10 @@ std::vector<std::uint8_t> armar_guardados(const Guardados& guardados) {
   escritor.escribir_u8(static_cast<std::uint8_t>(guardados.relays.size()));
   for (const protocolo::RelayConocido& relay : guardados.relays) {
     protocolo::escribir_relay(escritor, relay);
+  }
+  escritor.escribir_u8(static_cast<std::uint8_t>(guardados.directorios.size()));
+  for (const protocolo::RelayConocido& directorio : guardados.directorios) {
+    protocolo::escribir_relay(escritor, directorio);
   }
   if (!escritor.ok()) {
     return {};
