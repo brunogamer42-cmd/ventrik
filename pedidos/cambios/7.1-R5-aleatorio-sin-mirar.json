@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "cifrado::aleatorio devuelve un error si el generador falla y el directorio no lo miraba: el desafio de la comprobacion y el de la consulta quedaban en ceros (predecibles). Ahora, si falla, la comprobacion no empieza (se cuenta como falla) y la consulta se corta antes de mandar el desafio. Sin prueba automatica: no hay gancho para hacer fallar el generador.",
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_directorio*' '-sfe=*prueba_directorio_rev_*' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+ "cambios": [
+  {
+   "archivo": "src/directory/comprobaciones.cpp",
+   "viejo": "  nuevo.socket = red::empezar_a_conectar(destino);\r\n  if (!nuevo.socket.valido()) {\r\n    return false;\r\n  }\r\n\r\n  cifrado::aleatorio(nullptr, nuevo.desafio.data(), nuevo.desafio.size());\r\n",
+   "nuevo": "  if (cifrado::aleatorio(nullptr, nuevo.desafio.data(), nuevo.desafio.size()) != 0) {\r\n    return false;\r\n  }\r\n  nuevo.socket = red::empezar_a_conectar(destino);\r\n  if (!nuevo.socket.valido()) {\r\n    return false;\r\n  }\r\n"
+  },
+  {
+   "archivo": "src/directory/consultas_directorio.cpp",
+   "viejo": "    consulta.saludada = true;\r\n    consulta.version = *version;\r\n    cifrado::aleatorio(nullptr, consulta.desafio.data(), consulta.desafio.size());\r\n",
+   "nuevo": "    if (cifrado::aleatorio(nullptr, consulta.desafio.data(), consulta.desafio.size()) != 0) {\r\n      consulta.conexion.cortar();\r\n      return;\r\n    }\r\n    consulta.saludada = true;\r\n    consulta.version = *version;\r\n"
+  }
+ ]
+}

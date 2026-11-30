@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Una resolucion de DNS fallida (vacia) pisaba la ultima IP buena del nombre, y el directorio con direccion_publica por nombre pasaba a negar 600 s como si no hubiera IP. Ahora el resolutor conserva la ultima IP buena cuando la nueva resolucion viene vacia, y el directorio trata una IP publica todavia vacia como esperando (10 s).",
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_directorio*' '-sfe=*prueba_directorio_rev_1*,*prueba_directorio_rev_2*,*prueba_directorio_rev_3*,*prueba_directorio_rev_6*,*prueba_directorio_rev_7*,*prueba_directorio_rev_8*' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+ "cambios": [
+  {
+   "archivo": "src/directory/resolutor.cpp",
+   "viejo": "    entrada.direcciones = std::move(resultado);\r\n",
+   "nuevo": "    if (!vacio || entrada.direcciones.empty()) {\r\n      entrada.direcciones = std::move(resultado);\r\n    }\r\n"
+  },
+  {
+   "archivo": "src/directory/directorio.cpp",
+   "viejo": "    if (!encontradas) {\r\n      resultado.esperando_ip_publica = true;\r\n    } else if (!encontradas->empty()) {\r\n      resultado.ip_publica = encontradas->front();\r\n    }\r\n",
+   "nuevo": "    if (!encontradas || encontradas->empty()) {\r\n      resultado.esperando_ip_publica = true;\r\n    } else {\r\n      resultado.ip_publica = encontradas->front();\r\n    }\r\n"
+  }
+ ]
+}

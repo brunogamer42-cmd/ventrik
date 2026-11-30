@@ -11,57 +11,9 @@
 #include "common/textos.h"
 #include "common/utf.h"
 #include "common/version.h"
+#include "relay/consola.h"
 
 namespace ventrik::relay {
-
-namespace {
-
-std::atomic<bool> seguir_corriendo{true};
-
-BOOL WINAPI al_cortar(DWORD) {
-  seguir_corriendo = false;
-  return TRUE;
-}
-
-VOID CALLBACK al_detener(PVOID, BOOLEAN) {
-  seguir_corriendo = false;
-}
-
-ventrik::protocolo::Camino camino_del_enlace(const std::string& publica, std::uint16_t puerto) {
-  ventrik::protocolo::Camino camino;
-  camino.direccion = ventrik::red::Direccion{0x7F000001u, puerto};
-  if (publica.empty()) {
-    bool encontrada = false;
-    for (const auto& placa : ventrik::red::placas()) {
-      for (const auto& ip : placa.ips) {
-        if (ip.para_invitar && ip.red.direccion.familia == ventrik::red::Familia::ipv4) {
-          camino.direccion = ip.red.direccion;
-          encontrada = true;
-          break;
-        }
-      }
-      if (encontrada) {
-        break;
-      }
-    }
-  } else {
-    if (const auto ip = ventrik::red::leer_direccion(publica)) {
-      camino.direccion = *ip;
-    } else {
-      camino.tipo = ventrik::protocolo::TipoDeCamino::nombre;
-      camino.nombre = publica;
-    }
-  }
-  camino.direccion.puerto = puerto;
-  if (camino.tipo != ventrik::protocolo::TipoDeCamino::nombre) {
-    camino.tipo = camino.direccion.familia == ventrik::red::Familia::ipv6
-                      ? ventrik::protocolo::TipoDeCamino::ipv6
-                      : ventrik::protocolo::TipoDeCamino::ipv4;
-  }
-  return camino;
-}
-
-}
 
 int arrancar(Relay& el_relay, const OpcionesRelay& opciones, const std::wstring& carpeta, HANDLE evento,
              Idioma idioma, const servidor::Registro::Escribir& escribir) {
@@ -91,13 +43,12 @@ int arrancar(Relay& el_relay, const OpcionesRelay& opciones, const std::wstring&
       UnregisterWaitEx(espera, INVALID_HANDLE_VALUE);
     }
   });
-  if (RegisterWaitForSingleObject(&espera, evento, al_detener, nullptr, INFINITE, WT_EXECUTEONLYONCE) == 0) {
+  if (!atender_cierre(evento, espera)) {
     escribir(texto(ventrik::Clave::relay_error_evento));
     return 1;
   }
   escribir(texto(ventrik::Clave::relay_salir));
-  SetConsoleCtrlHandler(al_cortar, TRUE);
-  el_relay.correr(seguir_corriendo);
+  el_relay.correr(sigue_andando());
   return 0;
 }
 

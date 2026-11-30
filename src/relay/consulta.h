@@ -3,12 +3,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <gsl/gsl>
 
 #include "common/cifrado/tls.h"
 #include "common/protocol/marcos.h"
+#include "common/protocol/negociacion.h"
 #include "common/protocol/relay.h"
 #include "common/red/red.h"
 #include "relay/opciones.h"
@@ -25,8 +27,8 @@ class ConexionDeConsulta {
   enum class Avance { sigue, cifrada_recien, cortar };
 
   ConexionDeConsulta(red::Socket socket, const red::Direccion& origen, const cifrado::ConfigTls& config,
-                     Instante limite);
-  explicit ConexionDeConsulta(const red::Direccion& origen);
+                     Instante limite, std::size_t maximo_cuerpo = kMaximoCuerpoConsulta);
+  explicit ConexionDeConsulta(const red::Direccion& origen, std::size_t maximo_cuerpo = kMaximoCuerpoConsulta);
   ~ConexionDeConsulta();
   ConexionDeConsulta(const ConexionDeConsulta&) = delete;
   ConexionDeConsulta& operator=(const ConexionDeConsulta&) = delete;
@@ -40,6 +42,16 @@ class ConexionDeConsulta {
     }
     if (!protocolo::armar_mensaje(mensaje, salida_) || salida_.size() - enviado_ > kMaximoSalidaConsulta) {
       cortar_ = true;
+    }
+  }
+
+  void mandar_armado(gsl::span<const std::uint8_t> marco) {
+    if (cortar_) {
+      return;
+    }
+    salida_.insert(salida_.end(), marco.begin(), marco.end());
+    if (salida_.size() - enviado_ > kMaximoSalidaConsulta) {
+      cortar();
     }
   }
 
@@ -70,7 +82,7 @@ class ConexionDeConsulta {
   red::Socket socket_;
   red::Direccion origen_;
   std::unique_ptr<cifrado::SesionTls> tls_;
-  protocolo::Ensamblador ensamblador_{kMaximoCuerpoConsulta};
+  protocolo::Ensamblador ensamblador_;
   std::vector<std::uint8_t> salida_;
   std::size_t enviado_ = 0;
   Instante limite_{};
@@ -81,5 +93,8 @@ class ConexionDeConsulta {
   bool cortar_ = false;
   bool despedir_ = false;
 };
+
+std::optional<std::uint16_t> saludar(ConexionDeConsulta& conexion, gsl::span<const std::uint8_t> cuerpo,
+                                     const protocolo::ConfigServidor& config);
 
 }

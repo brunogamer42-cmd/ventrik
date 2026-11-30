@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "La IP publica de la casa se guarda con el puerto 7702 y la del nombre con el puerto del camino: con == nunca daban iguales y un nombre que apunta a la casa se comprobaba por la IP publica. Se compara solo la IP (red::misma_ip) y se usa la primera direccion que no es la de la casa; si no queda ninguna, es falla.",
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=NombreQueDaLaIpDeLaCasaNoSeComprueba,ComprobacionPorLaVueltaListaAlServidor,ListaDeVariasPartesLlegaEntera,ListaQueNoAvanzaSeCorta' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+ "cambios": [
+  {
+   "archivo": "src/directory/directorio_comprobar.cpp",
+   "viejo": "#include <cstddef>\r\n",
+   "nuevo": "#include <algorithm>\r\n#include <cstddef>\r\n"
+  },
+  {
+   "archivo": "src/directory/directorio_comprobar.cpp",
+   "viejo": "      if (resueltas->empty()) {\r\n        falla(pedido.huella);\r\n        continue;\r\n      }\r\n\r\n      const auto casa = donde(ahora);\r\n      if (resueltas->size() == 1 && casa.ip_publica && resueltas->front() == *casa.ip_publica) {\r\n        falla(pedido.huella);\r\n        continue;\r\n      }\r\n\r\n      destino = resueltas->front();\r\n",
+   "nuevo": "      const auto casa = donde(ahora);\r\n      const auto afuera = std::find_if(resueltas->begin(), resueltas->end(), [&](const red::Direccion& d) {\r\n        return !casa.ip_publica || !red::misma_ip(d, *casa.ip_publica);\r\n      });\r\n      if (afuera == resueltas->end()) {\r\n        falla(pedido.huella);\r\n        continue;\r\n      }\r\n\r\n      destino = *afuera;\r\n"
+  }
+ ]
+}

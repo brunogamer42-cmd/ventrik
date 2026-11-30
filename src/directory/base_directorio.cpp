@@ -15,7 +15,8 @@ constexpr char kEsquema[] =
     "CREATE INDEX IF NOT EXISTS reportes_por_estado ON reportes(estado, recibido);\n"
     "CREATE TABLE IF NOT EXISTS nombres(forma TEXT PRIMARY KEY, nombre TEXT NOT NULL, huella BLOB NOT NULL,\n"
     "  visto INTEGER NOT NULL);\n"
-    "CREATE INDEX IF NOT EXISTS nombres_por_visto ON nombres(visto);";
+    "CREATE INDEX IF NOT EXISTS nombres_por_visto ON nombres(visto);\n"
+    "CREATE INDEX IF NOT EXISTS nombres_por_huella ON nombres(huella);";
 }
 
 std::unique_ptr<BaseDirectorio> BaseDirectorio::abrir(const std::wstring& archivo) {

@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.1, grupo E3: textos de los eventos 11 a 20 del directorio (demasiado_rapido, firma_invalida, prueba_de_trabajo_mala, ficha_invalida, no_permitido, bloqueada, no_es_tls, prueba_de_puerto, error_base, cerrando) y la clave hostear_red_misma_casa_directorio, en espanol e ingles, despues de la ultima clave de E2.",
+ "cambios": [
+  {
+   "archivo": "lang/es.txt",
+   "viejo": "directorio_evento_demasiados_desde_tu_red = Rechazado (demasiados servidores desde esa IP o ese relay):\r\n",
+   "nuevo": "directorio_evento_demasiados_desde_tu_red = Rechazado (demasiados servidores desde esa IP o ese relay):\r\ndirectorio_evento_demasiado_rapido = Rechazado (demasiados pedidos seguidos desde esta IP):\r\ndirectorio_evento_firma_invalida = Rechazado (firma de identidad inválida):\r\ndirectorio_evento_prueba_de_trabajo_mala = Rechazado (la prueba de trabajo no era válida):\r\ndirectorio_evento_ficha_invalida = Rechazado (la ficha apunta a una dirección que no es pública):\r\ndirectorio_evento_no_permitido = Rechazado (pedido no permitido desde esa dirección):\r\ndirectorio_evento_bloqueada = IP bloqueada un rato, después de fallar varias veces seguidas:\r\ndirectorio_evento_no_es_tls = Rechazado (no habló TLS 1.3):\r\ndirectorio_evento_prueba_de_puerto = Prueba de puerto respondida:\r\ndirectorio_evento_error_base = No se pudo leer o guardar en la base de nombres (se dejó pasar):\r\ndirectorio_evento_cerrando = Cerrando el directorio...\r\nhostear_red_misma_casa_directorio = no se puede probar desde acá (el directorio está en tu misma casa)\r\n"
+  },
+  {
+   "archivo": "lang/en.txt",
+   "viejo": "directorio_evento_demasiados_desde_tu_red = Rejected (too many servers from that IP or that relay):\r\n",
+   "nuevo": "directorio_evento_demasiados_desde_tu_red = Rejected (too many servers from that IP or that relay):\r\ndirectorio_evento_demasiado_rapido = Rejected (too many requests in a row from this IP):\r\ndirectorio_evento_firma_invalida = Rejected (invalid identity signature):\r\ndirectorio_evento_prueba_de_trabajo_mala = Rejected (the proof of work was not valid):\r\ndirectorio_evento_ficha_invalida = Rejected (the entry points to an address that is not public):\r\ndirectorio_evento_no_permitido = Rejected (request not allowed from that address):\r\ndirectorio_evento_bloqueada = IP blocked for a while, after failing several times in a row:\r\ndirectorio_evento_no_es_tls = Rejected (did not speak TLS 1.3):\r\ndirectorio_evento_prueba_de_puerto = Port test answered:\r\ndirectorio_evento_error_base = Could not read or save the names database (it was let through):\r\ndirectorio_evento_cerrando = Closing the directory...\r\nhostear_red_misma_casa_directorio = it can't be tested from here (the directory is in your own home)\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=cada texto*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

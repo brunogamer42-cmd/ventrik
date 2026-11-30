@@ -1,0 +1,38 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.1, A4: arranque.cpp y main.cpp usan el aviso de cierre y escribir_linea de relay/consola.h y borran sus copias.",
+ "cambios": [
+  {
+   "archivo": "src/relay/arranque.cpp",
+   "viejo": "namespace {\r\n\r\nstd::atomic<bool> seguir_corriendo{true};\r\n\r\nBOOL WINAPI al_cortar(DWORD) {\r\n  seguir_corriendo = false;\r\n  return TRUE;\r\n}\r\n\r\nVOID CALLBACK al_detener(PVOID, BOOLEAN) {\r\n  seguir_corriendo = false;\r\n}\r\n\r\n}\r\n\r\n",
+   "nuevo": ""
+  },
+  {
+   "archivo": "src/relay/arranque.cpp",
+   "viejo": "  if (RegisterWaitForSingleObject(&espera, evento, al_detener, nullptr, INFINITE, WT_EXECUTEONLYONCE) == 0) {\r\n",
+   "nuevo": "  if (!atender_cierre(evento, espera)) {\r\n"
+  },
+  {
+   "archivo": "src/relay/arranque.cpp",
+   "viejo": "  SetConsoleCtrlHandler(al_cortar, TRUE);\r\n  el_relay.correr(seguir_corriendo);\r\n",
+   "nuevo": "  el_relay.correr(sigue_andando());\r\n"
+  },
+  {
+   "archivo": "src/relay/main.cpp",
+   "viejo": "#include \"relay/arranque.h\"\r\n",
+   "nuevo": "#include \"relay/arranque.h\"\r\n#include \"relay/consola.h\"\r\n"
+  },
+  {
+   "archivo": "src/relay/main.cpp",
+   "viejo": "\r\nvoid escribir_linea(std::string_view texto) {\r\n  const HANDLE salida = GetStdHandle(STD_OUTPUT_HANDLE);\r\n  DWORD modo = 0;\r\n  DWORD escritos = 0;\r\n  if (GetConsoleMode(salida, &modo) != 0) {\r\n    const std::wstring ancho = ventrik::a_utf16(texto) + L\"\\r\\n\";\r\n    WriteConsoleW(salida, ancho.data(), static_cast<DWORD>(ancho.size()), &escritos, nullptr);\r\n  } else {\r\n    const std::string linea = std::string(texto) + \"\\r\\n\";\r\n    WriteFile(salida, linea.data(), static_cast<DWORD>(linea.size()), &escritos, nullptr);\r\n  }\r\n}\r\n",
+   "nuevo": "using ventrik::relay::escribir_linea;\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_relay*,*prueba_firewall_y_relay*,*prueba_consola_relay*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

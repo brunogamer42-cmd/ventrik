@@ -219,11 +219,11 @@ std::wstring este_programa() {
   return std::wstring(ruta.data(), largo);
 }
 
-std::vector<ReglaDeFirewall> reglas_de_firewall(std::uint16_t puerto, bool publicas, bool con_red_local) {
+std::vector<ReglaDeFirewall> reglas_de_firewall(std::uint16_t puerto, bool publicas, bool con_red_local, bool con_udp) {
   if (puerto < kPuertoMinimoFirewall || puerto == red::kPuertoRedLocal) { return std::vector<ReglaDeFirewall>(); }
   std::vector<ReglaDeFirewall> reglas;
   reglas.push_back({L"Ventrik TCP " + std::to_wstring(puerto), puerto, false, false, publicas});
-  reglas.push_back({L"Ventrik UDP " + std::to_wstring(puerto), puerto, true, false, publicas});
+  if (con_udp) { reglas.push_back({L"Ventrik UDP " + std::to_wstring(puerto), puerto, true, false, publicas}); }
   if (con_red_local) {
     reglas.push_back({L"Ventrik UDP " + std::to_wstring(red::kPuertoRedLocal), red::kPuertoRedLocal, true, true, false});
   }
@@ -264,8 +264,8 @@ bool leer_puerto(std::wstring_view texto, std::uint16_t& puerto) {
   return true;
 }
 
-int abrir_en_el_firewall(std::uint16_t puerto, bool publicas, bool con_red_local) {
-  const auto reglas = reglas_de_firewall(puerto, publicas, con_red_local);
+int abrir_en_el_firewall(std::uint16_t puerto, bool publicas, bool con_red_local, bool con_udp) {
+  const auto reglas = reglas_de_firewall(puerto, publicas, con_red_local, con_udp);
   if (reglas.empty()) { return static_cast<int>(protocolo::SalidaServidor::uso); }
   const std::wstring programa = este_programa();
   if (programa.empty()) { return static_cast<int>(protocolo::SalidaServidor::error); }
@@ -273,7 +273,7 @@ int abrir_en_el_firewall(std::uint16_t puerto, bool publicas, bool con_red_local
   return static_cast<int>(protocolo::SalidaServidor::error);
 }
 
-std::optional<int> atender_opciones_de_firewall(int cantidad, const wchar_t* const* argumentos, bool es_relay) {
+std::optional<int> atender_opciones_de_firewall(int cantidad, const wchar_t* const* argumentos, bool es_relay, bool con_udp) {
   if (cantidad < 2 || argumentos == nullptr) { return std::nullopt; }
   const std::wstring_view opcion(argumentos[1]);
   const bool publicas_pedidas = !es_relay && opcion == kOpcionFirewallPublicas;
@@ -284,7 +284,7 @@ std::optional<int> atender_opciones_de_firewall(int cantidad, const wchar_t* con
     }
     const bool publicas = es_relay || publicas_pedidas;
     if (es_administrador()) {
-      return abrir_en_el_firewall(puerto, publicas, !es_relay);
+      return abrir_en_el_firewall(puerto, publicas, !es_relay, con_udp);
     }
     return pedir_permiso(puerto, publicas);
   }
@@ -296,7 +296,7 @@ std::optional<int> atender_opciones_de_firewall(int cantidad, const wchar_t* con
       return static_cast<int>(protocolo::SalidaServidor::uso);
     }
     if (!es_administrador()) { return static_cast<int>(protocolo::SalidaServidor::error); }
-    return abrir_en_el_firewall(puerto, publicas == L"1", !es_relay);
+    return abrir_en_el_firewall(puerto, publicas == L"1", !es_relay, con_udp);
   }
   return std::nullopt;
 }

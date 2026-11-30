@@ -17,6 +17,7 @@
 #include "common/textos.h"
 #include "common/utf.h"
 #include "relay/arranque.h"
+#include "relay/consola.h"
 #include "relay/opciones.h"
 #include "relay/registro_relay.h"
 #include "server/firewall.h"
@@ -25,19 +26,7 @@ namespace {
 
 using ventrik::protocolo::SalidaServidor;
 using Manija = std::unique_ptr<void, decltype(&CloseHandle)>;
-
-void escribir_linea(std::string_view texto) {
-  const HANDLE salida = GetStdHandle(STD_OUTPUT_HANDLE);
-  DWORD modo = 0;
-  DWORD escritos = 0;
-  if (GetConsoleMode(salida, &modo) != 0) {
-    const std::wstring ancho = ventrik::a_utf16(texto) + L"\r\n";
-    WriteConsoleW(salida, ancho.data(), static_cast<DWORD>(ancho.size()), &escritos, nullptr);
-  } else {
-    const std::string linea = std::string(texto) + "\r\n";
-    WriteFile(salida, linea.data(), static_cast<DWORD>(linea.size()), &escritos, nullptr);
-  }
-}
+using ventrik::relay::escribir_linea;
 
 }
 

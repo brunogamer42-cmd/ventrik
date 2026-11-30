@@ -28,7 +28,11 @@ struct PruebaTerminada {
 
 class PruebasDePuerto {
  public:
-  PruebasDePuerto(const OpcionesRelay& opciones, Instante ahora);
+  PruebasDePuerto(OpcionesDePrueba opciones, Instante ahora);
+  PruebasDePuerto(const OpcionesRelay& opciones, Instante ahora)
+      : PruebasDePuerto(OpcionesDePrueba{opciones.pruebas_a_la_vez, opciones.pruebas_por_hora_por_ip,
+                                         opciones.pruebas_por_hora_total, opciones.probar_esta_pc},
+                        ahora) {}
   PruebasDePuerto(const PruebasDePuerto&) = delete;
   PruebasDePuerto& operator=(const PruebasDePuerto&) = delete;
 
@@ -66,7 +70,7 @@ class PruebasDePuerto {
   void avanzar_tcp(Prueba& prueba, Instante ahora);
   void avanzar_udp(Prueba& prueba, const red::Socket& udp4, const red::Socket& udp6, Instante ahora);
 
-  const OpcionesRelay& opciones_;
+  OpcionesDePrueba opciones_;
   std::map<red::ClaveDeIp, servidor::Cubeta> por_ip_;
   servidor::Cubeta total_;
   std::vector<std::unique_ptr<Prueba>> pruebas_;

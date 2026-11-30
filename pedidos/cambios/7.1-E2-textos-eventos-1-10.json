@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.1, grupo E2: textos de los eventos 1 a 10 del directorio (arranco, anotado, listado, no_responde, dado_de_baja, vencido, imita_a_otro, nombre_de_fabrica, lleno, demasiados_desde_tu_red), en espanol e ingles, despues de la ultima clave de E1.",
+ "cambios": [
+  {
+   "archivo": "lang/es.txt",
+   "viejo": "directorio_avisos_perdidos = Avisos que no se mostraron por llegar demasiados juntos:\r\n",
+   "nuevo": "directorio_avisos_perdidos = Avisos que no se mostraron por llegar demasiados juntos:\r\ndirectorio_evento_arranco = Directorio andando en el puerto:\r\ndirectorio_evento_anotado = Servidor anotado (falta comprobarlo):\r\ndirectorio_evento_listado = Servidor comprobado y en la lista:\r\ndirectorio_evento_no_responde = Servidor que no respondió la comprobación:\r\ndirectorio_evento_dado_de_baja = Servidor que pidió salir de la lista:\r\ndirectorio_evento_vencido = Servidor sacado (dejó de anotarse):\r\ndirectorio_evento_imita_a_otro = Rechazado (el nombre imita al de otro servidor):\r\ndirectorio_evento_nombre_de_fabrica = Rechazado (todavía tiene el nombre de fábrica):\r\ndirectorio_evento_lleno = Rechazado (la lista está llena):\r\ndirectorio_evento_demasiados_desde_tu_red = Rechazado (demasiados servidores desde esa IP o ese relay):\r\n"
+  },
+  {
+   "archivo": "lang/en.txt",
+   "viejo": "directorio_avisos_perdidos = Notices not shown because too many arrived at once:\r\n",
+   "nuevo": "directorio_avisos_perdidos = Notices not shown because too many arrived at once:\r\ndirectorio_evento_arranco = Directory running on port:\r\ndirectorio_evento_anotado = Server registered (not checked yet):\r\ndirectorio_evento_listado = Server checked and in the list:\r\ndirectorio_evento_no_responde = Server that did not answer the check:\r\ndirectorio_evento_dado_de_baja = Server that asked to leave the list:\r\ndirectorio_evento_vencido = Server removed (it stopped registering):\r\ndirectorio_evento_imita_a_otro = Rejected (the name imitates another server's):\r\ndirectorio_evento_nombre_de_fabrica = Rejected (it still has the default name):\r\ndirectorio_evento_lleno = Rejected (the list is full):\r\ndirectorio_evento_demasiados_desde_tu_red = Rejected (too many servers from that IP or that relay):\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=cada texto*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

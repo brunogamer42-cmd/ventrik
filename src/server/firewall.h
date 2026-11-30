@@ -29,12 +29,13 @@ enum class TipoDeRed : std::uint8_t { no_se_sabe, privada, publica };
 
 bool leer_puerto(std::wstring_view texto, std::uint16_t& puerto);
 std::wstring este_programa();
-std::vector<ReglaDeFirewall> reglas_de_firewall(std::uint16_t puerto, bool publicas, bool con_red_local);
+std::vector<ReglaDeFirewall> reglas_de_firewall(std::uint16_t puerto, bool publicas, bool con_red_local, bool con_udp = true);
 bool poner_reglas(const std::vector<ReglaDeFirewall>& reglas, const std::wstring& programa);
 EstadoDelFirewall reglas_puestas(const std::vector<ReglaDeFirewall>& reglas, const std::wstring& programa);
 TipoDeRed tipo_de_red_de(long perfiles);
 TipoDeRed tipo_de_red();
-int abrir_en_el_firewall(std::uint16_t puerto, bool publicas, bool con_red_local);
-std::optional<int> atender_opciones_de_firewall(int cantidad, const wchar_t* const* argumentos, bool es_relay);
+int abrir_en_el_firewall(std::uint16_t puerto, bool publicas, bool con_red_local, bool con_udp = true);
+std::optional<int> atender_opciones_de_firewall(int cantidad, const wchar_t* const* argumentos, bool es_relay,
+                                                bool con_udp = true);
 
 }

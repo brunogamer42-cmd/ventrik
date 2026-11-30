@@ -1,0 +1,13 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Una pendiente que contesta bien pero no entra porque el directorio esta lleno salia como sacada con ya_paso en falso, y tras_comprobar le sumaba una falla a la IP de un servidor honesto. Ahora el resultado de ese caso lleva ya_paso en verdadero (la comprobacion paso), asi que no se castiga.",
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_directorio_libro*,*prueba_directorio_rev_6*,*prueba_directorio_comprobar*,*prueba_cab_libro*' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+ "cambios": [
+  {
+   "archivo": "src/directory/libro_comprobar.cpp",
+   "viejo": "        sacar(ficha);\r\n        resultado.estado = TrasComprobar::Estado::sacada;\r\n",
+   "nuevo": "        sacar(ficha);\r\n        resultado.ya_paso = true;\r\n        resultado.estado = TrasComprobar::Estado::sacada;\r\n"
+  }
+ ]
+}

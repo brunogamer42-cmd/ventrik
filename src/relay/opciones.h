@@ -15,6 +15,13 @@ using Reloj = std::chrono::steady_clock;
 
 servidor::OpcionesProteccion proteccion_del_relay();
 
+struct OpcionesDePrueba {
+  std::size_t pruebas_a_la_vez = 16;
+  double pruebas_por_hora_por_ip = 6;
+  double pruebas_por_hora_total = 120;
+  bool probar_esta_pc = false;
+};
+
 struct OpcionesRelay {
   red::Direccion escuchar{0, red::kPuertoRelay};
   std::wstring carpeta;

@@ -24,7 +24,7 @@ bool es_esta_pc(const red::Direccion& ip) {
 
 }
 
-PruebasDePuerto::PruebasDePuerto(const OpcionesRelay& opciones, Instante ahora)
+PruebasDePuerto::PruebasDePuerto(OpcionesDePrueba opciones, Instante ahora)
     : opciones_(opciones),
       total_(opciones.pruebas_por_hora_total, opciones.pruebas_por_hora_total / 3600.0, ahora) {}
 

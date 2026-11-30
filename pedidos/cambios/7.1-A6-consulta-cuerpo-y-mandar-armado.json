@@ -1,0 +1,38 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.1, A6: ConexionDeConsulta recibe el tope de cuerpo por parametro (512 por defecto) y agrega mandar_armado, que corta igual que mandar.",
+ "cambios": [
+  {
+   "archivo": "src/relay/consulta.h",
+   "viejo": "                     Instante limite);\r\n  explicit ConexionDeConsulta(const red::Direccion& origen);\r\n",
+   "nuevo": "                     Instante limite, std::size_t maximo_cuerpo = kMaximoCuerpoConsulta);\r\n  explicit ConexionDeConsulta(const red::Direccion& origen, std::size_t maximo_cuerpo = kMaximoCuerpoConsulta);\r\n"
+  },
+  {
+   "archivo": "src/relay/consulta.h",
+   "viejo": "  bool quiere_escribir() const { return quiere_escribir_; }\r\n",
+   "nuevo": "  void mandar_armado(gsl::span<const std::uint8_t> marco) {\r\n    if (cortar_) {\r\n      return;\r\n    }\r\n    salida_.insert(salida_.end(), marco.begin(), marco.end());\r\n    if (salida_.size() - enviado_ > kMaximoSalidaConsulta) {\r\n      cortar();\r\n    }\r\n  }\r\n\r\n  bool quiere_escribir() const { return quiere_escribir_; }\r\n"
+  },
+  {
+   "archivo": "src/relay/consulta.h",
+   "viejo": "  protocolo::Ensamblador ensamblador_{kMaximoCuerpoConsulta};\r\n",
+   "nuevo": "  protocolo::Ensamblador ensamblador_;\r\n"
+  },
+  {
+   "archivo": "src/relay/consulta.cpp",
+   "viejo": "                                       const cifrado::ConfigTls& config, Instante limite)\r\n    : socket_(std::move(socket)), origen_(origen), limite_(limite), ultimo_dato_(limite) {\r\n",
+   "nuevo": "                                       const cifrado::ConfigTls& config, Instante limite, std::size_t maximo_cuerpo)\r\n    : socket_(std::move(socket)),\r\n      origen_(origen),\r\n      ensamblador_(maximo_cuerpo),\r\n      limite_(limite),\r\n      ultimo_dato_(limite) {\r\n"
+  },
+  {
+   "archivo": "src/relay/consulta.cpp",
+   "viejo": "ConexionDeConsulta::ConexionDeConsulta(const red::Direccion& origen) : origen_(origen) {}\r\n",
+   "nuevo": "ConexionDeConsulta::ConexionDeConsulta(const red::Direccion& origen, std::size_t maximo_cuerpo)\r\n    : origen_(origen), ensamblador_(maximo_cuerpo) {}\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_relay*,*prueba_firewall_y_relay*,*prueba_consola_relay*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

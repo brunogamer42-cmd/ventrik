@@ -1,0 +1,13 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "mismo_camino comparaba los relays con la clave de tope (huella e IP o nombre, sin puerto): una ficha listada por relay podia cambiar de puerto al renovar y seguir listada sin comprobarse. Ahora compara huella, tipo, direccion con puerto y nombre; si cambia algo, se saca y se anota como pendiente nueva. Los topes siguen contando el relay sin puerto.",
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_directorio_libro*,*prueba_directorio_rev_3*,*prueba_directorio_topes*' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+ "cambios": [
+  {
+   "archivo": "src/directory/libro_anotar.cpp",
+   "viejo": "        mismo_camino = clave_de_relay(*a.publica.relay) == clave_de_relay(*eleccion.relay);\r\n",
+   "nuevo": "        const auto& vieja = *a.publica.relay;\r\n        const auto& nueva_ruta = *eleccion.relay;\r\n        mismo_camino = vieja.huella == nueva_ruta.huella && vieja.camino.tipo == nueva_ruta.camino.tipo &&\r\n                       vieja.camino.direccion == nueva_ruta.camino.direccion &&\r\n                       vieja.camino.nombre == nueva_ruta.camino.nombre;\r\n"
+  }
+ ]
+}

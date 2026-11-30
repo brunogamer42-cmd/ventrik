@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.1, A3: arranque.cpp usa camino_del_enlace de relay/consola.h y borra su propia copia.",
+ "cambios": [
+  {
+   "archivo": "src/relay/arranque.cpp",
+   "viejo": "#include \"common/version.h\"\r\n",
+   "nuevo": "#include \"common/version.h\"\r\n#include \"relay/consola.h\"\r\n"
+  },
+  {
+   "archivo": "src/relay/arranque.cpp",
+   "viejo": "ventrik::protocolo::Camino camino_del_enlace(const std::string& publica, std::uint16_t puerto) {\r\n  ventrik::protocolo::Camino camino;\r\n  camino.direccion = ventrik::red::Direccion{0x7F000001u, puerto};\r\n  if (publica.empty()) {\r\n    bool encontrada = false;\r\n    for (const auto& placa : ventrik::red::placas()) {\r\n      for (const auto& ip : placa.ips) {\r\n        if (ip.para_invitar && ip.red.direccion.familia == ventrik::red::Familia::ipv4) {\r\n          camino.direccion = ip.red.direccion;\r\n          encontrada = true;\r\n          break;\r\n        }\r\n      }\r\n      if (encontrada) {\r\n        break;\r\n      }\r\n    }\r\n  } else {\r\n    if (const auto ip = ventrik::red::leer_direccion(publica)) {\r\n      camino.direccion = *ip;\r\n    } else {\r\n      camino.tipo = ventrik::protocolo::TipoDeCamino::nombre;\r\n      camino.nombre = publica;\r\n    }\r\n  }\r\n  camino.direccion.puerto = puerto;\r\n  if (camino.tipo != ventrik::protocolo::TipoDeCamino::nombre) {\r\n    camino.tipo = camino.direccion.familia == ventrik::red::Familia::ipv6\r\n                      ? ventrik::protocolo::TipoDeCamino::ipv6\r\n                      : ventrik::protocolo::TipoDeCamino::ipv4;\r\n  }\r\n  return camino;\r\n}\r\n\r\n",
+   "nuevo": ""
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_relay*,*prueba_firewall_y_relay*,*prueba_consola_relay*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

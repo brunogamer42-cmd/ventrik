@@ -1,0 +1,33 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.1, C3 (F7): la base del directorio declara revisar_nombre, anotar_nombres y borrar_nombres_viejos (con VeredictoDeNombre y NombreConocido) y crea el indice nombres_por_huella, que tambien recibe una base que ya existe porque usa IF NOT EXISTS.",
+ "cambios": [
+  {
+   "archivo": "src/directory/base_directorio.h",
+   "viejo": "#include <string>\r\n\r\nstruct sqlite3;\r\n",
+   "nuevo": "#include <string>\r\n#include <string_view>\r\n\r\n#include <gsl/gsl>\r\n\r\n#include \"common/cifrado/huella.h\"\r\n\r\nstruct sqlite3;\r\n"
+  },
+  {
+   "archivo": "src/directory/base_directorio.h",
+   "viejo": "constexpr std::uint64_t kMsNombreConocido = 2592000000;\r\n",
+   "nuevo": "constexpr std::uint64_t kMsNombreConocido = 2592000000;\r\n\r\nenum class VeredictoDeNombre { libre, mismo, imita_a_otro, gana_al_imitador, error };\r\n\r\nstruct NombreConocido {\r\n  std::string nombre;\r\n  cifrado::Huella::Bytes huella{};\r\n};\r\n"
+  },
+  {
+   "archivo": "src/directory/base_directorio.h",
+   "viejo": "  int version();\r\n",
+   "nuevo": "  int version();\r\n  VeredictoDeNombre revisar_nombre(std::string_view nombre, const cifrado::Huella::Bytes& huella, std::uint64_t ahora_ms);\r\n  bool anotar_nombres(gsl::span<const NombreConocido> nombres, std::uint64_t ahora_ms);\r\n  std::size_t borrar_nombres_viejos(std::uint64_t ahora_ms);\r\n"
+  },
+  {
+   "archivo": "src/directory/base_directorio.cpp",
+   "viejo": "    \"CREATE INDEX IF NOT EXISTS nombres_por_visto ON nombres(visto);\";\r\n",
+   "nuevo": "    \"CREATE INDEX IF NOT EXISTS nombres_por_visto ON nombres(visto);\\n\"\r\n    \"CREATE INDEX IF NOT EXISTS nombres_por_huella ON nombres(huella);\";\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=BaseTieneIndicePorHuella*,BaseDirectorio*,CabBaseDirectorio*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

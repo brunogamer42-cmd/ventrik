@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.1, A7 parte 1: consulta.cpp recibe Envuelta y su escribir (de consultas.cpp), que necesita el saludar comun de la parte 2.",
+ "cambios": [
+  {
+   "archivo": "src/relay/consulta.cpp",
+   "viejo": "#include \"common/cifrado/secreto.h\"\r\n\r\n#include <algorithm>\r\n#include <array>\r\n#include <iterator>\r\n",
+   "nuevo": "#include \"common/cifrado/secreto.h\"\r\n#include \"common/protocol/mensajes.h\"\r\n\r\n#include <algorithm>\r\n#include <array>\r\n#include <iterator>\r\n#include <variant>\r\n"
+  },
+  {
+   "archivo": "src/relay/consulta.cpp",
+   "viejo": "  return !cortar_ && enviado_ >= salida_.size();\r\n}\r\n\r\n}\r\n",
+   "nuevo": "  return !cortar_ && enviado_ >= salida_.size();\r\n}\r\n\r\nnamespace {\r\n\r\ntemplate <typename Respuesta, protocolo::TipoMensaje kCual>\r\nstruct Envuelta {\r\n  static constexpr protocolo::TipoMensaje kTipo = kCual;\r\n  const Respuesta& respuesta;\r\n};\r\n\r\ntemplate <typename Respuesta, protocolo::TipoMensaje kCual>\r\nvoid escribir(protocolo::Escritor& escritor, const Envuelta<Respuesta, kCual>& envuelta) {\r\n  protocolo::escribir(escritor, envuelta.respuesta);\r\n}\r\n\r\n}\r\n\r\n}\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_relay*,*prueba_firewall_y_relay*,*prueba_consola_relay*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

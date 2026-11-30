@@ -1,23 +1,30 @@
 #include "relay/consulta.h"
 
 #include "common/cifrado/secreto.h"
+#include "common/protocol/mensajes.h"
 
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <variant>
 
 namespace ventrik::relay {
 
 ConexionDeConsulta::ConexionDeConsulta(red::Socket socket, const red::Direccion& origen,
-                                       const cifrado::ConfigTls& config, Instante limite)
-    : socket_(std::move(socket)), origen_(origen), limite_(limite), ultimo_dato_(limite) {
+                                       const cifrado::ConfigTls& config, Instante limite, std::size_t maximo_cuerpo)
+    : socket_(std::move(socket)),
+      origen_(origen),
+      ensamblador_(maximo_cuerpo),
+      limite_(limite),
+      ultimo_dato_(limite) {
   tls_ = std::make_unique<cifrado::SesionTls>(config, socket_.get());
   if (!tls_->ok()) {
     cortar_ = true;
   }
 }
 
-ConexionDeConsulta::ConexionDeConsulta(const red::Direccion& origen) : origen_(origen) {}
+ConexionDeConsulta::ConexionDeConsulta(const red::Direccion& origen, std::size_t maximo_cuerpo)
+    : origen_(origen), ensamblador_(maximo_cuerpo) {}
 
 ConexionDeConsulta::~ConexionDeConsulta() { cifrado::borrar(salida_); }
 
@@ -135,6 +142,40 @@ bool ConexionDeConsulta::enviar_pendiente(Instante ahora) {
     enviado_ = 0;
   }
   return !cortar_ && enviado_ >= salida_.size();
+}
+
+namespace {
+
+template <typename Respuesta, protocolo::TipoMensaje kCual>
+struct Envuelta {
+  static constexpr protocolo::TipoMensaje kTipo = kCual;
+  const Respuesta& respuesta;
+};
+
+template <typename Respuesta, protocolo::TipoMensaje kCual>
+void escribir(protocolo::Escritor& escritor, const Envuelta<Respuesta, kCual>& envuelta) {
+  protocolo::escribir(escritor, envuelta.respuesta);
+}
+
+}
+
+std::optional<std::uint16_t> saludar(ConexionDeConsulta& conexion, gsl::span<const std::uint8_t> cuerpo,
+                                     const protocolo::ConfigServidor& config) {
+  const auto hola = protocolo::leer_hola(cuerpo);
+  if (!hola) {
+    const protocolo::Rechazo rechazo{};
+    conexion.mandar(Envuelta<protocolo::Rechazo, protocolo::TipoMensaje::rechazo>{rechazo});
+    return std::nullopt;
+  }
+  const auto respuesta = protocolo::negociar(*hola, config);
+  if (std::holds_alternative<protocolo::Bienvenida>(respuesta)) {
+    const auto& bienvenida = std::get<protocolo::Bienvenida>(respuesta);
+    conexion.mandar(Envuelta<protocolo::Bienvenida, protocolo::TipoMensaje::bienvenida>{bienvenida});
+    return bienvenida.protocolo;
+  }
+  conexion.mandar(
+      Envuelta<protocolo::Rechazo, protocolo::TipoMensaje::rechazo>{std::get<protocolo::Rechazo>(respuesta)});
+  return std::nullopt;
 }
 
 }

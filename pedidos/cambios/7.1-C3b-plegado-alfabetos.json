@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.1, C3b (F8): plegado agrega mezcla_alfabetos, que dice si un texto mezcla letras de dos o mas alfabetos (latin, griego, cirilico). Sirve para que un nombre entero en un solo alfabeto nunca sea tomado por imitador.",
+ "cambios": [
+  {
+   "archivo": "src/common/plegado.h",
+   "viejo": "bool es_nombre_de_fabrica(std::string_view nombre);\r\n",
+   "nuevo": "bool es_nombre_de_fabrica(std::string_view nombre);\r\nbool mezcla_alfabetos(std::wstring_view texto);\r\n"
+  },
+  {
+   "archivo": "src/common/plegado.cpp",
+   "viejo": "  return Parecido::se_parece;\r\n}\r\n\r\n}\r\n",
+   "nuevo": "  return Parecido::se_parece;\r\n}\r\n\r\nbool mezcla_alfabetos(std::wstring_view texto) {\r\n  unsigned alfabetos = 0;\r\n  for (const wchar_t letra : texto) {\r\n    if ((letra >= L'A' && letra <= L'Z') || (letra >= L'a' && letra <= L'z') || (letra >= 0x00C0 && letra <= 0x024F)) {\r\n      alfabetos |= 1u;\r\n    } else if (letra >= 0x0370 && letra <= 0x03FF) {\r\n      alfabetos |= 2u;\r\n    } else if (letra >= 0x0400 && letra <= 0x04FF) {\r\n      alfabetos |= 4u;\r\n    }\r\n  }\r\n  return alfabetos != 0 && (alfabetos & (alfabetos - 1)) != 0;\r\n}\r\n\r\n}\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=MezclaLatinYCirilico*,SoloCirilicoNoMezcla*,SoloLatinNoMezcla*,SinLetrasNoMezcla*,Plegado*,CabPlegado*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

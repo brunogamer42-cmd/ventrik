@@ -1,0 +1,33 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.1, A7 parte 2: saludar comun en consulta.cpp, con la configuracion por parametro; devuelve la version negociada o nada.",
+ "cambios": [
+  {
+   "archivo": "src/relay/consulta.h",
+   "viejo": "#include <memory>\r\n#include <vector>\r\n",
+   "nuevo": "#include <memory>\r\n#include <optional>\r\n#include <vector>\r\n"
+  },
+  {
+   "archivo": "src/relay/consulta.h",
+   "viejo": "#include \"common/protocol/marcos.h\"\r\n#include \"common/protocol/relay.h\"\r\n",
+   "nuevo": "#include \"common/protocol/marcos.h\"\r\n#include \"common/protocol/negociacion.h\"\r\n#include \"common/protocol/relay.h\"\r\n"
+  },
+  {
+   "archivo": "src/relay/consulta.h",
+   "viejo": "  bool despedir_ = false;\r\n};\r\n",
+   "nuevo": "  bool despedir_ = false;\r\n};\r\n\r\nstd::optional<std::uint16_t> saludar(ConexionDeConsulta& conexion, gsl::span<const std::uint8_t> cuerpo,\r\n                                     const protocolo::ConfigServidor& config);\r\n"
+  },
+  {
+   "archivo": "src/relay/consulta.cpp",
+   "viejo": "namespace {\r\n\r\ntemplate <typename Respuesta, protocolo::TipoMensaje kCual>\r\nstruct Envuelta {\r\n  static constexpr protocolo::TipoMensaje kTipo = kCual;\r\n  const Respuesta& respuesta;\r\n};\r\n\r\ntemplate <typename Respuesta, protocolo::TipoMensaje kCual>\r\nvoid escribir(protocolo::Escritor& escritor, const Envuelta<Respuesta, kCual>& envuelta) {\r\n  protocolo::escribir(escritor, envuelta.respuesta);\r\n}\r\n\r\n}\r\n\r\n}\r\n",
+   "nuevo": "namespace {\r\n\r\ntemplate <typename Respuesta, protocolo::TipoMensaje kCual>\r\nstruct Envuelta {\r\n  static constexpr protocolo::TipoMensaje kTipo = kCual;\r\n  const Respuesta& respuesta;\r\n};\r\n\r\ntemplate <typename Respuesta, protocolo::TipoMensaje kCual>\r\nvoid escribir(protocolo::Escritor& escritor, const Envuelta<Respuesta, kCual>& envuelta) {\r\n  protocolo::escribir(escritor, envuelta.respuesta);\r\n}\r\n\r\n}\r\n\r\nstd::optional<std::uint16_t> saludar(ConexionDeConsulta& conexion, gsl::span<const std::uint8_t> cuerpo,\r\n                                     const protocolo::ConfigServidor& config) {\r\n  const auto hola = protocolo::leer_hola(cuerpo);\r\n  if (!hola) {\r\n    const protocolo::Rechazo rechazo{};\r\n    conexion.mandar(Envuelta<protocolo::Rechazo, protocolo::TipoMensaje::rechazo>{rechazo});\r\n    return std::nullopt;\r\n  }\r\n  const auto respuesta = protocolo::negociar(*hola, config);\r\n  if (std::holds_alternative<protocolo::Bienvenida>(respuesta)) {\r\n    const auto& bienvenida = std::get<protocolo::Bienvenida>(respuesta);\r\n    conexion.mandar(Envuelta<protocolo::Bienvenida, protocolo::TipoMensaje::bienvenida>{bienvenida});\r\n    return bienvenida.protocolo;\r\n  }\r\n  conexion.mandar(\r\n      Envuelta<protocolo::Rechazo, protocolo::TipoMensaje::rechazo>{std::get<protocolo::Rechazo>(respuesta)});\r\n  return std::nullopt;\r\n}\r\n\r\n}\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_relay*,*prueba_firewall_y_relay*,*prueba_consola_relay*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

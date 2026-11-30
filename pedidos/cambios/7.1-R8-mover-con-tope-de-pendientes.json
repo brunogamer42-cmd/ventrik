@@ -1,0 +1,13 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "TopesDeFichas::mover (renovar una ficha desde otra IP) solo miraba fichas_por_ip y fichas_por_red: una IP podia juntar 2 pendientes en el mismo relay moviendo una de otra IP, saltandose pendientes_por_relay_por_ip que si aplica anotar. Ahora mover hace ese mismo chequeo cuando la ficha es pendiente y cambia de IP.",
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_directorio_libro*,*prueba_directorio_rev_8*,*prueba_directorio_topes*' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+ "cambios": [
+  {
+   "archivo": "src/directory/topes_fichas.cpp",
+   "viejo": "    return Negativa{protocolo::MotivoDirectorio::demasiados_desde_tu_red, 3600};\r\n  restar(de, pendiente);\r\n",
+   "nuevo": "    return Negativa{protocolo::MotivoDirectorio::demasiados_desde_tu_red, 3600};\r\n  if (pendiente && a.relay.has_value() && a.ip != de.ip &&\r\n      contar(pendientes_por_relay_e_ip_, std::make_pair(*a.relay, a.ip)) >= opciones_.pendientes_por_relay_por_ip)\r\n    return Negativa{protocolo::MotivoDirectorio::demasiado_rapido, 60};\r\n  restar(de, pendiente);\r\n"
+  }
+ ]
+}

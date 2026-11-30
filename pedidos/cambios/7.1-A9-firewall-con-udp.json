@@ -1,0 +1,58 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.1, A9: el firewall recibe con_udp (por defecto true) para que el directorio ponga solo la regla TCP; servidor y relay no cambian.",
+ "cambios": [
+  {
+   "archivo": "src/server/firewall.h",
+   "viejo": "std::vector<ReglaDeFirewall> reglas_de_firewall(std::uint16_t puerto, bool publicas, bool con_red_local);\r\n",
+   "nuevo": "std::vector<ReglaDeFirewall> reglas_de_firewall(std::uint16_t puerto, bool publicas, bool con_red_local, bool con_udp = true);\r\n"
+  },
+  {
+   "archivo": "src/server/firewall.h",
+   "viejo": "int abrir_en_el_firewall(std::uint16_t puerto, bool publicas, bool con_red_local);\r\n",
+   "nuevo": "int abrir_en_el_firewall(std::uint16_t puerto, bool publicas, bool con_red_local, bool con_udp = true);\r\n"
+  },
+  {
+   "archivo": "src/server/firewall.h",
+   "viejo": "std::optional<int> atender_opciones_de_firewall(int cantidad, const wchar_t* const* argumentos, bool es_relay);\r\n",
+   "nuevo": "std::optional<int> atender_opciones_de_firewall(int cantidad, const wchar_t* const* argumentos, bool es_relay,\r\n                                                bool con_udp = true);\r\n"
+  },
+  {
+   "archivo": "src/server/firewall.cpp",
+   "viejo": "std::vector<ReglaDeFirewall> reglas_de_firewall(std::uint16_t puerto, bool publicas, bool con_red_local) {\r\n",
+   "nuevo": "std::vector<ReglaDeFirewall> reglas_de_firewall(std::uint16_t puerto, bool publicas, bool con_red_local, bool con_udp) {\r\n"
+  },
+  {
+   "archivo": "src/server/firewall.cpp",
+   "viejo": "  reglas.push_back({L\"Ventrik UDP \" + std::to_wstring(puerto), puerto, true, false, publicas});\r\n",
+   "nuevo": "  if (con_udp) { reglas.push_back({L\"Ventrik UDP \" + std::to_wstring(puerto), puerto, true, false, publicas}); }\r\n"
+  },
+  {
+   "archivo": "src/server/firewall.cpp",
+   "viejo": "int abrir_en_el_firewall(std::uint16_t puerto, bool publicas, bool con_red_local) {\r\n  const auto reglas = reglas_de_firewall(puerto, publicas, con_red_local);\r\n",
+   "nuevo": "int abrir_en_el_firewall(std::uint16_t puerto, bool publicas, bool con_red_local, bool con_udp) {\r\n  const auto reglas = reglas_de_firewall(puerto, publicas, con_red_local, con_udp);\r\n"
+  },
+  {
+   "archivo": "src/server/firewall.cpp",
+   "viejo": "std::optional<int> atender_opciones_de_firewall(int cantidad, const wchar_t* const* argumentos, bool es_relay) {\r\n",
+   "nuevo": "std::optional<int> atender_opciones_de_firewall(int cantidad, const wchar_t* const* argumentos, bool es_relay, bool con_udp) {\r\n"
+  },
+  {
+   "archivo": "src/server/firewall.cpp",
+   "viejo": "      return abrir_en_el_firewall(puerto, publicas, !es_relay);\r\n",
+   "nuevo": "      return abrir_en_el_firewall(puerto, publicas, !es_relay, con_udp);\r\n"
+  },
+  {
+   "archivo": "src/server/firewall.cpp",
+   "viejo": "    return abrir_en_el_firewall(puerto, publicas == L\"1\", !es_relay);\r\n",
+   "nuevo": "    return abrir_en_el_firewall(puerto, publicas == L\"1\", !es_relay, con_udp);\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_firewall*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 2 de 3 (requiere R1a aplicado). PorComprobar lleva la vuelta de la ficha; el nuevo Libro::comprobada_de(huella, bien, ahora, vuelta) ignora el resultado si la vuelta no es 0 y no es la de la ficha actual (un resultado viejo no lista ni saca una ficha nueva de la misma huella). Libro::comprobada con 3 parametros queda igual (la fija tests/prueba_cab_libro.cpp) y llama a comprobada_de con vuelta 0 (sin chequeo). Comprobada tambien lleva la vuelta.",
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_directorio*,*prueba_cab_libro*' '-sfe=*prueba_directorio_rev_2*,*prueba_directorio_rev_3*,*prueba_directorio_rev_4*,*prueba_directorio_rev_6*,*prueba_directorio_rev_7*,*prueba_directorio_rev_8*' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+ "cambios": [
+  {
+   "archivo": "src/directory/libro_comprobar.cpp",
+   "viejo": "a.relay_propio, a.ya_paso});\r\n",
+   "nuevo": "a.relay_propio, a.ya_paso, a.vuelta});\r\n"
+  },
+  {
+   "archivo": "src/directory/libro_comprobar.cpp",
+   "viejo": "TrasComprobar Libro::comprobada(const Huella& huella, bool bien, Instante ahora) {\r\n  TrasComprobar resultado;\r\n  auto ficha = fichas_.find(huella);\r\n  if (ficha == fichas_.end()) return resultado;\r\n  Anotada& a = ficha->second;\r\n",
+   "nuevo": "TrasComprobar Libro::comprobada(const Huella& huella, bool bien, Instante ahora) {\r\n  return comprobada_de(huella, bien, ahora, 0);\r\n}\r\n\r\nTrasComprobar Libro::comprobada_de(const Huella& huella, bool bien, Instante ahora, std::uint64_t vuelta) {\r\n  TrasComprobar resultado;\r\n  auto ficha = fichas_.find(huella);\r\n  if (ficha == fichas_.end()) return resultado;\r\n  Anotada& a = ficha->second;\r\n  if (vuelta != 0 && vuelta != a.vuelta) return resultado;\r\n"
+  },
+  {
+   "archivo": "src/directory/libro.h",
+   "viejo": "  TrasComprobar comprobada(const Huella& huella, bool bien, Instante ahora);\r\n",
+   "nuevo": "  TrasComprobar comprobada(const Huella& huella, bool bien, Instante ahora);\r\n  TrasComprobar comprobada_de(const Huella& huella, bool bien, Instante ahora, std::uint64_t vuelta);\r\n"
+  },
+  {
+   "archivo": "src/directory/comprobaciones.h",
+   "viejo": "  bool bien = false;\r\n};\r\n",
+   "nuevo": "  bool bien = false;\r\n  std::uint64_t vuelta = 0;\r\n};\r\n"
+  }
+ ]
+}

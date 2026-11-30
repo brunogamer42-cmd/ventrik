@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 3 de 3 (requiere R1a y R1b aplicados). Las comprobaciones terminadas llevan la vuelta de su pedido y el directorio la pasa a Libro::comprobada_de:con esto un resultado de una ficha que ya fue reemplazada (por ejemplo la misma huella re-anotada por otro camino) se ignora de punta a punta.",
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_directorio*,*prueba_cab_libro*' '-sfe=*prueba_directorio_rev_2*,*prueba_directorio_rev_3*,*prueba_directorio_rev_4*,*prueba_directorio_rev_6*,*prueba_directorio_rev_7*,*prueba_directorio_rev_8*' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+ "cambios": [
+  {
+   "archivo": "src/directory/comprobaciones_avanzar.cpp",
+   "viejo": "Comprobada{cual.pedido.huella, bien}",
+   "nuevo": "Comprobada{cual.pedido.huella, bien, cual.pedido.vuelta}"
+  },
+  {
+   "archivo": "src/directory/directorio_comprobar.cpp",
+   "viejo": "libro_.comprobada(terminada.huella, terminada.bien, ahora)",
+   "nuevo": "libro_.comprobada_de(terminada.huella, terminada.bien, ahora, terminada.vuelta)"
+  }
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "pedir_lista descontaba el cupo y los bytes de la IP (listas.pedir) antes de saber si habia lugar para otra lista (empezar_lista): con las listas a la vez ocupadas, un cliente comun perdia su cupo sin recibir nada. Ahora se pide primero el lugar y, si el cupo de la IP la niega, se devuelve el lugar.",
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_directorio_consultas*,*prueba_directorio_rev_7*,*prueba_directorio_topes_lista*' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+ "cambios": [
+  {
+   "archivo": "src/directory/mandar_lista.cpp",
+   "viejo": "  auto negativa = contexto.listas.pedir(origen, foto->bytes, ahora);\r\n  if (negativa) {\r\n    negar(consulta, protocolo::TipoMensaje::directorio_pedir_lista,\r\n          Negativa{protocolo::MotivoDirectorio::demasiado_rapido, *negativa});\r\n    contexto.registro.avisar(EventoDirectorio::demasiado_rapido, origen, ahora);\r\n    return;\r\n  }\r\n\r\n  if (!contexto.consultas.empezar_lista()) {\r\n    negar(consulta, protocolo::TipoMensaje::directorio_pedir_lista,\r\n          Negativa{protocolo::MotivoDirectorio::demasiado_rapido, 10});\r\n    return;\r\n  }\r\n",
+   "nuevo": "  if (!contexto.consultas.empezar_lista()) {\r\n    negar(consulta, protocolo::TipoMensaje::directorio_pedir_lista,\r\n          Negativa{protocolo::MotivoDirectorio::demasiado_rapido, 10});\r\n    return;\r\n  }\r\n\r\n  auto negativa = contexto.listas.pedir(origen, foto->bytes, ahora);\r\n  if (negativa) {\r\n    contexto.consultas.terminar_lista();\r\n    negar(consulta, protocolo::TipoMensaje::directorio_pedir_lista,\r\n          Negativa{protocolo::MotivoDirectorio::demasiado_rapido, *negativa});\r\n    contexto.registro.avisar(EventoDirectorio::demasiado_rapido, origen, ahora);\r\n    return;\r\n  }\r\n"
+  }
+ ]
+}

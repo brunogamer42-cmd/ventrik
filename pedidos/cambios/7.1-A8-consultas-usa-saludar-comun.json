@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.1, A8: consultas.cpp usa el saludar comun de consulta.h y borra su copia con Envuelta y escribir.",
+ "cambios": [
+  {
+   "archivo": "src/relay/consultas.cpp",
+   "viejo": "namespace {\r\n\r\ntemplate <typename Respuesta, protocolo::TipoMensaje kCual>\r\nstruct Envuelta {\r\n  static constexpr protocolo::TipoMensaje kTipo = kCual;\r\n  const Respuesta& respuesta;\r\n};\r\n\r\ntemplate <typename Respuesta, protocolo::TipoMensaje kCual>\r\nvoid escribir(protocolo::Escritor& escritor, const Envuelta<Respuesta, kCual>& envuelta) {\r\n  protocolo::escribir(escritor, envuelta.respuesta);\r\n}\r\n\r\nvoid saludar(Consulta& consulta, const protocolo::Marco& marco) {\r\n  const auto hola = protocolo::leer_hola(marco.cuerpo);\r\n  if (!hola) {\r\n    const protocolo::Rechazo rechazo{};\r\n    consulta.conexion.mandar(Envuelta<protocolo::Rechazo, protocolo::TipoMensaje::rechazo>{rechazo});\r\n    return;\r\n  }\r\n  const auto respuesta = protocolo::negociar(*hola, protocolo::ConfigServidor{});\r\n  if (std::holds_alternative<protocolo::Bienvenida>(respuesta)) {\r\n    consulta.conexion.mandar(\r\n        Envuelta<protocolo::Bienvenida, protocolo::TipoMensaje::bienvenida>{std::get<protocolo::Bienvenida>(respuesta)});\r\n  } else {\r\n    consulta.conexion.mandar(\r\n        Envuelta<protocolo::Rechazo, protocolo::TipoMensaje::rechazo>{std::get<protocolo::Rechazo>(respuesta)});\r\n  }\r\n}\r\n\r\n}\r\n\r\n",
+   "nuevo": ""
+  },
+  {
+   "archivo": "src/relay/consultas.cpp",
+   "viejo": "      saludar(consulta, marco);\r\n",
+   "nuevo": "      saludar(consulta.conexion, marco.cuerpo, protocolo::ConfigServidor{});\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_relay*,*prueba_firewall_y_relay*,*prueba_consola_relay*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "La renovacion de una ficha (mismo camino) pisaba los bytes sin mirar el tope: con fichas que crecen la lista pasaba 1 MiB y se congelaba. Si la ficha crece y el total pasaria bytes_de_fichas (listada) o bytes_de_pendientes (pendiente), se niega y la ficha vieja queda como estaba.",
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_directorio_libro*,*prueba_directorio_rev_2*,*prueba_directorio_topes*' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+ "cambios": [
+  {
+   "archivo": "src/directory/libro_anotar.cpp",
+   "viejo": "    if (mismo_camino) {\r\n      if (lugar.ip != a.lugar.ip || lugar.bloque != a.lugar.bloque) {\r\n",
+   "nuevo": "    if (mismo_camino) {\r\n      const bool crece = bytes > a.bytes;\r\n      if (crece && a.ya_paso && llenado_.bytes + bytes > opciones_.bytes_de_fichas + a.bytes) {\r\n        return negar(protocolo::MotivoDirectorio::lleno, 600);\r\n      }\r\n      if (crece && !a.ya_paso && llenado_.bytes_pendientes + bytes > opciones_.bytes_de_pendientes + a.bytes) {\r\n        return negar(protocolo::MotivoDirectorio::demasiado_rapido, 60);\r\n      }\r\n      if (lugar.ip != a.lugar.ip || lugar.bloque != a.lugar.bloque) {\r\n"
+  }
+ ]
+}

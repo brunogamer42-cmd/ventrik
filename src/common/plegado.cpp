@@ -147,4 +147,18 @@ Parecido parecido(const Plegado& uno, const Plegado& otro) {
   return Parecido::se_parece;
 }
 
+bool mezcla_alfabetos(std::wstring_view texto) {
+  unsigned alfabetos = 0;
+  for (const wchar_t letra : texto) {
+    if ((letra >= L'A' && letra <= L'Z') || (letra >= L'a' && letra <= L'z') || (letra >= 0x00C0 && letra <= 0x024F)) {
+      alfabetos |= 1u;
+    } else if (letra >= 0x0370 && letra <= 0x03FF) {
+      alfabetos |= 2u;
+    } else if (letra >= 0x0400 && letra <= 0x04FF) {
+      alfabetos |= 4u;
+    }
+  }
+  return alfabetos != 0 && (alfabetos & (alfabetos - 1)) != 0;
+}
+
 }

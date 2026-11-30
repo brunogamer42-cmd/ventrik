@@ -15,4 +15,5 @@ enum class Parecido : std::uint8_t { distintos, iguales, imitacion, se_parece };
 Plegado plegar(std::string_view texto);
 Parecido parecido(const Plegado& uno, const Plegado& otro);
 bool es_nombre_de_fabrica(std::string_view nombre);
+bool mezcla_alfabetos(std::wstring_view texto);
 }

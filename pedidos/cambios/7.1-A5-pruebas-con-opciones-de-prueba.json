@@ -1,0 +1,33 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.1, A5: OpcionesDePrueba con los 4 campos que usa PruebasDePuerto, que ahora guarda una copia; el constructor con OpcionesRelay delega.",
+ "cambios": [
+  {
+   "archivo": "src/relay/opciones.h",
+   "viejo": "struct OpcionesRelay {\r\n",
+   "nuevo": "struct OpcionesDePrueba {\r\n  std::size_t pruebas_a_la_vez = 16;\r\n  double pruebas_por_hora_por_ip = 6;\r\n  double pruebas_por_hora_total = 120;\r\n  bool probar_esta_pc = false;\r\n};\r\n\r\nstruct OpcionesRelay {\r\n"
+  },
+  {
+   "archivo": "src/relay/prueba.h",
+   "viejo": "  PruebasDePuerto(const OpcionesRelay& opciones, Instante ahora);\r\n",
+   "nuevo": "  PruebasDePuerto(OpcionesDePrueba opciones, Instante ahora);\r\n  PruebasDePuerto(const OpcionesRelay& opciones, Instante ahora)\r\n      : PruebasDePuerto(OpcionesDePrueba{opciones.pruebas_a_la_vez, opciones.pruebas_por_hora_por_ip,\r\n                                         opciones.pruebas_por_hora_total, opciones.probar_esta_pc},\r\n                        ahora) {}\r\n"
+  },
+  {
+   "archivo": "src/relay/prueba.h",
+   "viejo": "  const OpcionesRelay& opciones_;\r\n",
+   "nuevo": "  OpcionesDePrueba opciones_;\r\n"
+  },
+  {
+   "archivo": "src/relay/prueba.cpp",
+   "viejo": "PruebasDePuerto::PruebasDePuerto(const OpcionesRelay& opciones, Instante ahora)\r\n",
+   "nuevo": "PruebasDePuerto::PruebasDePuerto(OpcionesDePrueba opciones, Instante ahora)\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_relay*,*prueba_firewall_y_relay*,*prueba_consola_relay*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

@@ -7,38 +7,6 @@
 
 namespace ventrik::relay {
 
-namespace {
-
-template <typename Respuesta, protocolo::TipoMensaje kCual>
-struct Envuelta {
-  static constexpr protocolo::TipoMensaje kTipo = kCual;
-  const Respuesta& respuesta;
-};
-
-template <typename Respuesta, protocolo::TipoMensaje kCual>
-void escribir(protocolo::Escritor& escritor, const Envuelta<Respuesta, kCual>& envuelta) {
-  protocolo::escribir(escritor, envuelta.respuesta);
-}
-
-void saludar(Consulta& consulta, const protocolo::Marco& marco) {
-  const auto hola = protocolo::leer_hola(marco.cuerpo);
-  if (!hola) {
-    const protocolo::Rechazo rechazo{};
-    consulta.conexion.mandar(Envuelta<protocolo::Rechazo, protocolo::TipoMensaje::rechazo>{rechazo});
-    return;
-  }
-  const auto respuesta = protocolo::negociar(*hola, protocolo::ConfigServidor{});
-  if (std::holds_alternative<protocolo::Bienvenida>(respuesta)) {
-    consulta.conexion.mandar(
-        Envuelta<protocolo::Bienvenida, protocolo::TipoMensaje::bienvenida>{std::get<protocolo::Bienvenida>(respuesta)});
-  } else {
-    consulta.conexion.mandar(
-        Envuelta<protocolo::Rechazo, protocolo::TipoMensaje::rechazo>{std::get<protocolo::Rechazo>(respuesta)});
-  }
-}
-
-}
-
 void atender(Consulta& consulta, const protocolo::Marco& marco, Contexto& contexto, Instante ahora) {
   const auto tipo = static_cast<protocolo::TipoMensaje>(marco.tipo);
   if (!protocolo::permitido_en_consultas(tipo, consulta.lado, consulta.anotado)) {
@@ -66,7 +34,7 @@ void atender(Consulta& consulta, const protocolo::Marco& marco, Contexto& contex
       break;
     }
     case protocolo::TipoMensaje::hola:
-      saludar(consulta, marco);
+      saludar(consulta.conexion, marco.cuerpo, protocolo::ConfigServidor{});
       break;
     case protocolo::TipoMensaje::relay_anotar:
       anotar(consulta, marco, contexto, ahora);

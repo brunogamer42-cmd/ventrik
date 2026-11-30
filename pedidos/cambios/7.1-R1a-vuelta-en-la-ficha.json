@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 1 de 3 del arreglo de resultados viejos: cada ficha nueva recibe un numero de vuelta (vueltas_) que viaja en PorComprobar. Todavia no cambia ningun comportamiento. Los pasos 2 (R1b) y 3 (R1c) usan el numero para ignorar resultados de una ficha que ya fue reemplazada. Aplicar en orden R1a, R1b, R1c.",
+ "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_directorio*' '-sfe=*prueba_directorio_rev_*' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+ "cambios": [
+  {
+   "archivo": "src/directory/libro_piezas.h",
+   "viejo": "  std::string ultimo_nombre;\r\n};\r\n",
+   "nuevo": "  std::string ultimo_nombre;\r\n  std::uint64_t vuelta = 0;\r\n};\r\n"
+  },
+  {
+   "archivo": "src/directory/libro_piezas.h",
+   "viejo": "  bool relay_propio = false;\r\n  bool ya_paso = false;\r\n};\r\n",
+   "nuevo": "  bool relay_propio = false;\r\n  bool ya_paso = false;\r\n  std::uint64_t vuelta = 0;\r\n};\r\n"
+  },
+  {
+   "archivo": "src/directory/libro.h",
+   "viejo": "  std::size_t listadas_ = 0;\r\n",
+   "nuevo": "  std::size_t listadas_ = 0;\r\n  std::uint64_t vueltas_ = 0;\r\n"
+  },
+  {
+   "archivo": "src/directory/libro_anotar.cpp",
+   "viejo": "  nueva.ya_paso = false;\r\n",
+   "nuevo": "  nueva.ya_paso = false;\r\n  nueva.vuelta = ++vueltas_;\r\n"
+  }
+ ]
+}
