@@ -144,6 +144,11 @@ ventrik::Clave clave_de(ventrik::servidor::Evento evento) {
     case Evento::base_actualizada: return Clave::servidor_base_actualizada;
     case Evento::base_no_actualizada: return Clave::servidor_base_no_actualizada;
     case Evento::base_sin_caja: return Clave::servidor_base_sin_caja;
+    case Evento::lista_anotada: return Clave::servidor_lista_anotada;
+    case Evento::lista_negada: return Clave::servidor_lista_negada;
+    case Evento::lista_sin_respuesta: return Clave::servidor_lista_sin_respuesta;
+    case Evento::comprobacion_respondida: return Clave::servidor_comprobacion;
+    case Evento::lista_danada: return Clave::servidor_lista_danada;
   }
   return Clave::servidor_conectada;
 }
@@ -738,7 +743,8 @@ int wmain(int cantidad, wchar_t** argumentos) {
       DeleteFileW(archivo_codigo.c_str());
     }
     if (evento == ventrik::servidor::Evento::error_base || evento == ventrik::servidor::Evento::maximo_en_xp ||
-        evento == ventrik::servidor::Evento::contrasena_rehecha || evento == ventrik::servidor::Evento::base_sin_caja) {
+        evento == ventrik::servidor::Evento::contrasena_rehecha || evento == ventrik::servidor::Evento::base_sin_caja ||
+        evento == ventrik::servidor::Evento::lista_danada) {
       registro.agregar(texto(clave_de(evento)));
       return;
     }

@@ -313,10 +313,10 @@ Servidor::Servidor(cifrado::IdentidadServidor& identidad, Opciones opciones, Avi
       avisar_(std::move(avisar)),
       proteccion_(opciones_.proteccion),
       comprobador_(despertador_, opciones_.comprobaciones_en_cola) {
-  static_assert(FD_SETSIZE > 6 + kSocketsDelPuente, "");
+  static_assert(FD_SETSIZE > 7 + kSocketsDelPuente, "");
   programa_minimo_fijo_ = opciones_.protocolo.programa_minimo;
   opciones_.conexiones_maximas =
-      std::min(opciones_.conexiones_maximas, static_cast<std::size_t>(FD_SETSIZE - 6 - kSocketsDelPuente));
+      std::min(opciones_.conexiones_maximas, static_cast<std::size_t>(FD_SETSIZE - 7 - kSocketsDelPuente));
 }
 
 Servidor::~Servidor() {
@@ -354,6 +354,7 @@ bool Servidor::escuchar() {
     std::string carpeta_archivos;
     std::optional<protocolo::ConfigDeRed> config_red;
     std::vector<ReenvioUpnp> reenvios;
+    LecturaDeLista config_lista;
   };
   std::promise<Cargado> cargado;
   auto futuro = cargado.get_future();
@@ -410,20 +411,24 @@ bool Servidor::escuchar() {
                            base.segundos_pasos(), base.llaves(), base.generaciones_sueltas(), quitado, permitido,
                            base.texto_guardado("rehacer_contrasena") == "1", bien, config_archivos,
                            std::move(archivos), base.texto_guardado("carpeta_archivos"), base.leer_config_de_red(),
-                           base.reenvios_upnp()});
+                           base.reenvios_upnp(), base.leer_config_de_lista()});
         return {};
       }, true)) {
     return false;
   }
   auto [canales, retencion, usuarios, nombre, contrasena, cifra, seguridad, segundos, llaves, sueltas, quitado, permitido,
-        rehacer, bien, config_archivos, archivos, carpeta_archivos, config_red, reenvios] = futuro.get();
+        rehacer, bien, config_archivos, archivos, carpeta_archivos, config_red, reenvios, config_lista] = futuro.get();
   config_archivos_ = config_archivos;
   contrasena_ = contrasena.empty() ? std::nullopt : leer_contrasena(contrasena);
-  if (!bien || !usuarios || !segundos || !llaves || !sueltas || !config_red || (!contrasena.empty() && !contrasena_)) {
+  if (!config_lista) {
+    avisar(Evento::lista_danada, red::Direccion{});
+  }
+  if (!bien || !usuarios || !segundos || !llaves || !sueltas || !config_red || !config_lista || (!contrasena.empty() && !contrasena_)) {
     return false;
   }
   config_red_ = std::move(*config_red);
   reenvios_upnp_ = std::move(reenvios);
+  config_lista_ = std::move(*config_lista);
   for (const auto& suelta : *sueltas) {
     generaciones_sueltas_[suelta.clave] = suelta.generacion;
   }
@@ -562,6 +567,12 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
       FD_SET(static_cast<SOCKET>(socket->get()), &lectura);
     }
     for (const red::Socket* socket : puente_.para_escribir()) {
+      FD_SET(static_cast<SOCKET>(socket->get()), &escritura);
+    }
+    for (const red::Socket* socket : anotaciones_.para_leer()) {
+      FD_SET(static_cast<SOCKET>(socket->get()), &lectura);
+    }
+    for (const red::Socket* socket : anotaciones_.para_escribir()) {
       FD_SET(static_cast<SOCKET>(socket->get()), &escritura);
     }
     espera = std::min(espera, std::max(std::chrono::milliseconds{0},
@@ -809,6 +820,9 @@ void Servidor::avanzar(Conexion& conexion) {
       const PrimerByte primero = mirar_primer_byte(conexion.socket, conexion.origen, conexion.saludo_binario);
       if (primero != PrimerByte::tls) {
         conexion.terminar = primero == PrimerByte::cerrar;
+        if (!conexion.saludo_binario.empty() && conexion.saludo_binario.front() == protocolo::kSaludoComprobacion) {
+          conexion.limite = std::min(conexion.limite, Reloj::now() + opciones_.tiempo_para_comprobacion);
+        }
         return;
       }
       const auto veredicto = proteccion_.empezar_saludo(conexion.origen, Reloj::now());
@@ -1339,6 +1353,12 @@ void Servidor::atender_pedido(Conexion& conexion, const protocolo::Marco& marco)
       return;
     case TipoMensaje::pedir_config_de_red:
       pedir_config_de_red(conexion, marco);
+      return;
+    case TipoMensaje::pedir_config_de_lista:
+      pedir_config_de_lista(conexion, marco);
+      return;
+    case TipoMensaje::cambiar_config_de_lista:
+      cambiar_config_de_lista(conexion, marco);
       return;
     case TipoMensaje::esperar_prueba_de_puerto:
       esperar_prueba_de_puerto(conexion, marco);
@@ -3322,6 +3342,30 @@ DatosParaRedLocal Servidor::datos_para_red_local() const {
   return datos;
 }
 
+DatosParaLista Servidor::datos_para_lista() const {
+  const auto local = datos_para_red_local();
+  DatosParaLista datos;
+  datos.nombre = local.nombre;
+  datos.puerto = local.puerto;
+  datos.personas = local.personas;
+  datos.tope = local.tope;
+  datos.con_contrasena = local.con_contrasena;
+  datos.solo_con_invitacion = local.solo_con_invitacion;
+  datos.nivel = seguridad_.nivel;
+  for (const auto& canal : canales_) {
+    if (canal.tipo != protocolo::TipoCanal::voz || canal.solo_admins ||
+        datos.canales.size() >= protocolo::kMaximoCanalesEnFicha) {
+      continue;
+    }
+    const auto personas = std::count_if(conexiones_.begin(), conexiones_.end(), [&canal](const auto& conexion) {
+      return conexion->estado == Estado::conectada && !conexion->terminar && conexion->canal == canal.id;
+    });
+    datos.canales.push_back(protocolo::CanalDeFicha{
+        canal.nombre, static_cast<std::uint16_t>(std::min<std::size_t>(static_cast<std::size_t>(personas), 0xFFFF))});
+  }
+  return datos;
+}
+
 void Servidor::atender_invitaciones(Conexion& conexion, const protocolo::Marco& marco) {
   const auto tipo = static_cast<TipoMensaje>(marco.tipo);
   const auto crear = tipo == TipoMensaje::crear_invitacion
@@ -3478,6 +3522,27 @@ void Servidor::pedir_config_de_red(Conexion& conexion, const protocolo::Marco& m
   respuesta.estado.upnp = estado_upnp_;
   respuesta.estado.ip_del_modem = ip_del_modem_;
   encolar(conexion, respuesta);
+}
+
+void Servidor::avisar_config_de_lista() {
+  const protocolo::ConfigDeListaDelServidor respuesta{config_lista_, anotaciones_.estados()};
+  for (auto& otra : conexiones_) {
+    if (otra->estado == Estado::conectada && !otra->terminar && otra->es_dueno()) {
+      encolar(*otra, respuesta);
+    }
+  }
+}
+
+void Servidor::pedir_config_de_lista(Conexion& conexion, const protocolo::Marco& marco) {
+  if (!protocolo::leer_mensaje<protocolo::PedirConfigDeLista>(marco.cuerpo)) {
+    error_de_protocolo(conexion);
+    return;
+  }
+  if (!conexion.es_dueno()) {
+    negar(conexion, TipoMensaje::pedir_config_de_lista, MotivoNegado::sin_permiso);
+    return;
+  }
+  encolar(conexion, protocolo::ConfigDeListaDelServidor{config_lista_, anotaciones_.estados()});
 }
 
 void Servidor::esperar_prueba_de_puerto(Conexion& conexion, const protocolo::Marco& marco) {

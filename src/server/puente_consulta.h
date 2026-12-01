@@ -8,6 +8,7 @@
 #include "common/cifrado/identidad.h"
 #include "common/cifrado/tls.h"
 #include "common/protocol/caminos.h"
+#include "common/protocol/directorio.h"
 #include "common/protocol/marcos.h"
 #include "common/protocol/pedidos.h"
 #include "common/protocol/relay.h"
@@ -42,6 +43,7 @@ class ConsultaAlRelay {
     return destino_ < destinos_.size() ? std::vector<red::Direccion>{destinos_[destino_]} : std::vector<red::Direccion>{};
   }
   const std::optional<protocolo::MotivoRelay>& negada() const { return negada_; }
+  std::uint16_t ms_al_relay() const { return ms_al_relay_; }
 
  private:
   void conectar_siguiente(Instante ahora);
@@ -62,7 +64,9 @@ class ConsultaAlRelay {
   std::optional<protocolo::RelayDesafio> desafio_;
   std::uint64_t siguiente_ = 0;
   Instante limite_{};
-  Instante ultimo_envio_{};
+  Instante ping_mandado_{};
+  std::uint64_t marca_ping_ = 0;
+  std::uint16_t ms_al_relay_ = protocolo::kSinMedir;
   std::vector<protocolo::RelayPersonaNueva> personas_;
   std::optional<protocolo::RelayAnotado> anotado_;
   std::optional<protocolo::RelayTestigo> testigo_;

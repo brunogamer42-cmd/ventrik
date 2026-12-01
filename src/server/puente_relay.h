@@ -41,6 +41,7 @@ class PuenteRelay {
   void codigos(const std::vector<HuellaLentaGuardada>& activos);
   bool pide_codigos();
   std::optional<cifrado::Huella::Bytes> anotado_en() const;
+  std::uint16_t ms_al_relay() const;
   protocolo::EstadoRelay estado() const { return estado_; }
   void tope_de_conexiones(std::size_t tope) { tope_conexiones_ = tope; }
   void cerrar() {

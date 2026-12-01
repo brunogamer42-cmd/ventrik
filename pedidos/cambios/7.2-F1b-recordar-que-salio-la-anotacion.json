@@ -1,0 +1,33 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Hallazgo 1 de la revision del paso 7.2 (parte 2): la consulta recuerda si llego a mandar DirectorioAnotar, y si termina sin respuesta el estado guarda la ficha mandada para que despues salga la baja.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=PonerEsIdempotente,QuitarSinFichaSeBorra,ActivosVaciosSinFicha,PonerFichaSinFichaMuestraElMotivo,PonerRespetaElOrdenYElTope,CerrarSinConsultaNoRompe,QuitarConFichaMandadaDaDeBaja,ActivosSoloDeLosNoQuitados,EstadosSinLosQuitados,SinAnotacionPendienteNoSeFirma,RenovacionSinPruebaYUnaPorHora,SinRespuestaEsperaCadaVezMas,CambioDeFichaComoMuchoUnaVezPorMinuto,SinFichaYConMandadaTocaBaja,NegadoPorPruebaDejaDeSerRenovacion,OtroCaminoNoEsRenovacion,NoComprobadoSigueSiendoRenovacion,NegadoPruebaDeTrabajoReintentaConPrueba,PrimeraVezMuestraAnotando,SinFichaNoEmpiezaNada,UnaConsultaALaVez,NombreQueNoResuelveEsSinRespuesta,NombreDeDirectorioQueDaIpPrivadaNoSeUsa,AnotadoGuardaLaIpDelDirectorio,AvisoSoloCuandoCambiaElEstado,ConsultaAnotaConElDirectorioDePrueba,ConsultaDaDeBaja,ConsultaSinDirectorioTerminaSinRespuesta,ConsultaConHuellaDistintaNoMandaNada,ConsultaVenceALosSetentaSegundos,PruebaDeTrabajoConTopeDeDificultad,DificultadMayorQueVeinteNoSeCalcula,AnotadoListadoTermina,AnotadoPendienteTermina,NegadoDeOtroPedidoCorta,BajaSinFichaQuedaEsperando,RechazoEsVersionVieja,BienvenidaEnSuFaseAvanza,MensajeFueraDeFaseCorta,PingSeContesta,MuchosPingsDelDirectorioCortan,EsperaSinRespuestaDuplicaHastaTreintaMinutos,RenovarEntreUnoYCincoMinutos,NegadoEntreUnMinutoYUnDia,TopePorIpCuatroPorIp,TopePorIpTopeTotal,TopePorIpNoPasaDeCuatroMilNoventaYSeis,PuertoMenorQueMilVeinticuatroNoContesta,IpsV6DeLaMismaRedCuentanJuntas,FabricasDeTopesUsanLasConstantes,ComprobacionConHuellaActivaSeFirma,ComprobacionConHuellaAjenaNoSeFirma,SeisPorMinutoPorIp,TopeTotalDeVeinteFirmas,PedidoCortoNoSeFirma,FirmaQueFallaNoContesta,ComprobacionDelDirectorioPasaConElTopeGlobalAgotado,SinActivosNoSeFirma,ElDirectorioTambienTieneTope,DesdeEstaPcVaPorElReservado,OtraIpConLaHuellaDelDirectorioVaPorElTopeComun,RelayPrendidoCortaLaAnotacionDirecta' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/anotaciones_consulta.h",
+   "viejo": "  red::Direccion donde() const;\r\n",
+   "nuevo": "  red::Direccion donde() const;\r\n  bool mando() const { return mando_; }\r\n"
+  },
+  {
+   "archivo": "src/server/anotaciones_consulta.h",
+   "viejo": "  bool calculo_ = false;\r\n",
+   "nuevo": "  bool calculo_ = false;\r\n  bool mando_ = false;\r\n"
+  },
+  {
+   "archivo": "src/server/consulta_al_directorio_responder.cpp",
+   "viejo": "    m.ficha = pedido_.ficha;\r\n    consulta_->mandar(m);\r\n",
+   "nuevo": "    m.ficha = pedido_.ficha;\r\n    consulta_->mandar(m);\r\n    mando_ = true;\r\n"
+  },
+  {
+   "archivo": "src/server/anotaciones_vuelta.cpp",
+   "viejo": "    const bool cambio = aplicar(*estado, tarea_, resultado, mandando_, calculo, ahora);\r\n",
+   "nuevo": "    const bool cambio = aplicar(*estado, tarea_, resultado, mandando_, calculo, ahora);\r\n    if (tarea_ == TareaDeDirectorio::anotar && consulta_->mando() &&\r\n        resultado.estado == protocolo::EstadoDeLista::sin_respuesta) {\r\n      estado->mandada = mandando_;\r\n    }\r\n"
+  }
+ ]
+}

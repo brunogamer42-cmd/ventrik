@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Hallazgo 5 de la revision del paso 7.2 (parte 1): la consulta y el estado de cada directorio guardan todas las direcciones resueltas, no solo la que se uso. Solo agrega un accesor y un campo.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=PonerEsIdempotente,QuitarSinFichaSeBorra,ActivosVaciosSinFicha,PonerFichaSinFichaMuestraElMotivo,PonerRespetaElOrdenYElTope,CerrarSinConsultaNoRompe,QuitarConFichaMandadaDaDeBaja,ActivosSoloDeLosNoQuitados,EstadosSinLosQuitados,SinAnotacionPendienteNoSeFirma,RenovacionSinPruebaYUnaPorHora,SinRespuestaEsperaCadaVezMas,CambioDeFichaComoMuchoUnaVezPorMinuto,SinFichaYConMandadaTocaBaja,NegadoPorPruebaDejaDeSerRenovacion,OtroCaminoNoEsRenovacion,NoComprobadoSigueSiendoRenovacion,NegadoPruebaDeTrabajoReintentaConPrueba,PrimeraVezMuestraAnotando,SinFichaNoEmpiezaNada,UnaConsultaALaVez,NombreQueNoResuelveEsSinRespuesta,NombreDeDirectorioQueDaIpPrivadaNoSeUsa,AnotadoGuardaLaIpDelDirectorio,AvisoSoloCuandoCambiaElEstado,ConsultaAnotaConElDirectorioDePrueba,ConsultaDaDeBaja,ConsultaSinDirectorioTerminaSinRespuesta,ConsultaConHuellaDistintaNoMandaNada,ConsultaVenceALosSetentaSegundos,PruebaDeTrabajoConTopeDeDificultad,DificultadMayorQueVeinteNoSeCalcula,AnotadoListadoTermina,AnotadoPendienteTermina,NegadoDeOtroPedidoCorta,BajaSinFichaQuedaEsperando,RechazoEsVersionVieja,BienvenidaEnSuFaseAvanza,MensajeFueraDeFaseCorta,PingSeContesta,MuchosPingsDelDirectorioCortan,EsperaSinRespuestaDuplicaHastaTreintaMinutos,RenovarEntreUnoYCincoMinutos,NegadoEntreUnMinutoYUnDia,TopePorIpCuatroPorIp,TopePorIpTopeTotal,TopePorIpNoPasaDeCuatroMilNoventaYSeis,PuertoMenorQueMilVeinticuatroNoContesta,IpsV6DeLaMismaRedCuentanJuntas,FabricasDeTopesUsanLasConstantes,ComprobacionConHuellaActivaSeFirma,ComprobacionConHuellaAjenaNoSeFirma,SeisPorMinutoPorIp,TopeTotalDeVeinteFirmas,PedidoCortoNoSeFirma,FirmaQueFallaNoContesta,ComprobacionDelDirectorioPasaConElTopeGlobalAgotado,SinActivosNoSeFirma,ElDirectorioTambienTieneTope,DesdeEstaPcVaPorElReservado,OtraIpConLaHuellaDelDirectorioVaPorElTopeComun,ConsultaGuardaTodasLasDireccionesResueltas' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/anotaciones_consulta.h",
+   "viejo": "  bool calculo() const { return calculo_; }\r\n",
+   "nuevo": "  bool calculo() const { return calculo_; }\r\n  const std::vector<red::Direccion>& destinos() const { return destinos_; }\r\n"
+  },
+  {
+   "archivo": "src/server/anotaciones.h",
+   "viejo": "  Instante contactado_en{};\r\n",
+   "nuevo": "  Instante contactado_en{};\r\n  std::vector<red::Direccion> destinos;\r\n"
+  }
+ ]
+}

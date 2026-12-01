@@ -14,6 +14,7 @@
 #include "client/mi_identidad.h"
 #include "client/mis_servidores.h"
 #include "client/ui/servidor.h"
+#include "common/plegado.h"
 #include "common/texto.h"
 #include "common/utf.h"
 
@@ -957,13 +958,27 @@ class Dibujo {
         pedido_.red = pantalla_.red.config;
       }
       cy += px(46);
-      for (const auto& [clave, etapa] : {std::make_pair(Clave::hostear_lista_publica, 7),
-                                         std::make_pair(Clave::hostear_con_windows, 11)}) {
-        apagado(llega_en(etapa), [&, clave = clave] { casilla(t(clave), ImVec2(cx, cy), false); });
-        cy += px(46);
+      if (es_nombre_de_fabrica(pantalla_.nombre.data())) {
+        apagado(t(Clave::hostear_publica_fabrica),
+                [&] { casilla(t(Clave::hostear_lista_publica), ImVec2(cx, cy), false); });
+      } else if (casilla(t(Clave::hostear_lista_publica), ImVec2(cx, cy), pantalla_.lista.config.aparecer)) {
+        pantalla_.lista.config.aparecer = !pantalla_.lista.config.aparecer;
+        pedido_.lista = pantalla_.lista.config;
       }
+      cy += px(46);
+      apagado(llega_en(11), [&] { casilla(t(Clave::hostear_con_windows), ImVec2(cx, cy), false); });
+      cy += px(46);
       return nota(ImVec2(cx, cy), interior, t(pantalla_.limitado ? Clave::hostear_limitado_si : Clave::hostear_limitado_no));
     });
+    if (pantalla_.lista.config.aparecer && !es_nombre_de_fabrica(pantalla_.nombre.data())) {
+      bool cambio = false;
+      y = dibujar_lista_publica(pantalla_.idioma, pantalla_.lista, cambio, x, y + px(16), ancho);
+      y = dibujar_directorios_de_lista(pantalla_.idioma, pantalla_.lista, protocolo::relay_en_uso(pantalla_.red.config),
+                                       pantalla_.configurando, cambio, x, y + px(16), ancho);
+      if (cambio) {
+        pedido_.lista = pantalla_.lista.config;
+      }
+    }
     if (!pantalla_.configurando && !pantalla_.exportada) {
       y = nota(ImVec2(x, y + px(16)), ancho, t(Clave::hostear_sin_exportar_largo), color::amarillo);
     }
@@ -1064,7 +1079,8 @@ class Dibujo {
                              pantalla_.archivos,
                              pantalla_.carpeta,
                              pantalla_.solo_con_invitacion,
-                             pantalla_.red.config};
+                             pantalla_.red.config,
+                             pantalla_.lista.config};
     borrar_contrasenas(pantalla_);
   }
 

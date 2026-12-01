@@ -85,12 +85,18 @@ inline dir::OpcionesDirectorio opciones_de_prueba() {
 
 inline std::vector<red::Direccion> sin_nombres(std::string_view, std::uint16_t) { return {}; }
 
+inline std::vector<red::Direccion> casa_publica(std::string_view, std::uint16_t puerto) {
+  auto direccion = caminos_de_prueba::camino_ip("203.0.113.9:7700").direccion;
+  direccion.puerto = puerto;
+  return {direccion};
+}
+
 inline std::vector<red::Subred> sin_redes() { return {}; }
 
 struct Montaje {
-  explicit Montaje(dir::OpcionesDirectorio opciones = opciones_de_prueba())
+  explicit Montaje(dir::OpcionesDirectorio opciones = opciones_de_prueba(), dir::Resolver resolver = sin_nombres)
       : identidad(prueba::identidad_nueva()),
-        directorio(identidad, std::move(opciones), nullptr, registro, sin_nombres, sin_redes) {
+        directorio(identidad, std::move(opciones), nullptr, registro, std::move(resolver), sin_redes) {
     REQUIRE(directorio.escuchar());
   }
   Montaje(const Montaje&) = delete;

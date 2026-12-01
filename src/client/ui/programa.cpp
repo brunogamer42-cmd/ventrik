@@ -632,9 +632,10 @@ class Programa {
     preparar_invitar(hostear_.invitar);
     config_recibida_ = false;
     red_recibida_ = false;
+    lista_recibida_ = false;
     puerto_en_vivo_ = andando != mios_.end() ? andando->puerto : std::uint16_t{0};
     ordenar({protocolo::PedirConfigSeguridad{}, protocolo::PedirRegistro{}, protocolo::PedirConfigDeArchivos{},
-             protocolo::PedirInvitaciones{}, protocolo::PedirConfigDeRed{}});
+             protocolo::PedirInvitaciones{}, protocolo::PedirConfigDeRed{}, protocolo::PedirConfigDeLista{}});
   }
 
   PantallaInvitar* invitar_abierta() {
@@ -807,6 +808,7 @@ class Programa {
     nuevo.archivos = creacion.archivos;
     nuevo.carpeta_archivos = creacion.carpeta_archivos;
     nuevo.red = std::move(creacion.red);
+    nuevo.lista = std::move(creacion.lista);
     nuevo.red.solo_con_invitacion = creacion.solo_con_invitacion;
     red_de_primera_ = nuevo.red;
     PantallaInvitar reglas;
@@ -1152,6 +1154,10 @@ class Programa {
     if (pedido.red && en_vivo && red_recibida_) {
       hostear_.error.clear();
       ordenar({protocolo::CambiarConfigDeRed{*pedido.red}});
+    }
+    if (pedido.lista && en_vivo && lista_recibida_) {
+      hostear_.lista.error.clear();
+      ordenar({protocolo::CambiarConfigDeLista{*pedido.lista}});
     }
     if (pedido.sacar_admin && en_vivo && *pedido.sacar_admin < hostear_.admins.size()) {
       ordenar({protocolo::SacarAdminGuardado{hostear_.admins[*pedido.sacar_admin].nombre}});
@@ -2643,6 +2649,20 @@ class Programa {
       upnp_del_servidor_ = de_red->estado.upnp;
       red_recibida_ = true;
       hostear_.solo_con_invitacion = de_red->config.solo_con_invitacion;
+    } else if (negado != nullptr && (negado->pedido == protocolo::TipoMensaje::pedir_config_de_lista ||
+                                     negado->pedido == protocolo::TipoMensaje::cambiar_config_de_lista)) {
+      hostear_.lista.error = cliente::explicar(pantalla_.idioma, negado->motivo);
+      if (negado->pedido == protocolo::TipoMensaje::cambiar_config_de_lista) {
+        lista_recibida_ = false;
+        ordenar({protocolo::PedirConfigDeLista{}});
+      }
+    } else if (const auto* de_lista = std::get_if<protocolo::ConfigDeListaDelServidor>(&novedad);
+               de_lista != nullptr && en_hostear_ && hostear_.configurando) {
+      if (!lista_recibida_) {
+        poner_lista(hostear_.lista, de_lista->config);
+      }
+      hostear_.lista.estados = de_lista->estados;
+      lista_recibida_ = true;
     }
   }
 
@@ -3266,6 +3286,7 @@ class Programa {
   bool confirmar_quitar_ = false;
   protocolo::EstadoUpnp upnp_del_servidor_ = protocolo::EstadoUpnp::apagado;
   bool red_recibida_ = false;
+  bool lista_recibida_ = false;
   std::uint16_t puerto_en_vivo_ = 0;
   cliente::BusquedaRedLocal busqueda_{[this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};
   cliente::PruebaEnCurso prueba_red_{[this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};

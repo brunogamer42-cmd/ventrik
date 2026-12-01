@@ -14,7 +14,7 @@
 
 namespace ventrik::protocolo {
 namespace {
-constexpr std::uint8_t kVersionServidorNuevo = 3;
+constexpr std::uint8_t kVersionServidorNuevo = 4;
 constexpr std::uint8_t kVersionEntrada = 1;
 constexpr std::uint8_t kVersionPublicos = 1;
 constexpr std::uint8_t kVersionUpnp = 1;
@@ -163,7 +163,7 @@ cifrado::Secreto armar_servidor_nuevo(const ServidorNuevo& nuevo) {
   return armar_secreto([&nuevo](Escritor& escritor) {
     if (!es_nombre_valido(nuevo.nombre) || !es_nombre_valido(nuevo.nombre_dueno) || !es_valida(nuevo.seguridad) ||
         !es_arranque_valido(nuevo.arranque) || !es_valida(nuevo.archivos) ||
-        !es_carpeta_de_archivos_valida(nuevo.carpeta_archivos)) {
+        !es_carpeta_de_archivos_valida(nuevo.carpeta_archivos) || !es_config_de_lista_valida(nuevo.lista)) {
       escritor.marcar_error();
       return;
     }
@@ -177,6 +177,7 @@ cifrado::Secreto armar_servidor_nuevo(const ServidorNuevo& nuevo) {
     escribir_secreto(escritor, nuevo.arranque, kMaximoContrasenaDeArranque);
     escribir_config_de_archivos(escritor, nuevo.archivos);
     escritor.escribir_texto(nuevo.carpeta_archivos, kMaximoBytesCarpeta);
+    escribir_config_de_lista(escritor, nuevo.lista);
     escribir_config_de_red(escritor, nuevo.red);
     escritor.escribir_booleano(nuevo.invitacion.has_value());
     if (nuevo.invitacion.has_value()) {
@@ -200,6 +201,7 @@ std::optional<ServidorNuevo> leer_servidor_nuevo(gsl::span<const std::uint8_t> d
   nuevo.arranque = leer_secreto(lector, kMaximoContrasenaDeArranque);
   leer_config_de_archivos(lector, nuevo.archivos);
   nuevo.carpeta_archivos = lector.leer_texto(kMaximoBytesCarpeta);
+  leer_config_de_lista(lector, nuevo.lista);
   leer_config_de_red(lector, nuevo.red);
   const bool hay_invitacion = lector.leer_booleano();
   if (hay_invitacion && lector.ok()) {
@@ -216,7 +218,7 @@ std::optional<ServidorNuevo> leer_servidor_nuevo(gsl::span<const std::uint8_t> d
   std::copy(dueno.begin(), dueno.end(), nuevo.dueno.begin());
   if (!es_nombre_valido(nuevo.nombre) || !es_nombre_valido(nuevo.nombre_dueno) || !es_valida(nuevo.seguridad) ||
       nuevo.dueno[0] != 0x04 || !es_arranque_valido(nuevo.arranque) ||
-      !es_carpeta_de_archivos_valida(nuevo.carpeta_archivos)) {
+      !es_carpeta_de_archivos_valida(nuevo.carpeta_archivos) || !es_config_de_lista_valida(nuevo.lista)) {
     return std::nullopt;
   }
   return nuevo;

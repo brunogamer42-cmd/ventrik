@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Hallazgo 1 de la revision del paso 7.2 (parte 1): si el due\u00f1o prende el relay mientras se anota con la ficha directa (con IP), la consulta en marcha mandaba igual esa ficha. Ahora poner_ficha corta la anotacion en marcha cuando la ficha nueva no existe o cambia de camino (directo a relay o al reves).",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=PonerEsIdempotente,QuitarSinFichaSeBorra,ActivosVaciosSinFicha,PonerFichaSinFichaMuestraElMotivo,PonerRespetaElOrdenYElTope,CerrarSinConsultaNoRompe,QuitarConFichaMandadaDaDeBaja,ActivosSoloDeLosNoQuitados,EstadosSinLosQuitados,SinAnotacionPendienteNoSeFirma,RenovacionSinPruebaYUnaPorHora,SinRespuestaEsperaCadaVezMas,CambioDeFichaComoMuchoUnaVezPorMinuto,SinFichaYConMandadaTocaBaja,NegadoPorPruebaDejaDeSerRenovacion,OtroCaminoNoEsRenovacion,NoComprobadoSigueSiendoRenovacion,NegadoPruebaDeTrabajoReintentaConPrueba,PrimeraVezMuestraAnotando,SinFichaNoEmpiezaNada,UnaConsultaALaVez,NombreQueNoResuelveEsSinRespuesta,NombreDeDirectorioQueDaIpPrivadaNoSeUsa,AnotadoGuardaLaIpDelDirectorio,AvisoSoloCuandoCambiaElEstado,ConsultaAnotaConElDirectorioDePrueba,ConsultaDaDeBaja,ConsultaSinDirectorioTerminaSinRespuesta,ConsultaConHuellaDistintaNoMandaNada,ConsultaVenceALosSetentaSegundos,PruebaDeTrabajoConTopeDeDificultad,DificultadMayorQueVeinteNoSeCalcula,AnotadoListadoTermina,AnotadoPendienteTermina,NegadoDeOtroPedidoCorta,BajaSinFichaQuedaEsperando,RechazoEsVersionVieja,BienvenidaEnSuFaseAvanza,MensajeFueraDeFaseCorta,PingSeContesta,MuchosPingsDelDirectorioCortan,EsperaSinRespuestaDuplicaHastaTreintaMinutos,RenovarEntreUnoYCincoMinutos,NegadoEntreUnMinutoYUnDia,TopePorIpCuatroPorIp,TopePorIpTopeTotal,TopePorIpNoPasaDeCuatroMilNoventaYSeis,PuertoMenorQueMilVeinticuatroNoContesta,IpsV6DeLaMismaRedCuentanJuntas,FabricasDeTopesUsanLasConstantes,ComprobacionConHuellaActivaSeFirma,ComprobacionConHuellaAjenaNoSeFirma,SeisPorMinutoPorIp,TopeTotalDeVeinteFirmas,PedidoCortoNoSeFirma,FirmaQueFallaNoContesta,ComprobacionDelDirectorioPasaConElTopeGlobalAgotado,SinActivosNoSeFirma,ElDirectorioTambienTieneTope,DesdeEstaPcVaPorElReservado,OtraIpConLaHuellaDelDirectorioVaPorElTopeComun,RelayPrendidoCortaLaAnotacionDirecta' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/anotaciones.cpp",
+   "viejo": "  ficha_ = std::move(ficha);\r\n",
+   "nuevo": "  ficha_ = std::move(ficha);\r\n  if (en_curso_ && tarea_ == TareaDeDirectorio::anotar && mandando_ &&\r\n      (!ficha_.ficha || mandando_->relay.has_value() != ficha_.ficha->relay.has_value())) {\r\n    cerrar();\r\n  }\r\n"
+  }
+ ]
+}

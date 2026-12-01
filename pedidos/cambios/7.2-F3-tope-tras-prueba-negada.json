@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Hallazgo 3 de la revision del paso 7.2: la espera tras una prueba de trabajo negada en una renovacion no tenia tope (un directorio podia dejar al servidor 136 anios sin reintentar). Ahora se limita a kMaximaEsperaTrasNegado como las otras ramas.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=PonerEsIdempotente,QuitarSinFichaSeBorra,ActivosVaciosSinFicha,PonerFichaSinFichaMuestraElMotivo,PonerRespetaElOrdenYElTope,CerrarSinConsultaNoRompe,QuitarConFichaMandadaDaDeBaja,ActivosSoloDeLosNoQuitados,EstadosSinLosQuitados,SinAnotacionPendienteNoSeFirma,RenovacionSinPruebaYUnaPorHora,SinRespuestaEsperaCadaVezMas,CambioDeFichaComoMuchoUnaVezPorMinuto,SinFichaYConMandadaTocaBaja,NegadoPorPruebaDejaDeSerRenovacion,OtroCaminoNoEsRenovacion,NoComprobadoSigueSiendoRenovacion,NegadoPruebaDeTrabajoReintentaConPrueba,PrimeraVezMuestraAnotando,SinFichaNoEmpiezaNada,UnaConsultaALaVez,NombreQueNoResuelveEsSinRespuesta,NombreDeDirectorioQueDaIpPrivadaNoSeUsa,AnotadoGuardaLaIpDelDirectorio,AvisoSoloCuandoCambiaElEstado,ConsultaAnotaConElDirectorioDePrueba,ConsultaDaDeBaja,ConsultaSinDirectorioTerminaSinRespuesta,ConsultaConHuellaDistintaNoMandaNada,ConsultaVenceALosSetentaSegundos,PruebaDeTrabajoConTopeDeDificultad,DificultadMayorQueVeinteNoSeCalcula,AnotadoListadoTermina,AnotadoPendienteTermina,NegadoDeOtroPedidoCorta,BajaSinFichaQuedaEsperando,RechazoEsVersionVieja,BienvenidaEnSuFaseAvanza,MensajeFueraDeFaseCorta,PingSeContesta,MuchosPingsDelDirectorioCortan,EsperaSinRespuestaDuplicaHastaTreintaMinutos,RenovarEntreUnoYCincoMinutos,NegadoEntreUnMinutoYUnDia,TopePorIpCuatroPorIp,TopePorIpTopeTotal,TopePorIpNoPasaDeCuatroMilNoventaYSeis,PuertoMenorQueMilVeinticuatroNoContesta,IpsV6DeLaMismaRedCuentanJuntas,FabricasDeTopesUsanLasConstantes,ComprobacionConHuellaActivaSeFirma,ComprobacionConHuellaAjenaNoSeFirma,SeisPorMinutoPorIp,TopeTotalDeVeinteFirmas,PedidoCortoNoSeFirma,FirmaQueFallaNoContesta,ComprobacionDelDirectorioPasaConElTopeGlobalAgotado,SinActivosNoSeFirma,ElDirectorioTambienTieneTope,DesdeEstaPcVaPorElReservado,OtraIpConLaHuellaDelDirectorioVaPorElTopeComun,EsperaTrasPruebaNegadaEnRenovacionTieneTope' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/anotaciones_reglas.cpp",
+   "viejo": "          proxima = ahora + std::max(std::chrono::seconds(1),\r\n                                     std::chrono::seconds{static_cast<std::chrono::seconds::rep>(resultado.segundos)});\r\n",
+   "nuevo": "          proxima = ahora + std::min(kMaximaEsperaTrasNegado,\r\n                                     std::max(std::chrono::seconds(1),\r\n                                              std::chrono::seconds{static_cast<std::chrono::seconds::rep>(resultado.segundos)}));\r\n"
+  }
+ ]
+}

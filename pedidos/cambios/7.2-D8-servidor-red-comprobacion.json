@@ -1,0 +1,43 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "El servidor firma la comprobacion 0xB4 del directorio con tope y la cuenta como falla si no corresponde.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=ComprobacionConHuellaAjenaCuentaComoFalla,SaludoDePruebaSigueIgual,ComprobacionSinAnotacionCuentaComoFalla,ComprobacionIncompletaCuentaComoFalla' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/servidor_red.cpp",
+   "viejo": "#include \"common/protocol/relay.h\"",
+   "nuevo": "#include \"common/protocol/relay.h\"\r\n#include \"common/protocol/ping_publico.h\""
+  },
+  {
+   "archivo": "src/server/servidor_red.cpp",
+   "viejo": "  auto s = static_cast<SOCKET>(socket.get());\r\n  if (juntado.empty()) {\r\n    std::array<char, 1> mira{};\r\n    auto leido = recv(s, mira.data(), 1, MSG_PEEK);",
+   "nuevo": "  auto s = static_cast<SOCKET>(socket.get());\r\n  std::array<char, protocolo::kBytesPedidoDeComprobacion> buffer{};\r\n  if (juntado.empty()) {\r\n    auto leido = recv(s, buffer.data(), 1, MSG_PEEK);"
+  },
+  {
+   "archivo": "src/server/servidor_red.cpp",
+   "viejo": "    auto clase = protocolo::clase_de_saludo(static_cast<std::uint8_t>(static_cast<unsigned char>(mira[0])));",
+   "nuevo": "    auto clase = protocolo::clase_de_saludo(static_cast<std::uint8_t>(static_cast<unsigned char>(buffer[0])));"
+  },
+  {
+   "archivo": "src/server/servidor_red.cpp",
+   "viejo": "    if (clase != protocolo::ClaseDeSaludo::prueba) {",
+   "nuevo": "    if (clase != protocolo::ClaseDeSaludo::prueba && clase != protocolo::ClaseDeSaludo::comprobacion) {"
+  },
+  {
+   "archivo": "src/server/servidor_red.cpp",
+   "viejo": "  auto faltan = static_cast<int>(protocolo::kBytesSaludoBinario - juntado.size());\r\n  std::array<char, protocolo::kBytesSaludoBinario> buffer{};\r\n  auto leido = recv(s, buffer.data(), faltan, 0);",
+   "nuevo": "  const std::uint8_t primero =\r\n      juntado.empty() ? static_cast<std::uint8_t>(static_cast<unsigned char>(buffer[0])) : juntado.front();\r\n  const std::size_t total =\r\n      primero == protocolo::kSaludoComprobacion ? protocolo::kBytesPedidoDeComprobacion : protocolo::kBytesSaludoBinario;\r\n  auto faltan = static_cast<int>(total - juntado.size());\r\n  auto leido = recv(s, buffer.data(), faltan, 0);"
+  },
+  {
+   "archivo": "src/server/servidor_red.cpp",
+   "viejo": "  if (juntado.size() < protocolo::kBytesSaludoBinario) {\r\n    return PrimerByte::esperar;\r\n  }",
+   "nuevo": "  if (juntado.size() < total) {\r\n    return PrimerByte::esperar;\r\n  }\r\n  if (primero == protocolo::kSaludoComprobacion) {\r\n    const auto ahora = std::chrono::steady_clock::now();\r\n    auto respuesta = respuesta_directorio_.atender(\r\n        juntado, origen, ahora, anotaciones_.activos(ahora),\r\n        [this](gsl::span<const std::uint8_t> datos) { return identidad_.firmante().firmar(datos); });\r\n    if (respuesta) {\r\n      send(s, reinterpret_cast<const char*>(respuesta->data()), static_cast<int>(respuesta->size()), 0);\r\n      avisar(Evento::comprobacion_respondida, origen);\r\n    } else {\r\n      avisar(Evento::rechazo_saludo, origen);\r\n      falla(origen);\r\n    }\r\n    cifrado::borrar(juntado);\r\n    juntado.clear();\r\n    return PrimerByte::cerrar;\r\n  }"
+  }
+ ]
+}

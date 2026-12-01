@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Textos de la pantalla de la lista pública (paso 7.2, sección 7.1 del diseño), en español.",
+ "cambios": [
+  {
+   "archivo": "lang/es.txt",
+   "viejo": "ajustes_red_directorios = Directorios\r\n",
+   "nuevo": "ajustes_red_directorios = Directorios\r\nhostear_publica_fabrica = Poné otro nombre al servidor para que aparezca en la lista pública.\r\nhostear_publica_titulo = Lista pública\r\nhostear_publica_descripcion_pista = Descripción (hasta 140 letras)\r\nhostear_publica_categoria = Categoría\r\nhostear_publica_categoria_shooters = Shooters\r\nhostear_publica_categoria_mmo = MMO\r\nhostear_publica_categoria_estrategia = Estrategia\r\nhostear_publica_categoria_survival = Survival\r\nhostear_publica_categoria_charla = Charla\r\nhostear_publica_categoria_musica = Música\r\nhostear_publica_etiqueta_pista = Etiqueta (hasta 16 letras)\r\nhostear_publica_pais = País\r\nhostear_publica_sin_pais = Sin país\r\nhostear_publica_paises = DE Alemania|AR Argentina|BO Bolivia|BR Brasil|CA Canadá|CL Chile|CO Colombia|CR Costa Rica|CU Cuba|EC Ecuador|SV El Salvador|ES España|US Estados Unidos|FR Francia|GT Guatemala|HN Honduras|IT Italia|JP Japón|MX México|NI Nicaragua|PA Panamá|PY Paraguay|PE Perú|PL Polonia|PT Portugal|PR Puerto Rico|GB Reino Unido|DO República Dominicana|RU Rusia|UY Uruguay|VE Venezuela\r\nhostear_publica_ciudad_pista = Ciudad (si querés)\r\nhostear_publica_reglas_pista = Reglas del servidor (hasta 300 letras)\r\nhostear_publica_invalida = Revisá la descripción, las etiquetas, la ciudad o las reglas: hay algo que no se puede publicar.\r\nhostear_publica_oficial = Directorio oficial\r\nhostear_publica_sin_oficial = El directorio oficial todavía no está disponible.\r\nhostear_publica_agregar_pista = Pegá el enlace de otro directorio\r\nhostear_publica_enlace_roto = Ese enlace no es de un directorio de Ventrik.\r\nhostear_publica_repetido = Ese directorio ya está en la lista.\r\nhostear_publica_lleno = Ya hay 8 directorios agregados. Quitá uno para agregar otro.\r\nhostear_publica_confirmar_titulo = ¿Agregar este directorio?\r\nhostear_publica_confirmar_ayuda = Compará la huella con la que te pasó quien lo maneja.\r\nhostear_publica_aviso_ip = Este directorio va a ver la IP de tu PC.\r\nhostear_publica_aviso_relay = Con el relay prendido, la lista muestra el camino del relay y no tu IP. Los directorios que agregues igual ven la IP de tu PC.\r\nhostear_publica_sin_directorios = Elegí al menos un directorio para aparecer en la lista.\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=*extos*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

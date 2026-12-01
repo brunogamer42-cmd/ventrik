@@ -25,7 +25,7 @@ void ConsultaAlRelay::avanzar(Instante ahora) {
   }
 }
 
-void ConsultaAlRelay::trabajar(Instante ahora) {
+void ConsultaAlRelay::trabajar(Instante) {
   if (fase_ != Fase::trabajando || !desafio_) {
     return;
   }
@@ -39,7 +39,6 @@ void ConsultaAlRelay::trabajar(Instante ahora) {
     return;
   }
   consulta_->mandar(*anotar);
-  ultimo_envio_ = ahora;
   fase_ = Fase::esperando_anotado;
 }
 
@@ -79,7 +78,7 @@ void ConsultaAlRelay::leer(const protocolo::Marco& marco, Instante ahora) {
       anotado_ = *m;
       desafio_.reset();
       fase_ = Fase::anotada;
-      ultimo_envio_ = ahora;
+      ping_mandado_ = ahora;
       break;
     }
     case protocolo::TipoMensaje::relay_testigo: {
@@ -127,7 +126,14 @@ void ConsultaAlRelay::leer(const protocolo::Marco& marco, Instante ahora) {
       protocolo::Pong pong;
       pong.marca = m->marca;
       consulta_->mandar(pong);
-      ultimo_envio_ = ahora;
+      break;
+    }
+    case protocolo::TipoMensaje::pong: {
+      const auto m = protocolo::leer_mensaje<protocolo::Pong>(gsl::span<const std::uint8_t>(marco.cuerpo));
+      if (m && marca_ping_ != 0 && m->marca == marca_ping_) {
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(ahora - ping_mandado_).count();
+        ms_al_relay_ = ms >= 0 && ms <= protocolo::kMaximoMsAlRelay ? static_cast<std::uint16_t>(ms) : protocolo::kSinMedir;
+      }
       break;
     }
     default:

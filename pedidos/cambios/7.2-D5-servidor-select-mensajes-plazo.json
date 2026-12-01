@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "El select mira los sockets de las anotaciones, el servidor atiende 123 y 124 y la comprobacion incompleta vence a los 5 s.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "    for (const red::Socket* socket : puente_.para_escribir()) {\r\n      FD_SET(static_cast<SOCKET>(socket->get()), &escritura);\r\n    }",
+   "nuevo": "    for (const red::Socket* socket : puente_.para_escribir()) {\r\n      FD_SET(static_cast<SOCKET>(socket->get()), &escritura);\r\n    }\r\n    for (const red::Socket* socket : anotaciones_.para_leer()) {\r\n      FD_SET(static_cast<SOCKET>(socket->get()), &lectura);\r\n    }\r\n    for (const red::Socket* socket : anotaciones_.para_escribir()) {\r\n      FD_SET(static_cast<SOCKET>(socket->get()), &escritura);\r\n    }"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "    case TipoMensaje::pedir_config_de_red:\r\n      pedir_config_de_red(conexion, marco);\r\n      return;",
+   "nuevo": "    case TipoMensaje::pedir_config_de_red:\r\n      pedir_config_de_red(conexion, marco);\r\n      return;\r\n    case TipoMensaje::pedir_config_de_lista:\r\n      pedir_config_de_lista(conexion, marco);\r\n      return;\r\n    case TipoMensaje::cambiar_config_de_lista:\r\n      cambiar_config_de_lista(conexion, marco);\r\n      return;"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "      if (primero != PrimerByte::tls) {\r\n        conexion.terminar = primero == PrimerByte::cerrar;\r\n        return;\r\n      }",
+   "nuevo": "      if (primero != PrimerByte::tls) {\r\n        conexion.terminar = primero == PrimerByte::cerrar;\r\n        if (!conexion.saludo_binario.empty() && conexion.saludo_binario.front() == protocolo::kSaludoComprobacion) {\r\n          conexion.limite = std::min(conexion.limite, Reloj::now() + opciones_.tiempo_para_comprobacion);\r\n        }\r\n        return;\r\n      }"
+  }
+ ]
+}

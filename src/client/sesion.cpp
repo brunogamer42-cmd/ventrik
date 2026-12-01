@@ -276,6 +276,8 @@ bool Sesion::procesar(const protocolo::Marco& marco) {
       return publicar_si(protocolo::ConfigDeArchivosDelServidor{});
     case TipoMensaje::config_de_red:
       return publicar_si(protocolo::ConfigDeRedDelServidor{});
+    case TipoMensaje::config_de_lista:
+      return publicar_si(protocolo::ConfigDeListaDelServidor{});
     case TipoMensaje::estado_de_archivo:
       return publicar_si(protocolo::EstadoDeArchivo{});
     case TipoMensaje::invitacion_creada:

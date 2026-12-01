@@ -1,0 +1,33 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "La sesion del cliente publica la config de la lista (125) y acepta pedirla y cambiarla (123, 124) como ordenes.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=SesionPublicaLaConfigDeLista' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/client/sesion.h",
+   "viejo": "#include \"common/protocol/pedidos.h\"",
+   "nuevo": "#include \"common/protocol/lista_del_servidor.h\"\r\n#include \"common/protocol/pedidos.h\""
+  },
+  {
+   "archivo": "src/client/sesion.h",
+   "viejo": "                             protocolo::ConfigDeRedDelServidor>;",
+   "nuevo": "                             protocolo::ConfigDeRedDelServidor, protocolo::ConfigDeListaDelServidor>;"
+  },
+  {
+   "archivo": "src/client/sesion.h",
+   "viejo": "                           protocolo::Pong>;",
+   "nuevo": "                           protocolo::PedirConfigDeLista, protocolo::CambiarConfigDeLista, protocolo::Pong>;"
+  },
+  {
+   "archivo": "src/client/sesion.cpp",
+   "viejo": "    case TipoMensaje::config_de_red:\r\n      return publicar_si(protocolo::ConfigDeRedDelServidor{});",
+   "nuevo": "    case TipoMensaje::config_de_red:\r\n      return publicar_si(protocolo::ConfigDeRedDelServidor{});\r\n    case TipoMensaje::config_de_lista:\r\n      return publicar_si(protocolo::ConfigDeListaDelServidor{});"
+  }
+ ]
+}

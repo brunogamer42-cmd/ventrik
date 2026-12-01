@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Los mensajes 123, 124 y 125 existen y el 123 y el 124 son pedidos del dueño.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=PedidosDeListaSonPedidos,ConfigDeListaNoEsPedido' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/common/protocol/mensajes.h",
+   "viejo": "  directorio_negado = 122,\r\n};",
+   "nuevo": "  directorio_negado = 122,\r\n  pedir_config_de_lista = 123,\r\n  cambiar_config_de_lista = 124,\r\n  config_de_lista = 125,\r\n};"
+  },
+  {
+   "archivo": "src/common/protocol/pedidos.cpp",
+   "viejo": "         (tipo >= static_cast<std::uint16_t>(TipoMensaje::crear_invitacion) &&\r\n          tipo <= static_cast<std::uint16_t>(TipoMensaje::cambiar_config_de_red));\r\n}",
+   "nuevo": "         (tipo >= static_cast<std::uint16_t>(TipoMensaje::crear_invitacion) &&\r\n          tipo <= static_cast<std::uint16_t>(TipoMensaje::cambiar_config_de_red)) ||\r\n         tipo == static_cast<std::uint16_t>(TipoMensaje::pedir_config_de_lista) ||\r\n         tipo == static_cast<std::uint16_t>(TipoMensaje::cambiar_config_de_lista);\r\n}"
+  }
+ ]
+}

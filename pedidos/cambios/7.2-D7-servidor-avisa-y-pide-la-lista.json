@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "El servidor contesta el pedido de la lista (solo al dueño) y la avisa a los dueños.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=UpnpConRelay69' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "  respuesta.estado.ip_del_modem = ip_del_modem_;\r\n  encolar(conexion, respuesta);\r\n}",
+   "nuevo": "  respuesta.estado.ip_del_modem = ip_del_modem_;\r\n  encolar(conexion, respuesta);\r\n}\r\n\r\nvoid Servidor::avisar_config_de_lista() {\r\n  const protocolo::ConfigDeListaDelServidor respuesta{config_lista_, anotaciones_.estados()};\r\n  for (auto& otra : conexiones_) {\r\n    if (otra->estado == Estado::conectada && !otra->terminar && otra->es_dueno()) {\r\n      encolar(*otra, respuesta);\r\n    }\r\n  }\r\n}\r\n\r\nvoid Servidor::pedir_config_de_lista(Conexion& conexion, const protocolo::Marco& marco) {\r\n  if (!protocolo::leer_mensaje<protocolo::PedirConfigDeLista>(marco.cuerpo)) {\r\n    error_de_protocolo(conexion);\r\n    return;\r\n  }\r\n  if (!conexion.es_dueno()) {\r\n    negar(conexion, TipoMensaje::pedir_config_de_lista, MotivoNegado::sin_permiso);\r\n    return;\r\n  }\r\n  encolar(conexion, protocolo::ConfigDeListaDelServidor{config_lista_, anotaciones_.estados()});\r\n}"
+  }
+ ]
+}

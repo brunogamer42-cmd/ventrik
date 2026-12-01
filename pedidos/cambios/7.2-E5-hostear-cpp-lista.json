@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Hostear y Configuracion del servidor: la casilla Aparecer en la lista publica se enciende (apagada con el nombre de fabrica) y debajo salen los campos de la ficha y los directorios. La lista viaja en Creacion y en PedidoHostear. No toca la red ni UPnP.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=HostearConListaPublicaSeDibuja,ListaPublicaMarcadaCambiaElDibujo,CasillaDeListaPublicaPideSoloLaListaConRelay,ConfiguracionConEstadosSeDibuja,NombreDeFabricaApagaLaCasilla,ConfirmacionDeDirectorioSeDibuja' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/client/ui/hostear.cpp",
+   "viejo": "#include \"client/ui/servidor.h\"",
+   "nuevo": "#include \"client/ui/servidor.h\"\r\n#include \"common/plegado.h\""
+  },
+  {
+   "archivo": "src/client/ui/hostear.cpp",
+   "viejo": "      cy += px(46);\r\n      for (const auto& [clave, etapa] : {std::make_pair(Clave::hostear_lista_publica, 7),\r\n                                         std::make_pair(Clave::hostear_con_windows, 11)}) {\r\n        apagado(llega_en(etapa), [&, clave = clave] { casilla(t(clave), ImVec2(cx, cy), false); });\r\n        cy += px(46);\r\n      }\r\n      return nota(ImVec2(cx, cy), interior, t(pantalla_.limitado ? Clave::hostear_limitado_si : Clave::hostear_limitado_no));\r\n    });",
+   "nuevo": "      cy += px(46);\r\n      if (es_nombre_de_fabrica(pantalla_.nombre.data())) {\r\n        apagado(t(Clave::hostear_publica_fabrica),\r\n                [&] { casilla(t(Clave::hostear_lista_publica), ImVec2(cx, cy), false); });\r\n      } else if (casilla(t(Clave::hostear_lista_publica), ImVec2(cx, cy), pantalla_.lista.config.aparecer)) {\r\n        pantalla_.lista.config.aparecer = !pantalla_.lista.config.aparecer;\r\n        pedido_.lista = pantalla_.lista.config;\r\n      }\r\n      cy += px(46);\r\n      apagado(llega_en(11), [&] { casilla(t(Clave::hostear_con_windows), ImVec2(cx, cy), false); });\r\n      cy += px(46);\r\n      return nota(ImVec2(cx, cy), interior, t(pantalla_.limitado ? Clave::hostear_limitado_si : Clave::hostear_limitado_no));\r\n    });\r\n    if (pantalla_.lista.config.aparecer && !es_nombre_de_fabrica(pantalla_.nombre.data())) {\r\n      bool cambio = false;\r\n      y = dibujar_lista_publica(pantalla_.idioma, pantalla_.lista, cambio, x, y + px(16), ancho);\r\n      y = dibujar_directorios_de_lista(pantalla_.idioma, pantalla_.lista, protocolo::relay_en_uso(pantalla_.red.config),\r\n                                       pantalla_.configurando, cambio, x, y + px(16), ancho);\r\n      if (cambio) {\r\n        pedido_.lista = pantalla_.lista.config;\r\n      }\r\n    }"
+  },
+  {
+   "archivo": "src/client/ui/hostear.cpp",
+   "viejo": "                             pantalla_.red.config};",
+   "nuevo": "                             pantalla_.red.config,\r\n                             pantalla_.lista.config};"
+  }
+ ]
+}

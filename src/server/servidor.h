@@ -20,6 +20,7 @@
 #include "common/protocol/negociacion.h"
 #include "common/protocol/pedidos.h"
 #include "common/red/red.h"
+#include "server/anotaciones.h"
 #include "server/archivos.h"
 #include "server/base.h"
 #include "server/comprobador.h"
@@ -96,6 +97,8 @@ struct Opciones {
   std::wstring programa_upnp;
   std::wstring carpeta_upnp;
   std::string upnp_descripcion_url;
+  std::optional<protocolo::RelayConocido> directorio_oficial = protocolo::directorio_oficial();
+  std::chrono::milliseconds tiempo_para_comprobacion{5000};
 };
 
 enum class Evento {
@@ -142,6 +145,11 @@ enum class Evento {
   base_actualizada,
   base_no_actualizada,
   base_sin_caja,
+  lista_anotada,
+  lista_negada,
+  lista_sin_respuesta,
+  comprobacion_respondida,
+  lista_danada,
 };
 
 using Avisar = std::function<void(Evento, const red::Direccion&, const std::string&)>;
@@ -335,6 +343,11 @@ class Servidor {
   void pedir_config_de_red(Conexion& conexion, const protocolo::Marco& marco);
   std::optional<std::uint32_t> permiso_para_configurar(Conexion& conexion, protocolo::TipoMensaje pedido);
   void avisar_config_de_red();
+  void avisar_config_de_lista();
+  void pedir_config_de_lista(Conexion& conexion, const protocolo::Marco& marco);
+  void cambiar_config_de_lista(Conexion& conexion, const protocolo::Marco& marco);
+  void atender_lista(Instante ahora);
+  DatosParaLista datos_para_lista() const;
   void esperar_prueba_de_puerto(Conexion& conexion, const protocolo::Marco& marco);
 
   template <typename Mensaje>
@@ -410,6 +423,14 @@ class Servidor {
   protocolo::EstadoUpnp estado_upnp_ = protocolo::EstadoUpnp::apagado;
   std::optional<red::Direccion> ip_del_modem_;
   Instante renovar_upnp_ = Instante::max();
+  protocolo::ConfigDeLista config_lista_;
+  AnotacionesEnDirectorios anotaciones_;
+  RespuestaAlDirectorio respuesta_directorio_;
+  TopePorIp tope_ping_ = tope_de_ping_publico();
+  FichaArmada ficha_;
+  std::optional<cifrado::Huella::Bytes> anotado_en_lista_;
+  Instante revisar_lista_{};
+  std::optional<red::Direccion> ip_de_placa_;
 };
 
 }

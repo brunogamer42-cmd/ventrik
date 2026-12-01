@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Servidor::datos_para_lista junta nombre, personas, nivel y canales de voz para la ficha.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=UpnpConRelay69' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "  datos.nombre = nombre_;\r\n  return datos;\r\n}",
+   "nuevo": "  datos.nombre = nombre_;\r\n  return datos;\r\n}\r\n\r\nDatosParaLista Servidor::datos_para_lista() const {\r\n  const auto local = datos_para_red_local();\r\n  DatosParaLista datos;\r\n  datos.nombre = local.nombre;\r\n  datos.puerto = local.puerto;\r\n  datos.personas = local.personas;\r\n  datos.tope = local.tope;\r\n  datos.con_contrasena = local.con_contrasena;\r\n  datos.solo_con_invitacion = local.solo_con_invitacion;\r\n  datos.nivel = seguridad_.nivel;\r\n  for (const auto& canal : canales_) {\r\n    if (canal.tipo != protocolo::TipoCanal::voz || canal.solo_admins ||\r\n        datos.canales.size() >= protocolo::kMaximoCanalesEnFicha) {\r\n      continue;\r\n    }\r\n    const auto personas = std::count_if(conexiones_.begin(), conexiones_.end(), [&canal](const auto& conexion) {\r\n      return conexion->estado == Estado::conectada && !conexion->terminar && conexion->canal == canal.id;\r\n    });\r\n    datos.canales.push_back(protocolo::CanalDeFicha{\r\n        canal.nombre, static_cast<std::uint16_t>(std::min<std::size_t>(static_cast<std::size_t>(personas), 0xFFFF))});\r\n  }\r\n  return datos;\r\n}"
+  }
+ ]
+}

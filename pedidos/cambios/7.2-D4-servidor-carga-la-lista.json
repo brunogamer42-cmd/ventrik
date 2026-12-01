@@ -1,0 +1,53 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Al arrancar el servidor lee la lista guardada, avisa si esta danada y reserva un socket mas en el select.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=ListaGuardadaSeCargaAlArrancar,BaseViejaArrancaSinLista,ListaGuardadaInvalidaAvisaLaCausa' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "    std::vector<ReenvioUpnp> reenvios;\r\n  };",
+   "nuevo": "    std::vector<ReenvioUpnp> reenvios;\r\n    LecturaDeLista config_lista;\r\n  };"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "                           base.reenvios_upnp()});",
+   "nuevo": "                           base.reenvios_upnp(), base.leer_config_de_lista()});"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "        rehacer, bien, config_archivos, archivos, carpeta_archivos, config_red, reenvios] = futuro.get();",
+   "nuevo": "        rehacer, bien, config_archivos, archivos, carpeta_archivos, config_red, reenvios, config_lista] = futuro.get();"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "!sueltas || !config_red || (!contrasena.empty() && !contrasena_)) {",
+   "nuevo": "!sueltas || !config_red || !config_lista || (!contrasena.empty() && !contrasena_)) {"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "  config_archivos_ = config_archivos;\r\n  contrasena_ = contrasena.empty() ? std::nullopt : leer_contrasena(contrasena);",
+   "nuevo": "  config_archivos_ = config_archivos;\r\n  contrasena_ = contrasena.empty() ? std::nullopt : leer_contrasena(contrasena);\r\n  if (!config_lista) {\r\n    avisar(Evento::lista_danada, red::Direccion{});\r\n  }"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "  reenvios_upnp_ = std::move(reenvios);",
+   "nuevo": "  reenvios_upnp_ = std::move(reenvios);\r\n  config_lista_ = std::move(*config_lista);"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "  static_assert(FD_SETSIZE > 6 + kSocketsDelPuente, \"\");",
+   "nuevo": "  static_assert(FD_SETSIZE > 7 + kSocketsDelPuente, \"\");"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "static_cast<std::size_t>(FD_SETSIZE - 6 - kSocketsDelPuente));",
+   "nuevo": "static_cast<std::size_t>(FD_SETSIZE - 7 - kSocketsDelPuente));"
+  }
+ ]
+}

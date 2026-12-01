@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "PuenteRelay::ms_al_relay da la medida del puente anotado.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=SinAnotarNoHayMedida' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/puente_relay.h",
+   "viejo": "  std::optional<cifrado::Huella::Bytes> anotado_en() const;",
+   "nuevo": "  std::optional<cifrado::Huella::Bytes> anotado_en() const;\r\n  std::uint16_t ms_al_relay() const;"
+  },
+  {
+   "archivo": "src/server/puente_relay_avisos.cpp",
+   "viejo": "  return consulta_->relay().huella;\r\n}",
+   "nuevo": "  return consulta_->relay().huella;\r\n}\r\n\r\nstd::uint16_t PuenteRelay::ms_al_relay() const {\r\n  return anotada_ && consulta_ ? consulta_->ms_al_relay() : protocolo::kSinMedir;\r\n}"
+  }
+ ]
+}

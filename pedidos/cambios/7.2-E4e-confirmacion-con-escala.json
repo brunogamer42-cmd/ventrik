@@ -1,0 +1,33 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "En la confirmacion de un directorio, tres alturas no pasaban por px() (con la pantalla agrandada se encimaban las lineas) y un enlace por IP no mostraba la direccion; ahora igual que en las filas.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=AgregarDirectorioPideConfirmarConAviso,CancelarNoAgregaNada,EnlaceRotoDejaUnAvisoSinAgregar,RepetidoPorPantallaNoPideConfirmar,OficialNoSeBorra,OficialNoSeBorraDeLasFilas,QuitarSacaElDirectorioAgregado' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/client/ui/hostear_lista_directorios_dibujo.cpp",
+   "viejo": "      y += medida::letra_chica + px(6);",
+   "nuevo": "      y += px(medida::letra_chica + 6);"
+  },
+  {
+   "archivo": "src/client/ui/hostear_lista_directorios_dibujo.cpp",
+   "viejo": "    y += medida::letra_tarjeta + px(8);",
+   "nuevo": "    y += px(medida::letra_tarjeta + 8);"
+  },
+  {
+   "archivo": "src/client/ui/hostear_lista_directorios_dibujo.cpp",
+   "viejo": "    y += medida::letra + px(6);",
+   "nuevo": "    y += px(medida::letra + 6);"
+  },
+  {
+   "archivo": "src/client/ui/hostear_lista_directorios_dibujo.cpp",
+   "viejo": "    const std::string_view nombre = nuevo.nombre.empty() ? std::string_view(nuevo.camino.nombre)\r\n                                                         : std::string_view(nuevo.nombre);",
+   "nuevo": "    const std::string nombre = nuevo.nombre.empty() ? red::a_texto(nuevo.camino.direccion) : nuevo.nombre;"
+  }
+ ]
+}

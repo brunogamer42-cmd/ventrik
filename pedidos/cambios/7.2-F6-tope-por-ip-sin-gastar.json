@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Hallazgo 6 de la revision del paso 7.2: el tope por IP gastaba la ficha de esa IP aunque el tope total dijera que no. Ahora se la devuelve si el total niega.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=PonerEsIdempotente,QuitarSinFichaSeBorra,ActivosVaciosSinFicha,PonerFichaSinFichaMuestraElMotivo,PonerRespetaElOrdenYElTope,CerrarSinConsultaNoRompe,QuitarConFichaMandadaDaDeBaja,ActivosSoloDeLosNoQuitados,EstadosSinLosQuitados,SinAnotacionPendienteNoSeFirma,RenovacionSinPruebaYUnaPorHora,SinRespuestaEsperaCadaVezMas,CambioDeFichaComoMuchoUnaVezPorMinuto,SinFichaYConMandadaTocaBaja,NegadoPorPruebaDejaDeSerRenovacion,OtroCaminoNoEsRenovacion,NoComprobadoSigueSiendoRenovacion,NegadoPruebaDeTrabajoReintentaConPrueba,PrimeraVezMuestraAnotando,SinFichaNoEmpiezaNada,UnaConsultaALaVez,NombreQueNoResuelveEsSinRespuesta,NombreDeDirectorioQueDaIpPrivadaNoSeUsa,AnotadoGuardaLaIpDelDirectorio,AvisoSoloCuandoCambiaElEstado,ConsultaAnotaConElDirectorioDePrueba,ConsultaDaDeBaja,ConsultaSinDirectorioTerminaSinRespuesta,ConsultaConHuellaDistintaNoMandaNada,ConsultaVenceALosSetentaSegundos,PruebaDeTrabajoConTopeDeDificultad,DificultadMayorQueVeinteNoSeCalcula,AnotadoListadoTermina,AnotadoPendienteTermina,NegadoDeOtroPedidoCorta,BajaSinFichaQuedaEsperando,RechazoEsVersionVieja,BienvenidaEnSuFaseAvanza,MensajeFueraDeFaseCorta,PingSeContesta,MuchosPingsDelDirectorioCortan,EsperaSinRespuestaDuplicaHastaTreintaMinutos,RenovarEntreUnoYCincoMinutos,NegadoEntreUnMinutoYUnDia,TopePorIpCuatroPorIp,TopePorIpTopeTotal,TopePorIpNoPasaDeCuatroMilNoventaYSeis,PuertoMenorQueMilVeinticuatroNoContesta,IpsV6DeLaMismaRedCuentanJuntas,FabricasDeTopesUsanLasConstantes,ComprobacionConHuellaActivaSeFirma,ComprobacionConHuellaAjenaNoSeFirma,SeisPorMinutoPorIp,TopeTotalDeVeinteFirmas,PedidoCortoNoSeFirma,FirmaQueFallaNoContesta,ComprobacionDelDirectorioPasaConElTopeGlobalAgotado,SinActivosNoSeFirma,ElDirectorioTambienTieneTope,DesdeEstaPcVaPorElReservado,OtraIpConLaHuellaDelDirectorioVaPorElTopeComun,TopePorIpNoGastaLaFichaSiElTotalDiceQueNo' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/proteccion.h",
+   "viejo": "  bool tomar(Instante ahora);\r\n",
+   "nuevo": "  bool tomar(Instante ahora);\r\n  void devolver() { fichas_ += 1; }\r\n"
+  },
+  {
+   "archivo": "src/server/lista_tiempos.cpp",
+   "viejo": "  if (!it->second.tomar(ahora)) {\r\n    return false;\r\n  }\r\n  return total_.tomar(ahora);\r\n",
+   "nuevo": "  if (!it->second.tomar(ahora)) {\r\n    return false;\r\n  }\r\n  if (!total_.tomar(ahora)) {\r\n    it->second.devolver();\r\n    return false;\r\n  }\r\n  return true;\r\n"
+  }
+ ]
+}

@@ -15,6 +15,7 @@
 #include "client/canal_voz.h"
 #include "client/conexion.h"
 #include "client/puente_voz.h"
+#include "common/protocol/lista_del_servidor.h"
 #include "common/protocol/pedidos.h"
 #include "common/red/red.h"
 #include "common/textos.h"
@@ -53,7 +54,7 @@ using Novedad = std::variant<IntentoDeConexion, protocolo::UsuarioEntro, protoco
                              protocolo::RegistroDeSeguridad, protocolo::EstadoSegundoPaso, PingMedido, Fin,
                              protocolo::Pase, protocolo::PoliticaDeArchivos, protocolo::ConfigDeArchivosDelServidor,
                              protocolo::EstadoDeArchivo, protocolo::InvitacionCreada, protocolo::ListaDeInvitaciones,
-                             protocolo::ConfigDeRedDelServidor>;
+                             protocolo::ConfigDeRedDelServidor, protocolo::ConfigDeListaDelServidor>;
 
 using Orden = std::variant<protocolo::EntrarACanal, protocolo::EnviarChat,
                            protocolo::PedirHistorial, protocolo::CrearCanal,
@@ -67,7 +68,7 @@ using Orden = std::variant<protocolo::EntrarACanal, protocolo::EnviarChat,
                            protocolo::CambiarConfigDeArchivos, protocolo::PedirConfigDeArchivos,
                            protocolo::CrearInvitacion, protocolo::PedirInvitaciones, protocolo::AnularInvitacion,
                            protocolo::PedirConfigDeRed, protocolo::CambiarConfigDeRed, protocolo::EsperarPruebaDePuerto,
-                           protocolo::Pong>;
+                           protocolo::PedirConfigDeLista, protocolo::CambiarConfigDeLista, protocolo::Pong>;
 
 struct OpcionesSesion {
   OpcionesConexion conexion;

@@ -1,0 +1,53 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "ServidorNuevo pasa a la version 4 con la lista publica y el caño sube a 16 KiB; el escritor y el lector validan la lista.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_hostear_formato.cpp,*prueba_hostear_lista_formato.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/common/protocol/hostear.h",
+   "viejo": "#include \"common/protocol/pedidos.h\"",
+   "nuevo": "#include \"common/protocol/directorio_config.h\"\r\n#include \"common/protocol/pedidos.h\""
+  },
+  {
+   "archivo": "src/common/protocol/hostear.h",
+   "viejo": "constexpr std::size_t kMaximoEntradaPorCano = 8192;",
+   "nuevo": "constexpr std::size_t kMaximoEntradaPorCano = 16384;"
+  },
+  {
+   "archivo": "src/common/protocol/hostear.h",
+   "viejo": "  std::optional<PrimeraInvitacion> invitacion;",
+   "nuevo": "  ConfigDeLista lista;\r\n  std::optional<PrimeraInvitacion> invitacion;"
+  },
+  {
+   "archivo": "src/common/protocol/hostear.cpp",
+   "viejo": "constexpr std::uint8_t kVersionServidorNuevo = 3;",
+   "nuevo": "constexpr std::uint8_t kVersionServidorNuevo = 4;"
+  },
+  {
+   "archivo": "src/common/protocol/hostear.cpp",
+   "viejo": "        !es_carpeta_de_archivos_valida(nuevo.carpeta_archivos)) {",
+   "nuevo": "        !es_carpeta_de_archivos_valida(nuevo.carpeta_archivos) || !es_config_de_lista_valida(nuevo.lista)) {"
+  },
+  {
+   "archivo": "src/common/protocol/hostear.cpp",
+   "viejo": "    escribir_config_de_red(escritor, nuevo.red);",
+   "nuevo": "    escribir_config_de_lista(escritor, nuevo.lista);\r\n    escribir_config_de_red(escritor, nuevo.red);"
+  },
+  {
+   "archivo": "src/common/protocol/hostear.cpp",
+   "viejo": "  leer_config_de_red(lector, nuevo.red);",
+   "nuevo": "  leer_config_de_lista(lector, nuevo.lista);\r\n  leer_config_de_red(lector, nuevo.red);"
+  },
+  {
+   "archivo": "src/common/protocol/hostear.cpp",
+   "viejo": "      nuevo.dueno[0] != 0x04 || !es_arranque_valido(nuevo.arranque) ||\r\n      !es_carpeta_de_archivos_valida(nuevo.carpeta_archivos)) {",
+   "nuevo": "      nuevo.dueno[0] != 0x04 || !es_arranque_valido(nuevo.arranque) ||\r\n      !es_carpeta_de_archivos_valida(nuevo.carpeta_archivos) || !es_config_de_lista_valida(nuevo.lista)) {"
+  }
+ ]
+}

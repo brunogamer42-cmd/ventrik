@@ -123,6 +123,9 @@ enum class TipoMensaje : std::uint16_t {
   directorio_consultar_reportes = 120,
   directorio_estado_de_reportes = 121,
   directorio_negado = 122,
+  pedir_config_de_lista = 123,
+  cambiar_config_de_lista = 124,
+  config_de_lista = 125,
 };
 
 using Funciones = std::uint64_t;

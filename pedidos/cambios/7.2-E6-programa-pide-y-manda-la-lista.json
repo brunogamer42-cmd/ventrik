@@ -1,0 +1,43 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "El programa pide la config de la lista al abrir Configuracion del servidor, la manda al cambiarla (solo despues de recibir la del servidor), la recibe en 125 y muestra el error si se la niegan; al crear, la lista viaja en ServidorNuevo.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=HostearConListaPublicaSeDibuja,ConfiguracionConEstadosSeDibuja' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/client/ui/programa.cpp",
+   "viejo": "    config_recibida_ = false;\r\n    red_recibida_ = false;",
+   "nuevo": "    config_recibida_ = false;\r\n    red_recibida_ = false;\r\n    lista_recibida_ = false;"
+  },
+  {
+   "archivo": "src/client/ui/programa.cpp",
+   "viejo": "             protocolo::PedirInvitaciones{}, protocolo::PedirConfigDeRed{}});",
+   "nuevo": "             protocolo::PedirInvitaciones{}, protocolo::PedirConfigDeRed{}, protocolo::PedirConfigDeLista{}});"
+  },
+  {
+   "archivo": "src/client/ui/programa.cpp",
+   "viejo": "    nuevo.red = std::move(creacion.red);",
+   "nuevo": "    nuevo.red = std::move(creacion.red);\r\n    nuevo.lista = std::move(creacion.lista);"
+  },
+  {
+   "archivo": "src/client/ui/programa.cpp",
+   "viejo": "      ordenar({protocolo::CambiarConfigDeRed{*pedido.red}});\r\n    }",
+   "nuevo": "      ordenar({protocolo::CambiarConfigDeRed{*pedido.red}});\r\n    }\r\n    if (pedido.lista && en_vivo && lista_recibida_) {\r\n      hostear_.lista.error.clear();\r\n      ordenar({protocolo::CambiarConfigDeLista{*pedido.lista}});\r\n    }"
+  },
+  {
+   "archivo": "src/client/ui/programa.cpp",
+   "viejo": "      hostear_.solo_con_invitacion = de_red->config.solo_con_invitacion;\r\n    }\r\n  }",
+   "nuevo": "      hostear_.solo_con_invitacion = de_red->config.solo_con_invitacion;\r\n    } else if (negado != nullptr && (negado->pedido == protocolo::TipoMensaje::pedir_config_de_lista ||\r\n                                     negado->pedido == protocolo::TipoMensaje::cambiar_config_de_lista)) {\r\n      hostear_.lista.error = cliente::explicar(pantalla_.idioma, negado->motivo);\r\n      if (negado->pedido == protocolo::TipoMensaje::cambiar_config_de_lista) {\r\n        lista_recibida_ = false;\r\n        ordenar({protocolo::PedirConfigDeLista{}});\r\n      }\r\n    } else if (const auto* de_lista = std::get_if<protocolo::ConfigDeListaDelServidor>(&novedad);\r\n               de_lista != nullptr && en_hostear_ && hostear_.configurando) {\r\n      if (!lista_recibida_) {\r\n        poner_lista(hostear_.lista, de_lista->config);\r\n      }\r\n      hostear_.lista.estados = de_lista->estados;\r\n      lista_recibida_ = true;\r\n    }\r\n  }"
+  },
+  {
+   "archivo": "src/client/ui/programa.cpp",
+   "viejo": "  bool red_recibida_ = false;\r\n  std::uint16_t puerto_en_vivo_ = 0;",
+   "nuevo": "  bool red_recibida_ = false;\r\n  bool lista_recibida_ = false;\r\n  std::uint16_t puerto_en_vivo_ = 0;"
+  }
+ ]
+}

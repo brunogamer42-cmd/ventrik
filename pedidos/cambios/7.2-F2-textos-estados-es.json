@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Textos de estados, motivos y registro del servidor de la lista pública (paso 7.2, secciones 7.2 y 7.3), en español.",
+ "cambios": [
+  {
+   "archivo": "lang/es.txt",
+   "viejo": "hostear_publica_sin_directorios = Elegí al menos un directorio para aparecer en la lista.\r\n",
+   "nuevo": "hostear_publica_sin_directorios = Elegí al menos un directorio para aparecer en la lista.\r\nhostear_publica_estado_esperando = Esperando para anotarse.\r\nhostear_publica_estado_anotando = Anotándose en el directorio.\r\nhostear_publica_estado_pendiente = Anotado: el directorio está comprobando que se pueda entrar desde internet.\r\nhostear_publica_estado_listado = En la lista.\r\nhostear_publica_estado_negado = No lo anotó: {1}. Reintenta en {2} min.\r\nhostear_publica_estado_no_comprobado = No se pudo comprobar desde internet: probá el relay. Reintenta en {1} min.\r\nhostear_publica_estado_no_comprobado_relay = No se pudo comprobar a través del relay. Reintenta en {1} min.\r\nhostear_publica_estado_sin_respuesta = El directorio no contesta. Reintenta en {1} min.\r\nhostear_publica_estado_esperando_relay = Esperando al relay para anotarse sin mostrar tu IP.\r\nhostear_publica_estado_dificultad_alta = El directorio le pide demasiado trabajo a esta PC. Reintenta en una hora.\r\nhostear_publica_estado_nombre_de_fabrica = Con el nombre de fábrica no se anota.\r\nhostear_publica_estado_huella_distinta = La huella del directorio no coincide: puede ser otro haciéndose pasar por él.\r\nhostear_publica_estado_version_vieja = Ese directorio no acepta esta versión de Ventrik.\r\nhostear_publica_estado_ficha_invalida = Los datos del servidor no se pueden publicar. Revisá la lista pública.\r\nhostear_publica_motivo_lleno = el directorio está lleno\r\nhostear_publica_motivo_demasiado_rapido = demasiados intentos seguidos\r\nhostear_publica_motivo_firma_invalida = la firma no es válida\r\nhostear_publica_motivo_prueba_de_trabajo = falta el cálculo que pide el directorio\r\nhostear_publica_motivo_no_responde_directo = no se pudo entrar desde internet\r\nhostear_publica_motivo_no_responde_por_relay = no se pudo entrar por el relay\r\nhostear_publica_motivo_imita_a_otro = el nombre se parece demasiado al de otro servidor\r\nhostear_publica_motivo_nombre_de_fabrica = tiene el nombre de fábrica\r\nhostear_publica_motivo_ficha_invalida = los datos no se pueden publicar\r\nhostear_publica_motivo_bloqueada = el directorio bloqueó esta conexión por un rato\r\nhostear_publica_motivo_no_permitido = el directorio no lo permite\r\nhostear_publica_motivo_no_esta = no estaba anotado\r\nhostear_publica_motivo_buzon_lleno = el buzón está lleno\r\nhostear_publica_motivo_demasiados_desde_tu_red = hay demasiados servidores desde tu red\r\nservidor_lista_anotada = Servidor anotado en el directorio\r\nservidor_lista_negada = El directorio {2} no anotó el servidor (código {1})\r\nservidor_lista_sin_respuesta = El directorio no contesta\r\nservidor_comprobacion = El directorio comprobó el servidor\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=*extos*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

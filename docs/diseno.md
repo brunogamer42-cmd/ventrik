@@ -1070,8 +1070,8 @@ Además de la búsqueda en la red local, el programa muestra una lista de servid
 
 - **Cómo funciona:** el dueño marca "Aparecer en la lista pública" y el servidor se anota en un directorio: un servicio que solo guarda la lista (nombre, descripción, etiquetas, región, personas, acceso, huella y cómo conectarse). No pasa voz, chat ni imágenes: en modo Visual, el fondo y el icono animados de un servidor los pide el programa a ese mismo servidor cuando lo elegís en la lista, y quedan guardados en la PC. Así la PC del directorio no carga con ese tráfico.
 - **Búsqueda:** por nombre primero, y también por IP o por región (país o ciudad). No distingue mayúsculas ni tildes. Lo que coincide por nombre aparece arriba, y cada resultado dice con qué coincidió.
-- **Filtros y orden:** categoría, región, con lugar libre y sin contraseña; orden por ping, personas o nombre; favoritos.
-- **Ping:** lo mide el programa contra cada servidor, directo o a través del relay.
+- **Filtros y orden:** categoría, región, con lugar libre y sin contraseña; orden por ping, personas o nombre; la estrella guarda el servidor en «Guardados» (con 32 guardados, se borra el que más tiempo lleva sin responder).
+- **Ping:** lo mide el programa solo del servidor elegido (en el detalle); en la lista se ve «—». Los que van por relay se miden siempre, contra el relay (decisión del dueño).
 - **Detalle:** al elegir un servidor se ven sus canales, reglas, acceso, nivel de seguridad y huella, antes de conectarse.
 - **También con CGNAT y contraseña:** Mumble solo lista servidores sin contraseña y accesibles desde todo internet. Acá un servidor detrás de CGNAT figura a través del relay, y uno con contraseña figura con su candado.
 - **Directorio oficial en una PC común:** lo hostea el creador del proyecto en su propia PC. Es un programa chico (`ventrik_directorio.exe`, en la misma carpeta que el servidor y el relay) que corre junto a lo demás, sin servidor alquilado. Necesita IP pública con un puerto abierto (7702 TCP por ahora) y un nombre de DNS dinámico gratuito, para que los programas lo sigan encontrando aunque cambie la IP.
@@ -1578,7 +1578,7 @@ El botón "Reportar" está en Inicio y en Ajustes → Acerca de. Sirve para cont
 - **Adónde va:** al buzón de reportes, una parte del programa del directorio que corre en la PC del creador del proyecto. Viaja cifrado con TLS 1.3. No lleva la identidad de la persona ni sus servidores; el contacto es opcional y se borra al cerrar el reporte.
 - **Si el buzón está apagado:** el reporte queda guardado en la PC y se envía solo cuando vuelve. Mientras tanto, "Copiar para GitHub" deja el texto listo para pegarlo como issue en el repositorio público.
 - **Contra el abuso:** límite de reportes por hora y por IP (la IP se usa solo para ese límite y no se guarda con el reporte), tamaño máximo de texto y de captura, y la captura se recodifica en un proceso aparte, como cualquier imagen.
-- **Cómo los ve el creador:** el directorio los guarda con un número (por ejemplo R-0142), el tipo, la versión y un estado: nuevo, visto o resuelto. Quien reportó ve ese estado en Ajustes → Acerca de: su programa guarda un código secreto por reporte y con él consulta el buzón.
+- **Cómo los ve el creador:** el directorio los guarda con un número (por ejemplo R-0142), el tipo, la versión y un estado: nuevo, visto o resuelto. Quien reportó ve ese estado en «Mis reportes», dentro de la misma ventana de Reportar: su programa guarda un código secreto por reporte y con él consulta el buzón.
 - **Nada se envía solo:** no hay reportes automáticos. Si el programa se cerró por un error, la próxima vez que abre ofrece reportarlo, con los datos a la vista.
 
 ## Viabilidad como programa gratuito

@@ -18,7 +18,7 @@
 using namespace ventrik::protocolo;
 
 TEST_CASE("El servidor nuevo trae la configuración de red de fábrica y ninguna invitación") {
-  CHECK(kMaximoEntradaPorCano == 8192);
+  CHECK(kMaximoEntradaPorCano == 16384);
   const ServidorNuevo nuevo;
   CHECK_FALSE(nuevo.invitacion);
   CHECK(nuevo.red.puerto == ventrik::red::kPuertoPredeterminado);
@@ -61,11 +61,11 @@ PrimeraInvitacion primera_de_prueba() {
 }
 }
 
-TEST_CASE("El servidor nuevo de la versión 3 lleva la configuración de red y la primera invitación") {
+TEST_CASE("El servidor nuevo de la versión 4 lleva la configuración de red y la primera invitación") {
   auto nuevo = nuevo_de_prueba();
   const Bytes sin_invitacion = en_bytes(armar_servidor_nuevo(nuevo));
   REQUIRE_FALSE(sin_invitacion.empty());
-  CHECK(sin_invitacion[0] == 3);
+  CHECK(sin_invitacion[0] == 4);
   Bytes cola = caminos_de_prueba::escrito(escribir_config_de_red, ConfigDeRed{});
   cola.push_back(0);
   CHECK(final_de(sin_invitacion, cola.size()) == cola);
@@ -113,7 +113,7 @@ TEST_CASE("El servidor nuevo de la versión 3 lleva la configuración de red y l
   Bytes de_mas = todo;
   de_mas.push_back(0);
   CHECK_FALSE(leer_servidor_nuevo(de_mas));
-  for (const std::uint8_t version : std::initializer_list<std::uint8_t>{0, 1, 2, 4, 255}) {
+  for (const std::uint8_t version : std::initializer_list<std::uint8_t>{0, 1, 2, 3, 5, 255}) {
     Bytes otra = todo;
     otra[0] = version;
     CHECK_FALSE(leer_servidor_nuevo(otra));
@@ -169,6 +169,25 @@ TEST_CASE("El servidor nuevo más grande que se puede armar entra en el tope del
     relay.huella = caminos_de_prueba::huella_de(static_cast<std::uint8_t>(i * 10));
     nuevo.red.relays.push_back(relay);
   }
+  std::string euros;
+  for (int i = 0; i < 140; ++i) {
+    euros += "\xE2\x82\xAC";
+  }
+  nuevo.lista.aparecer = true;
+  nuevo.lista.descripcion = euros;
+  for (int i = 0; i < 300; ++i) {
+    nuevo.lista.reglas += "\xE2\x82\xAC";
+  }
+  for (int i = 0; i < 3; ++i) {
+    nuevo.lista.etiquetas.push_back(euros.substr(0, 16 * 3));
+  }
+  nuevo.lista.pais = "AR";
+  nuevo.lista.ciudad = nombre_largo;
+  for (std::size_t i = 0; i < kMaximoDirectoriosAgregados; ++i) {
+    relay.huella = caminos_de_prueba::huella_de(static_cast<std::uint8_t>(i * 10 + 5));
+    nuevo.lista.directorios.push_back(relay);
+  }
+  REQUIRE(es_config_de_lista_valida(nuevo.lista));
   nuevo.invitacion = primera_de_prueba();
   const auto armado = armar_servidor_nuevo(nuevo);
   REQUIRE(armado.size() > 0);
@@ -176,6 +195,7 @@ TEST_CASE("El servidor nuevo más grande que se puede armar entra en el tope del
   const auto leido = leer_servidor_nuevo(armado.bytes());
   REQUIRE(leido);
   CHECK(leido->red.relays.size() == kMaximoRelays);
+  CHECK(leido->lista.directorios.size() == kMaximoDirectoriosAgregados);
   CHECK(leido->carpeta_archivos == nuevo.carpeta_archivos);
   REQUIRE(leido->invitacion);
 }

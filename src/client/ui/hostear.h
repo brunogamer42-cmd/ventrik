@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -14,6 +15,7 @@
 #include "common/carpeta_de_archivos.h"
 #include "common/cifrado/secreto.h"
 #include "common/niveles.h"
+#include "common/protocol/lista_del_servidor.h"
 #include "common/protocol/pedidos.h"
 #include "common/textos.h"
 #include "server/firewall.h"
@@ -68,6 +70,21 @@ struct RedDelPaso {
   std::optional<cliente::PruebaDesdeInternet> prueba;
 };
 
+struct ListaDelPaso {
+  protocolo::ConfigDeLista config;
+  std::array<char, 421> descripcion{};
+  std::array<Campo, 3> etiquetas{};
+  Campo ciudad{};
+  std::array<char, 901> reglas{};
+  Campo enlace{};
+  std::vector<std::string> paises;
+  std::vector<std::string> codigos;
+  std::vector<protocolo::EstadoEnDirectorio> estados;
+  std::optional<protocolo::RelayConocido> por_agregar;
+  std::string problema;
+  std::string error;
+};
+
 struct CambioDeRed {
   bool cambio = false;
   bool probar = false;
@@ -110,6 +127,7 @@ struct PantallaHostear {
   bool clamav_viejo = false;
   bool solo_con_invitacion = false;
   RedDelPaso red;
+  ListaDelPaso lista;
   PantallaInvitar invitar;
 };
 
@@ -122,6 +140,7 @@ struct Creacion {
   std::string carpeta_archivos;
   bool solo_con_invitacion = false;
   protocolo::ConfigDeRed red;
+  protocolo::ConfigDeLista lista;
 };
 
 struct PedidoHostear {
@@ -140,6 +159,7 @@ struct PedidoHostear {
   bool probar = false;
   bool pedir_ip = false;
   std::optional<protocolo::ConfigDeRed> red;
+  std::optional<protocolo::ConfigDeLista> lista;
   PedidoInvitar invitar;
 };
 
@@ -162,5 +182,15 @@ float dibujar_puerto_y_placa(Idioma idioma, RedDelPaso& red, bool configurando, 
                              float ancho);
 float dibujar_desde_internet(Idioma idioma, RedDelPaso& red, CambioDeRed& cambio,
                              std::optional<std::pair<ImVec2, ImVec2>>& caja, float x, float y, float ancho);
+void poner_lista(ListaDelPaso& lista, const protocolo::ConfigDeLista& config);
+std::optional<protocolo::ConfigDeLista> candidato_de_lista(const ListaDelPaso& lista);
+std::optional<Clave> problema_de_agregar(const ListaDelPaso& lista, const protocolo::RelayConocido& nuevo);
+std::optional<protocolo::RelayConocido> directorio_de_enlace(std::string_view texto);
+std::string texto_de_estado(Idioma idioma, const protocolo::EstadoEnDirectorio& estado);
+float dibujar_lista_publica(Idioma idioma, ListaDelPaso& lista, bool& cambio, float x, float y, float ancho);
+float dibujar_filas_de_directorios(Idioma idioma, ListaDelPaso& lista, bool relay_en_uso, bool configurando,
+                                   bool& cambio, float x, float y, float ancho);
+float dibujar_directorios_de_lista(Idioma idioma, ListaDelPaso& lista, bool relay_en_uso, bool configurando,
+                                   bool& cambio, float x, float y, float ancho);
 
 }

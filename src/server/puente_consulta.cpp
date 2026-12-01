@@ -71,7 +71,7 @@ Instante ConsultaAlRelay::espera(Instante ahora) const {
     return ahora;
   }
   if (fase_ == Fase::anotada) {
-    return ultimo_envio_ + kPingDelPuente;
+    return ping_mandado_ + kPingDelPuente;
   }
   if (fase_ == Fase::conectando) {
     return std::min(limite_, intento_ + kPlazoDelPuente);
@@ -107,14 +107,15 @@ void ConsultaAlRelay::atender(Instante ahora) {
           return;
         }
         fase_ = Fase::cifrando;
-        ultimo_envio_ = ahora;
         break;
     }
   }
   if (fase_ == Fase::anotada) {
-    if (ahora - ultimo_envio_ >= kPingDelPuente) {
-      consulta_->mandar(protocolo::Ping{});
-      ultimo_envio_ = ahora;
+    if (ahora - ping_mandado_ >= kPingDelPuente) {
+      protocolo::Ping ping;
+      ping.marca = ++marca_ping_;
+      consulta_->mandar(ping);
+      ping_mandado_ = ahora;
     }
   }
   trabajar(ahora);

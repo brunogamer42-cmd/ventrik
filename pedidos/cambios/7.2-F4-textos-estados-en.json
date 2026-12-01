@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Textos de estados, motivos y registro del servidor de la lista pública (paso 7.2, secciones 7.2 y 7.3), en inglés.",
+ "cambios": [
+  {
+   "archivo": "lang/en.txt",
+   "viejo": "hostear_publica_sin_directorios = Choose at least one directory to appear in the list.\r\n",
+   "nuevo": "hostear_publica_sin_directorios = Choose at least one directory to appear in the list.\r\nhostear_publica_estado_esperando = Waiting to sign up.\r\nhostear_publica_estado_anotando = Signing up in the directory.\r\nhostear_publica_estado_pendiente = Signed up: the directory is checking that it can be reached from the internet.\r\nhostear_publica_estado_listado = Listed.\r\nhostear_publica_estado_negado = It wasn't added: {1}. Retrying in {2} min.\r\nhostear_publica_estado_no_comprobado = Couldn't check from the internet: try the relay. Retrying in {1} min.\r\nhostear_publica_estado_no_comprobado_relay = Couldn't check through the relay. Retrying in {1} min.\r\nhostear_publica_estado_sin_respuesta = The directory isn't answering. Retrying in {1} min.\r\nhostear_publica_estado_esperando_relay = Waiting for the relay to sign up without showing your IP.\r\nhostear_publica_estado_dificultad_alta = The directory asks this PC for too much work. Retrying in an hour.\r\nhostear_publica_estado_nombre_de_fabrica = It won't sign up with the default name.\r\nhostear_publica_estado_huella_distinta = The directory's fingerprint doesn't match: someone may be impersonating it.\r\nhostear_publica_estado_version_vieja = That directory doesn't accept this Ventrik version.\r\nhostear_publica_estado_ficha_invalida = The server details can't be published. Check the public list.\r\nhostear_publica_motivo_lleno = the directory is full\r\nhostear_publica_motivo_demasiado_rapido = too many attempts in a row\r\nhostear_publica_motivo_firma_invalida = the signature isn't valid\r\nhostear_publica_motivo_prueba_de_trabajo = the calculation the directory asks for is missing\r\nhostear_publica_motivo_no_responde_directo = it couldn't be reached from the internet\r\nhostear_publica_motivo_no_responde_por_relay = it couldn't be reached through the relay\r\nhostear_publica_motivo_imita_a_otro = the name is too close to another server's\r\nhostear_publica_motivo_nombre_de_fabrica = it has the default name\r\nhostear_publica_motivo_ficha_invalida = the details can't be published\r\nhostear_publica_motivo_bloqueada = the directory blocked this connection for a while\r\nhostear_publica_motivo_no_permitido = the directory doesn't allow it\r\nhostear_publica_motivo_no_esta = it wasn't signed up\r\nhostear_publica_motivo_buzon_lleno = the mailbox is full\r\nhostear_publica_motivo_demasiados_desde_tu_red = there are too many servers from your network\r\nservidor_lista_anotada = Server signed up in the directory\r\nservidor_lista_negada = Directory {2} didn't sign up the server (code {1})\r\nservidor_lista_sin_respuesta = The directory isn't answering\r\nservidor_comprobacion = The directory checked the server\r\n"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=*extos*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

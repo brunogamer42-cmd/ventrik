@@ -147,6 +147,7 @@ add_library(ventrik_comun STATIC
   src/common/protocol/directorio_ficha.cpp
   src/common/protocol/ping_publico.cpp
   src/common/protocol/directorio_config.cpp
+  src/common/protocol/lista_del_servidor.cpp
   src/common/protocol/directorio_fichas.cpp
   src/common/protocol/directorio_reportes.cpp
   src/common/protocol/directorio_mensajes.cpp
@@ -185,7 +186,7 @@ target_include_directories(ventrik_comun PUBLIC src "${VENTRIK_GENERADO}")
 target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl mbedtls argon2 miniz ws2_32 shell32 crypt32 advapi32 iphlpapi ole32 oleaut32)
 
 if(VENTRIK_VERSION STREQUAL "fuzzing")
-  foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_caminos fuzz_clamav fuzz_comprimidos fuzz_copias fuzz_direcciones fuzz_directorio fuzz_enlaces fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad
+  foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_caminos fuzz_clamav fuzz_comprimidos fuzz_copias fuzz_direcciones fuzz_directorio fuzz_enlaces fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad fuzz_lista_servidor
           fuzz_motor fuzz_nombres fuzz_paquete fuzz_ping_publico fuzz_protocolo fuzz_red_local fuzz_relay fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_tipos fuzz_upnp fuzz_utf fuzz_vuelta_directorio
           fuzz_voz fuzz_voz_servidor)
     add_executable(${fuzzer} fuzz/${fuzzer}.cpp)
@@ -217,6 +218,8 @@ if(VENTRIK_VERSION STREQUAL "fuzzing")
   target_link_libraries(fuzz_respaldo PRIVATE sqlite)
   target_sources(fuzz_voz_servidor PRIVATE src/server/proteccion.cpp src/server/voz.cpp src/server/voz_numeros.cpp)
   target_sources(fuzz_upnp PRIVATE src/server/upnp.cpp)
+  target_sources(fuzz_lista_servidor PRIVATE src/server/lista_publica.cpp src/server/lista_tiempos.cpp src/server/respuesta_al_directorio.cpp src/server/prueba_en_segundo_plano.cpp src/server/consulta_al_directorio_leer.cpp src/server/consulta_al_directorio_responder.cpp
+                 src/server/consulta_al_directorio.cpp src/server/anotaciones_reglas.cpp src/server/anotaciones.cpp src/server/anotaciones_vuelta.cpp src/server/puente_eleccion.cpp src/server/puente_anotar.cpp src/server/proteccion.cpp)
   target_sources(fuzz_red_local PRIVATE src/server/proteccion.cpp src/client/red_local.cpp src/client/guardados.cpp
                  src/client/silencios.cpp)
   target_sources(fuzz_relay PRIVATE src/relay/opciones.cpp src/relay/filtros.cpp src/relay/enchufes.cpp src/relay/registro_relay.cpp
@@ -256,7 +259,7 @@ add_library(ventrik_servidor_base STATIC
   src/server/almacen.cpp src/server/base.cpp src/server/base_lista.cpp src/server/base_red.cpp src/server/base_upnp.cpp src/server/base_invitaciones.cpp src/server/base_invitaciones_uso.cpp src/server/comprobador.cpp src/server/contrasena.cpp src/server/crear.cpp src/server/invitaciones.cpp src/server/permisos.cpp
   src/server/mudanza.cpp src/server/respaldo.cpp
   src/server/servidor.cpp src/server/servidor_red.cpp src/server/voz.cpp src/server/voz_numeros.cpp src/server/archivos.cpp src/server/puesto_base.cpp
-  src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp src/server/upnp.cpp src/server/prueba_de_puerto.cpp src/server/puente_anotar.cpp src/server/puente_eleccion.cpp src/server/puente_consulta.cpp src/server/puente_consulta_leer.cpp src/server/puente_datos.cpp src/server/puente_relay_personas.cpp src/server/puente_relay.cpp src/server/puente_relay_avisos.cpp src/server/servidor_relay.cpp)
+  src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp src/server/upnp.cpp src/server/prueba_de_puerto.cpp src/server/puente_anotar.cpp src/server/puente_eleccion.cpp src/server/puente_consulta.cpp src/server/puente_consulta_leer.cpp src/server/puente_datos.cpp src/server/puente_relay_personas.cpp src/server/puente_relay.cpp src/server/puente_relay_avisos.cpp src/server/servidor_relay.cpp src/server/lista_publica.cpp src/server/lista_tiempos.cpp src/server/respuesta_al_directorio.cpp src/server/prueba_en_segundo_plano.cpp src/server/consulta_al_directorio_leer.cpp src/server/consulta_al_directorio_responder.cpp src/server/consulta_al_directorio.cpp src/server/anotaciones_reglas.cpp src/server/anotaciones.cpp src/server/anotaciones_vuelta.cpp src/server/servidor_lista.cpp)
 target_link_libraries(ventrik_servidor_base PUBLIC ventrik_proteccion ventrik_comun sqlite miniupnpc ole32 oleaut32)
 target_compile_definitions(ventrik_servidor_base PRIVATE FD_SETSIZE=1024)
 
@@ -348,6 +351,10 @@ add_executable(ventrik_pruebas
   tests/prueba_cab_directorio_ficha.cpp
   tests/prueba_cab_ping_publico.cpp
   tests/prueba_cab_directorio_config.cpp
+  tests/prueba_cab_lista_del_servidor.cpp
+  tests/prueba_cab_lista_publica.cpp
+  tests/prueba_cab_anotaciones_consulta.cpp
+  tests/prueba_cab_anotaciones.cpp
   tests/prueba_cab_directorio_fichas.cpp
   tests/prueba_cab_directorio_mensajes.cpp
   tests/prueba_cab_directorio_lista.cpp
@@ -358,6 +365,8 @@ add_executable(ventrik_pruebas
   tests/prueba_ping_publico.cpp
   tests/prueba_enlace_directorio.cpp
   tests/prueba_directorio_config.cpp
+  tests/prueba_lista_del_servidor_tipos.cpp
+  tests/prueba_lista_del_servidor.cpp
   tests/prueba_directorio_fichas.cpp
   tests/prueba_directorio_reportes.cpp
   tests/prueba_directorio_mensajes.cpp
@@ -396,6 +405,7 @@ add_executable(ventrik_pruebas
   tests/prueba_bajadas_guardadas.cpp
   tests/prueba_hostear.cpp
   tests/prueba_hostear_formato.cpp
+  tests/prueba_hostear_lista_formato.cpp
   tests/prueba_gsl.cpp
   tests/prueba_huella.cpp
   tests/prueba_identidad.cpp
@@ -420,6 +430,12 @@ add_executable(ventrik_pruebas
   tests/prueba_pantallas.cpp
   tests/prueba_pantallas_relay.cpp
   tests/prueba_pantallas_red.cpp
+  tests/prueba_pantallas_lista.cpp
+  tests/prueba_hostear_lista.cpp
+  tests/prueba_hostear_lista_dibujo.cpp
+  tests/prueba_hostear_lista_directorios.cpp
+  tests/prueba_hostear_lista_directorios_filas.cpp
+  tests/prueba_hostear_lista_directorios_dibujo.cpp
   tests/prueba_hostear_red.cpp
   tests/prueba_invitar.cpp
   tests/prueba_explorar.cpp
@@ -515,6 +531,27 @@ add_executable(ventrik_pruebas
   tests/prueba_rnnoise.cpp
   tests/prueba_sala.cpp
   tests/prueba_servidor_red.cpp
+  tests/prueba_sesion_lista.cpp
+  tests/prueba_puente_ms_al_relay.cpp
+  tests/prueba_servidor_comprobacion_plazo.cpp
+  tests/prueba_servidor_comprobacion.cpp
+  tests/prueba_anotaciones_arreglos.cpp
+  tests/prueba_comprobacion_arreglos.cpp
+  tests/prueba_servidor_ping_publico.cpp
+  tests/prueba_puente_relay_ms.cpp
+  tests/prueba_servidor_lista.cpp
+  tests/prueba_servidor_lista_carga.cpp
+  tests/prueba_lista_publica.cpp
+  tests/prueba_lista_tiempos.cpp
+  tests/prueba_respuesta_al_directorio.cpp
+  tests/prueba_en_segundo_plano.cpp
+  tests/prueba_consulta_al_directorio_leer.cpp
+  tests/prueba_consulta_al_directorio.cpp
+  tests/prueba_anotaciones_reglas.cpp
+  tests/prueba_anotaciones.cpp
+  tests/prueba_anotaciones_vuelta.cpp
+  tests/prueba_anotaciones_estado.cpp
+  tests/prueba_crear_lista.cpp
   tests/prueba_servidor_invitaciones.cpp
   tests/prueba_69_servidor_invitaciones.cpp
   tests/prueba_69_puerto_guardado.cpp
@@ -554,3 +591,8 @@ target_sources(ventrik_cliente_base PRIVATE src/client/probar_desde_internet.cpp
 target_sources(ventrik_interfaz PRIVATE src/client/ui/hostear_red.cpp)
 target_sources(ventrik_cliente_base PRIVATE src/client/prueba_en_curso.cpp)
 target_sources(ventrik_interfaz PRIVATE src/client/ui/hostear_internet.cpp)
+target_sources(ventrik_interfaz PRIVATE src/client/ui/hostear_lista.cpp)
+target_sources(ventrik_interfaz PRIVATE src/client/ui/hostear_lista_dibujo.cpp)
+target_sources(ventrik_interfaz PRIVATE src/client/ui/hostear_lista_directorios.cpp)
+target_sources(ventrik_interfaz PRIVATE src/client/ui/hostear_lista_directorios_filas.cpp)
+target_sources(ventrik_interfaz PRIVATE src/client/ui/hostear_lista_directorios_dibujo.cpp)

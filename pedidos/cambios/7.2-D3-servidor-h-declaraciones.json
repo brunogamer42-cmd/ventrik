@@ -1,0 +1,48 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Servidor declara la lista publica: miembros, eventos, funciones y el plazo de la comprobacion; main.cpp registra los eventos nuevos.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=UpnpConRelay69' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/servidor.h",
+   "viejo": "#include \"server/archivos.h\"",
+   "nuevo": "#include \"server/anotaciones.h\"\r\n#include \"server/archivos.h\""
+  },
+  {
+   "archivo": "src/server/servidor.h",
+   "viejo": "  std::string upnp_descripcion_url;\r\n};",
+   "nuevo": "  std::string upnp_descripcion_url;\r\n  std::optional<protocolo::RelayConocido> directorio_oficial = protocolo::directorio_oficial();\r\n  std::chrono::milliseconds tiempo_para_comprobacion{5000};\r\n};"
+  },
+  {
+   "archivo": "src/server/servidor.h",
+   "viejo": "  base_sin_caja,\r\n};",
+   "nuevo": "  base_sin_caja,\r\n  lista_anotada,\r\n  lista_negada,\r\n  lista_sin_respuesta,\r\n  comprobacion_respondida,\r\n  lista_danada,\r\n};"
+  },
+  {
+   "archivo": "src/server/servidor.h",
+   "viejo": "  void avisar_config_de_red();",
+   "nuevo": "  void avisar_config_de_red();\r\n  void avisar_config_de_lista();\r\n  void pedir_config_de_lista(Conexion& conexion, const protocolo::Marco& marco);\r\n  void cambiar_config_de_lista(Conexion& conexion, const protocolo::Marco& marco);\r\n  void atender_lista(Instante ahora);\r\n  DatosParaLista datos_para_lista() const;"
+  },
+  {
+   "archivo": "src/server/servidor.h",
+   "viejo": "  Instante renovar_upnp_ = Instante::max();\r\n};",
+   "nuevo": "  Instante renovar_upnp_ = Instante::max();\r\n  protocolo::ConfigDeLista config_lista_;\r\n  AnotacionesEnDirectorios anotaciones_;\r\n  RespuestaAlDirectorio respuesta_directorio_;\r\n  TopePorIp tope_ping_ = tope_de_ping_publico();\r\n  FichaArmada ficha_;\r\n  std::optional<cifrado::Huella::Bytes> anotado_en_lista_;\r\n  Instante revisar_lista_{};\r\n  std::optional<red::Direccion> ip_de_placa_;\r\n};"
+  },
+  {
+   "archivo": "src/server/main.cpp",
+   "viejo": "    case Evento::base_sin_caja: return Clave::servidor_base_sin_caja;",
+   "nuevo": "    case Evento::base_sin_caja: return Clave::servidor_base_sin_caja;\r\n    case Evento::lista_anotada: return Clave::servidor_lista_anotada;\r\n    case Evento::lista_negada: return Clave::servidor_lista_negada;\r\n    case Evento::lista_sin_respuesta: return Clave::servidor_lista_sin_respuesta;\r\n    case Evento::comprobacion_respondida: return Clave::servidor_comprobacion;\r\n    case Evento::lista_danada: return Clave::servidor_lista_danada;"
+  },
+  {
+   "archivo": "src/server/main.cpp",
+   "viejo": "        evento == ventrik::servidor::Evento::contrasena_rehecha || evento == ventrik::servidor::Evento::base_sin_caja) {",
+   "nuevo": "        evento == ventrik::servidor::Evento::contrasena_rehecha || evento == ventrik::servidor::Evento::base_sin_caja ||\r\n        evento == ventrik::servidor::Evento::lista_danada) {"
+  }
+ ]
+}

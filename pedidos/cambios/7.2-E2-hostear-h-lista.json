@@ -1,0 +1,48 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "hostear.h declara ListaDelPaso (campos de la ficha, directorios y estados), la lista en Creacion y PedidoHostear, y las funciones que implementan E3 y E4. Se agregan dos funciones puras (candidato_de_lista y problema_de_agregar) para poder probarlas sin dibujar.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_interfaz *> $null; if($LASTEXITCODE){ exit 1 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/client/ui/hostear.h",
+   "viejo": "#include <cstddef>",
+   "nuevo": "#include <array>\r\n#include <cstddef>"
+  },
+  {
+   "archivo": "src/client/ui/hostear.h",
+   "viejo": "#include \"common/protocol/pedidos.h\"",
+   "nuevo": "#include \"common/protocol/lista_del_servidor.h\"\r\n#include \"common/protocol/pedidos.h\""
+  },
+  {
+   "archivo": "src/client/ui/hostear.h",
+   "viejo": "struct CambioDeRed {",
+   "nuevo": "struct ListaDelPaso {\r\n  protocolo::ConfigDeLista config;\r\n  std::array<char, 421> descripcion{};\r\n  std::array<Campo, 3> etiquetas{};\r\n  Campo ciudad{};\r\n  std::array<char, 901> reglas{};\r\n  Campo enlace{};\r\n  std::vector<std::string> paises;\r\n  std::vector<std::string> codigos;\r\n  std::vector<protocolo::EstadoEnDirectorio> estados;\r\n  std::optional<protocolo::RelayConocido> por_agregar;\r\n  std::string problema;\r\n  std::string error;\r\n};\r\n\r\nstruct CambioDeRed {"
+  },
+  {
+   "archivo": "src/client/ui/hostear.h",
+   "viejo": "  RedDelPaso red;\r\n  PantallaInvitar invitar;\r\n};",
+   "nuevo": "  RedDelPaso red;\r\n  ListaDelPaso lista;\r\n  PantallaInvitar invitar;\r\n};"
+  },
+  {
+   "archivo": "src/client/ui/hostear.h",
+   "viejo": "  bool solo_con_invitacion = false;\r\n  protocolo::ConfigDeRed red;\r\n};",
+   "nuevo": "  bool solo_con_invitacion = false;\r\n  protocolo::ConfigDeRed red;\r\n  protocolo::ConfigDeLista lista;\r\n};"
+  },
+  {
+   "archivo": "src/client/ui/hostear.h",
+   "viejo": "  std::optional<protocolo::ConfigDeRed> red;\r\n  PedidoInvitar invitar;\r\n};",
+   "nuevo": "  std::optional<protocolo::ConfigDeRed> red;\r\n  std::optional<protocolo::ConfigDeLista> lista;\r\n  PedidoInvitar invitar;\r\n};"
+  },
+  {
+   "archivo": "src/client/ui/hostear.h",
+   "viejo": "                             std::optional<std::pair<ImVec2, ImVec2>>& caja, float x, float y, float ancho);",
+   "nuevo": "                             std::optional<std::pair<ImVec2, ImVec2>>& caja, float x, float y, float ancho);\r\nvoid poner_lista(ListaDelPaso& lista, const protocolo::ConfigDeLista& config);\r\nstd::optional<protocolo::ConfigDeLista> candidato_de_lista(const ListaDelPaso& lista);\r\nstd::optional<Clave> problema_de_agregar(const ListaDelPaso& lista, const protocolo::RelayConocido& nuevo);\r\nstd::optional<protocolo::RelayConocido> directorio_de_enlace(std::string_view texto);\r\nstd::string texto_de_estado(Idioma idioma, const protocolo::EstadoEnDirectorio& estado);\r\nfloat dibujar_lista_publica(Idioma idioma, ListaDelPaso& lista, bool& cambio, float x, float y, float ancho);\r\nfloat dibujar_directorios_de_lista(Idioma idioma, ListaDelPaso& lista, bool relay_en_uso, bool configurando,\r\n                                   bool& cambio, float x, float y, float ancho);"
+  }
+ ]
+}

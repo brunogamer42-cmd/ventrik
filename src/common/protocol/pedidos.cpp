@@ -350,7 +350,9 @@ bool es_pedido(std::uint16_t tipo) {
          tipo == static_cast<std::uint16_t>(TipoMensaje::pedir_config_de_red) ||
          tipo == static_cast<std::uint16_t>(TipoMensaje::esperar_prueba_de_puerto) ||
          (tipo >= static_cast<std::uint16_t>(TipoMensaje::crear_invitacion) &&
-          tipo <= static_cast<std::uint16_t>(TipoMensaje::cambiar_config_de_red));
+          tipo <= static_cast<std::uint16_t>(TipoMensaje::cambiar_config_de_red)) ||
+         tipo == static_cast<std::uint16_t>(TipoMensaje::pedir_config_de_lista) ||
+         tipo == static_cast<std::uint16_t>(TipoMensaje::cambiar_config_de_lista);
 }
 
 void escribir_sin_firma(Escritor& escritor, const Presentarse& mensaje) {

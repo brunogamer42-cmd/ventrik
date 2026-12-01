@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Hallazgo 4 de la revision del paso 7.2: los directorios quitados que no contestan la baja se acumulaban sin tope en cada cambio de lista. Ahora poner() deja como mucho 9 quitados (kMaximoEstadosDeLista) y descarta los mas viejos, con una funcion libre acotar_quitados que se prueba sola.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=PonerEsIdempotente,QuitarSinFichaSeBorra,ActivosVaciosSinFicha,PonerFichaSinFichaMuestraElMotivo,PonerRespetaElOrdenYElTope,CerrarSinConsultaNoRompe,QuitarConFichaMandadaDaDeBaja,ActivosSoloDeLosNoQuitados,EstadosSinLosQuitados,SinAnotacionPendienteNoSeFirma,RenovacionSinPruebaYUnaPorHora,SinRespuestaEsperaCadaVezMas,CambioDeFichaComoMuchoUnaVezPorMinuto,SinFichaYConMandadaTocaBaja,NegadoPorPruebaDejaDeSerRenovacion,OtroCaminoNoEsRenovacion,NoComprobadoSigueSiendoRenovacion,NegadoPruebaDeTrabajoReintentaConPrueba,PrimeraVezMuestraAnotando,SinFichaNoEmpiezaNada,UnaConsultaALaVez,NombreQueNoResuelveEsSinRespuesta,NombreDeDirectorioQueDaIpPrivadaNoSeUsa,AnotadoGuardaLaIpDelDirectorio,AvisoSoloCuandoCambiaElEstado,ConsultaAnotaConElDirectorioDePrueba,ConsultaDaDeBaja,ConsultaSinDirectorioTerminaSinRespuesta,ConsultaConHuellaDistintaNoMandaNada,ConsultaVenceALosSetentaSegundos,PruebaDeTrabajoConTopeDeDificultad,DificultadMayorQueVeinteNoSeCalcula,AnotadoListadoTermina,AnotadoPendienteTermina,NegadoDeOtroPedidoCorta,BajaSinFichaQuedaEsperando,RechazoEsVersionVieja,BienvenidaEnSuFaseAvanza,MensajeFueraDeFaseCorta,PingSeContesta,MuchosPingsDelDirectorioCortan,EsperaSinRespuestaDuplicaHastaTreintaMinutos,RenovarEntreUnoYCincoMinutos,NegadoEntreUnMinutoYUnDia,TopePorIpCuatroPorIp,TopePorIpTopeTotal,TopePorIpNoPasaDeCuatroMilNoventaYSeis,PuertoMenorQueMilVeinticuatroNoContesta,IpsV6DeLaMismaRedCuentanJuntas,FabricasDeTopesUsanLasConstantes,ComprobacionConHuellaActivaSeFirma,ComprobacionConHuellaAjenaNoSeFirma,SeisPorMinutoPorIp,TopeTotalDeVeinteFirmas,PedidoCortoNoSeFirma,FirmaQueFallaNoContesta,ComprobacionDelDirectorioPasaConElTopeGlobalAgotado,SinActivosNoSeFirma,ElDirectorioTambienTieneTope,DesdeEstaPcVaPorElReservado,OtraIpConLaHuellaDelDirectorioVaPorElTopeComun,QuitadosSinRespuestaTienenTope' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/anotaciones_reglas.cpp",
+   "viejo": "  estado.ultimo_final = resultado.estado;\r\n  return cambio;\r\n}\r\n",
+   "nuevo": "  estado.ultimo_final = resultado.estado;\r\n  return cambio;\r\n}\r\n\r\nvoid acotar_quitados(std::vector<EstadoDeDirectorio>& estados) {\r\n  std::size_t quitados = 0;\r\n  estados.erase(std::remove_if(estados.begin(), estados.end(),\r\n                               [&quitados](const EstadoDeDirectorio& estado) {\r\n                                 return estado.quitado && ++quitados > protocolo::kMaximoEstadosDeLista;\r\n                               }),\r\n                estados.end());\r\n}\r\n"
+  },
+  {
+   "archivo": "src/server/anotaciones.h",
+   "viejo": "Toca que_toca(const EstadoDeDirectorio& estado, const FichaArmada& ficha);\r\n",
+   "nuevo": "Toca que_toca(const EstadoDeDirectorio& estado, const FichaArmada& ficha);\r\nvoid acotar_quitados(std::vector<EstadoDeDirectorio>& estados);\r\n"
+  },
+  {
+   "archivo": "src/server/anotaciones.cpp",
+   "viejo": "  estados_ = std::move(nuevo);\r\n}\r\n",
+   "nuevo": "  acotar_quitados(nuevo);\r\n  estados_ = std::move(nuevo);\r\n}\r\n"
+  }
+ ]
+}

@@ -1,0 +1,38 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "El servidor contesta el ping publico con tope, atiende la lista en la vuelta y rearma la ficha al cambiar la red.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=PingPublicoContestaMasChico,PingPublicoConTopeTotal,PingDesdePuertoBajoNoContesta,ComprobacionDentroDelTopeNoCuenta,ComprobacionDeMasCuentaComoFalla,ServidorSeAnotaYQuedaPendiente,ConRelayPrendidoNoAbreUpnpPorAnotarse,ConRelayPrendidoSinAnotarNoMandaLaIp,RelayMarcadoSinRelaysSeAnotaConSuIp,DirectorioApagadoElServidorAndaIgual,NombreDeFabricaNoSeAnota,FichaLlevaSoloCanalesDeVozSinAdmins,PedirConfigDeListaSoloElDueno,CambiarConfigDeListaSeGuardaYAvisa,CambioDeRedRearmaLaFicha' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/server/servidor_red.cpp",
+      "viejo": "  auto control = protocolo::leer_control_udp(datagrama);",
+      "nuevo": "  if (const auto numero = protocolo::leer_ping_publico(datagrama)) {\r\n    if (tope_ping_.tomar(origen, std::chrono::steady_clock::now())) {\r\n      red::enviar_a(udp_para(origen), origen, protocolo::armar_pong_publico(*numero));\r\n    }\r\n    return true;\r\n  }\r\n  auto control = protocolo::leer_control_udp(datagrama);"
+    },
+    {
+      "archivo": "src/server/servidor_red.cpp",
+      "viejo": "  prueba_.revisar(ahora);\r\n  atender_upnp(ahora);\r\n}",
+      "nuevo": "  prueba_.revisar(ahora);\r\n  atender_upnp(ahora);\r\n  atender_lista(ahora);\r\n}"
+    },
+    {
+      "archivo": "src/server/servidor_red.cpp",
+      "viejo": "      avisar_config_de_red();\r\n    };",
+      "nuevo": "      revisar_lista_ = {};\r\n      avisar_config_de_red();\r\n    };"
+    },
+    {
+      "archivo": "src/server/servidor_red.cpp",
+      "viejo": "  std::vector<red::Direccion> donde;\r\n  if (en_todas && !config_red_.placa.empty()) {",
+      "nuevo": "  std::vector<red::Direccion> donde;\r\n  ip_de_placa_.reset();\r\n  if (en_todas && !config_red_.placa.empty()) {"
+    },
+    {
+      "archivo": "src/server/servidor_red.cpp",
+      "viejo": "          donde.push_back(dir);\r\n          hay4 = true;",
+      "nuevo": "          donde.push_back(dir);\r\n          hay4 = true;\r\n          ip_de_placa_ = dir;"
+    }
+  ]
+}

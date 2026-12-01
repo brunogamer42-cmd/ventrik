@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Crear un servidor valida y guarda la lista publica que trae ServidorNuevo.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=CrearGuardaLaListaPublica' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/crear.cpp",
+   "viejo": "      !protocolo::es_config_de_red_valida(nuevo.red) ||",
+   "nuevo": "      !protocolo::es_config_de_red_valida(nuevo.red) ||\r\n      !protocolo::es_config_de_lista_valida(nuevo.lista) ||"
+  },
+  {
+   "archivo": "src/server/crear.cpp",
+   "viejo": "        !base->guardar_config_de_red(nuevo.red) ||",
+   "nuevo": "        !base->guardar_config_de_red(nuevo.red) ||\r\n        !base->guardar_config_de_lista(nuevo.lista) ||"
+  }
+ ]
+}

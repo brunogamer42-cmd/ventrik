@@ -1,0 +1,63 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "El puente al relay manda un Ping con marca cada minuto y mide el Pong.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=PongConLaMarcaMideElRelay,PongConOtraMarcaNoMide,PingCadaMinutoAunqueHayaTrafico,MsAlRelayMayorAlTopeQuedaSinMedir' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/server/puente_consulta.h",
+      "viejo": "#include \"common/protocol/caminos.h\"",
+      "nuevo": "#include \"common/protocol/caminos.h\"\r\n#include \"common/protocol/directorio.h\""
+    },
+    {
+      "archivo": "src/server/puente_consulta.h",
+      "viejo": "  const std::optional<protocolo::MotivoRelay>& negada() const { return negada_; }",
+      "nuevo": "  const std::optional<protocolo::MotivoRelay>& negada() const { return negada_; }\r\n  std::uint16_t ms_al_relay() const { return ms_al_relay_; }"
+    },
+    {
+      "archivo": "src/server/puente_consulta.h",
+      "viejo": "  Instante limite_{};\r\n  Instante ultimo_envio_{};",
+      "nuevo": "  Instante limite_{};\r\n  Instante ping_mandado_{};\r\n  std::uint64_t marca_ping_ = 0;\r\n  std::uint16_t ms_al_relay_ = protocolo::kSinMedir;"
+    },
+    {
+      "archivo": "src/server/puente_consulta.cpp",
+      "viejo": "    return ultimo_envio_ + kPingDelPuente;",
+      "nuevo": "    return ping_mandado_ + kPingDelPuente;"
+    },
+    {
+      "archivo": "src/server/puente_consulta.cpp",
+      "viejo": "        fase_ = Fase::cifrando;\r\n        ultimo_envio_ = ahora;\r\n        break;",
+      "nuevo": "        fase_ = Fase::cifrando;\r\n        break;"
+    },
+    {
+      "archivo": "src/server/puente_consulta.cpp",
+      "viejo": "  if (fase_ == Fase::anotada) {\r\n    if (ahora - ultimo_envio_ >= kPingDelPuente) {\r\n      consulta_->mandar(protocolo::Ping{});\r\n      ultimo_envio_ = ahora;\r\n    }\r\n  }",
+      "nuevo": "  if (fase_ == Fase::anotada) {\r\n    if (ahora - ping_mandado_ >= kPingDelPuente) {\r\n      protocolo::Ping ping;\r\n      ping.marca = ++marca_ping_;\r\n      consulta_->mandar(ping);\r\n      ping_mandado_ = ahora;\r\n    }\r\n  }"
+    },
+    {
+      "archivo": "src/server/puente_consulta_leer.cpp",
+      "viejo": "void ConsultaAlRelay::trabajar(Instante ahora) {\r\n  if (fase_ != Fase::trabajando",
+      "nuevo": "void ConsultaAlRelay::trabajar(Instante) {\r\n  if (fase_ != Fase::trabajando"
+    },
+    {
+      "archivo": "src/server/puente_consulta_leer.cpp",
+      "viejo": "  consulta_->mandar(*anotar);\r\n  ultimo_envio_ = ahora;\r\n  fase_ = Fase::esperando_anotado;",
+      "nuevo": "  consulta_->mandar(*anotar);\r\n  fase_ = Fase::esperando_anotado;"
+    },
+    {
+      "archivo": "src/server/puente_consulta_leer.cpp",
+      "viejo": "      fase_ = Fase::anotada;\r\n      ultimo_envio_ = ahora;\r\n      break;",
+      "nuevo": "      fase_ = Fase::anotada;\r\n      ping_mandado_ = ahora;\r\n      break;"
+    },
+    {
+      "archivo": "src/server/puente_consulta_leer.cpp",
+      "viejo": "      consulta_->mandar(pong);\r\n      ultimo_envio_ = ahora;\r\n      break;\r\n    }\r\n    default:\r\n      break;",
+      "nuevo": "      consulta_->mandar(pong);\r\n      break;\r\n    }\r\n    case protocolo::TipoMensaje::pong: {\r\n      const auto m = protocolo::leer_mensaje<protocolo::Pong>(gsl::span<const std::uint8_t>(marco.cuerpo));\r\n      if (m && marca_ping_ != 0 && m->marca == marca_ping_) {\r\n        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(ahora - ping_mandado_).count();\r\n        ms_al_relay_ = ms >= 0 && ms <= protocolo::kMaximoMsAlRelay ? static_cast<std::uint16_t>(ms) : protocolo::kSinMedir;\r\n      }\r\n      break;\r\n    }\r\n    default:\r\n      break;"
+    }
+  ]
+}

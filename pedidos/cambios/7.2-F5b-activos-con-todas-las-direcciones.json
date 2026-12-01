@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Hallazgo 5 de la revision del paso 7.2 (parte 2): activos() devuelve una entrada por cada direccion resuelta del directorio, asi el lugar reservado de RespuestaAlDirectorio (que ya acepta varias entradas con la misma huella) vale tambien si el directorio comprueba desde otra de sus IP.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=PonerEsIdempotente,QuitarSinFichaSeBorra,ActivosVaciosSinFicha,PonerFichaSinFichaMuestraElMotivo,PonerRespetaElOrdenYElTope,CerrarSinConsultaNoRompe,QuitarConFichaMandadaDaDeBaja,ActivosSoloDeLosNoQuitados,EstadosSinLosQuitados,SinAnotacionPendienteNoSeFirma,RenovacionSinPruebaYUnaPorHora,SinRespuestaEsperaCadaVezMas,CambioDeFichaComoMuchoUnaVezPorMinuto,SinFichaYConMandadaTocaBaja,NegadoPorPruebaDejaDeSerRenovacion,OtroCaminoNoEsRenovacion,NoComprobadoSigueSiendoRenovacion,NegadoPruebaDeTrabajoReintentaConPrueba,PrimeraVezMuestraAnotando,SinFichaNoEmpiezaNada,UnaConsultaALaVez,NombreQueNoResuelveEsSinRespuesta,NombreDeDirectorioQueDaIpPrivadaNoSeUsa,AnotadoGuardaLaIpDelDirectorio,AvisoSoloCuandoCambiaElEstado,ConsultaAnotaConElDirectorioDePrueba,ConsultaDaDeBaja,ConsultaSinDirectorioTerminaSinRespuesta,ConsultaConHuellaDistintaNoMandaNada,ConsultaVenceALosSetentaSegundos,PruebaDeTrabajoConTopeDeDificultad,DificultadMayorQueVeinteNoSeCalcula,AnotadoListadoTermina,AnotadoPendienteTermina,NegadoDeOtroPedidoCorta,BajaSinFichaQuedaEsperando,RechazoEsVersionVieja,BienvenidaEnSuFaseAvanza,MensajeFueraDeFaseCorta,PingSeContesta,MuchosPingsDelDirectorioCortan,EsperaSinRespuestaDuplicaHastaTreintaMinutos,RenovarEntreUnoYCincoMinutos,NegadoEntreUnMinutoYUnDia,TopePorIpCuatroPorIp,TopePorIpTopeTotal,TopePorIpNoPasaDeCuatroMilNoventaYSeis,PuertoMenorQueMilVeinticuatroNoContesta,IpsV6DeLaMismaRedCuentanJuntas,FabricasDeTopesUsanLasConstantes,ComprobacionConHuellaActivaSeFirma,ComprobacionConHuellaAjenaNoSeFirma,SeisPorMinutoPorIp,TopeTotalDeVeinteFirmas,PedidoCortoNoSeFirma,FirmaQueFallaNoContesta,ComprobacionDelDirectorioPasaConElTopeGlobalAgotado,SinActivosNoSeFirma,ElDirectorioTambienTieneTope,DesdeEstaPcVaPorElReservado,OtraIpConLaHuellaDelDirectorioVaPorElTopeComun,ConsultaGuardaTodasLasDireccionesResueltas,ComprobacionDelDirectorioPorOtraDireccionPasaConElTopeAgotado' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/anotaciones.cpp",
+   "viejo": "    if (en_curso_ && *en_curso_ == estado.directorio.huella && consulta_) {\r\n      resultado.push_back({estado.directorio.huella, consulta_->donde()});\r\n    } else if (estado.contactado && ahora - estado.contactado_en <= kVentanaDeComprobacion) {\r\n      resultado.push_back({estado.directorio.huella, *estado.contactado});\r\n    }\r\n",
+   "nuevo": "    const bool en_consulta = en_curso_ && *en_curso_ == estado.directorio.huella && consulta_;\r\n    if (!en_consulta && !(estado.contactado && ahora - estado.contactado_en <= kVentanaDeComprobacion)) {\r\n      continue;\r\n    }\r\n    for (const auto& ip : en_consulta ? consulta_->destinos() : estado.destinos) {\r\n      resultado.push_back({estado.directorio.huella, ip});\r\n    }\r\n"
+  },
+  {
+   "archivo": "src/server/anotaciones_vuelta.cpp",
+   "viejo": "      estado->contactado_en = ahora;\r\n",
+   "nuevo": "      estado->contactado_en = ahora;\r\n      estado->destinos = consulta_->destinos();\r\n"
+  }
+ ]
+}

@@ -136,4 +136,8 @@ std::optional<cifrado::Huella::Bytes> PuenteRelay::anotado_en() const {
   return consulta_->relay().huella;
 }
 
+std::uint16_t PuenteRelay::ms_al_relay() const {
+  return anotada_ && consulta_ ? consulta_->ms_al_relay() : protocolo::kSinMedir;
+}
+
 }

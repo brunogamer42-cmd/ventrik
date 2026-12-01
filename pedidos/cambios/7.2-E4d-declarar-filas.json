@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "E4b no entraba en 150 lineas: las filas de directorios (Oficial, agregados y Quitar) pasan a su propia funcion dibujar_filas_de_directorios, que dibujar_directorios_de_lista llama primero.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_interfaz *> $null; if($LASTEXITCODE){ exit 1 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/client/ui/hostear.h",
+   "viejo": "float dibujar_directorios_de_lista(Idioma idioma, ListaDelPaso& lista, bool relay_en_uso, bool configurando,",
+   "nuevo": "float dibujar_filas_de_directorios(Idioma idioma, ListaDelPaso& lista, bool relay_en_uso, bool configurando,\r\n                                   bool& cambio, float x, float y, float ancho);\r\nfloat dibujar_directorios_de_lista(Idioma idioma, ListaDelPaso& lista, bool relay_en_uso, bool configurando,"
+  }
+ ]
+}

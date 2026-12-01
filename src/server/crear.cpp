@@ -156,6 +156,7 @@ Creado crear_servidor(const std::wstring& carpeta, const protocolo::ServidorNuev
   if (!es_valida(nuevo.seguridad) || !cifrado::huella_de_publica(nuevo.dueno) ||
       !protocolo::es_valida(nuevo.archivos) || !protocolo::es_carpeta_de_archivos_valida(nuevo.carpeta_archivos) ||
       !protocolo::es_config_de_red_valida(nuevo.red) ||
+      !protocolo::es_config_de_lista_valida(nuevo.lista) ||
       (nuevo.invitacion && (!protocolo::es_opciones_de_invitacion_validas(nuevo.invitacion->opciones) ||
                             !codigo_valido(nuevo.invitacion->codigo)))) {
     return Creado::datos_rotos;
@@ -212,6 +213,7 @@ Creado crear_servidor(const std::wstring& carpeta, const protocolo::ServidorNuev
         !guardar_seguridad(*base, nuevo.seguridad) ||
         !base->guardar_usuario({nuevo.dueno, nuevo.nombre_dueno, true, false, 0, 0, 0}) ||
         !base->guardar_config_de_red(nuevo.red) ||
+        !base->guardar_config_de_lista(nuevo.lista) ||
         (nuevo.invitacion && !guardar_invitacion(*base, *boveda, nuevo, identidad->huella().bytes()))) {
       return Creado::error_base;
     }

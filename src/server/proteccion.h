@@ -17,6 +17,7 @@ class Cubeta {
   Cubeta(double rafaga, double por_segundo, Instante ahora = {})
       : rafaga_(rafaga), por_segundo_(por_segundo), fichas_(rafaga), ultima_(ahora) {}
   bool tomar(Instante ahora);
+  void devolver() { fichas_ += 1; }
   bool llena(Instante ahora) const {
     return ahora >= ultima_ && fichas_ + std::chrono::duration<double>(ahora - ultima_).count() * por_segundo_ >= rafaga_;
   }

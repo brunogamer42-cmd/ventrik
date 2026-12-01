@@ -8,6 +8,7 @@
 #include <winsock2.h>
 
 #include "common/protocol/relay.h"
+#include "common/protocol/ping_publico.h"
 #include "server/consulta.h"
 
 namespace ventrik::servidor {
@@ -35,9 +36,9 @@ bool mismos_relays(const std::vector<protocolo::RelayConocido>& a, const std::ve
 Servidor::PrimerByte Servidor::mirar_primer_byte(const red::Socket& socket, const red::Direccion& origen,
                                                  std::vector<std::uint8_t>& juntado) {
   auto s = static_cast<SOCKET>(socket.get());
+  std::array<char, protocolo::kBytesPedidoDeComprobacion> buffer{};
   if (juntado.empty()) {
-    std::array<char, 1> mira{};
-    auto leido = recv(s, mira.data(), 1, MSG_PEEK);
+    auto leido = recv(s, buffer.data(), 1, MSG_PEEK);
     if (leido < 0) {
       auto error = WSAGetLastError();
       if (error == WSAEWOULDBLOCK) {
@@ -52,18 +53,21 @@ Servidor::PrimerByte Servidor::mirar_primer_byte(const red::Socket& socket, cons
       falla(origen);
       return PrimerByte::cerrar;
     }
-    auto clase = protocolo::clase_de_saludo(static_cast<std::uint8_t>(static_cast<unsigned char>(mira[0])));
+    auto clase = protocolo::clase_de_saludo(static_cast<std::uint8_t>(static_cast<unsigned char>(buffer[0])));
     if (clase == protocolo::ClaseDeSaludo::tls) {
       return PrimerByte::tls;
     }
-    if (clase != protocolo::ClaseDeSaludo::prueba) {
+    if (clase != protocolo::ClaseDeSaludo::prueba && clase != protocolo::ClaseDeSaludo::comprobacion) {
       avisar(Evento::rechazo_cifrado, origen);
       falla(origen);
       return PrimerByte::cerrar;
     }
   }
-  auto faltan = static_cast<int>(protocolo::kBytesSaludoBinario - juntado.size());
-  std::array<char, protocolo::kBytesSaludoBinario> buffer{};
+  const std::uint8_t primero =
+      juntado.empty() ? static_cast<std::uint8_t>(static_cast<unsigned char>(buffer[0])) : juntado.front();
+  const std::size_t total =
+      primero == protocolo::kSaludoComprobacion ? protocolo::kBytesPedidoDeComprobacion : protocolo::kBytesSaludoBinario;
+  auto faltan = static_cast<int>(total - juntado.size());
   auto leido = recv(s, buffer.data(), faltan, 0);
   if (leido < 0 && WSAGetLastError() == WSAEWOULDBLOCK) {
     return PrimerByte::esperar;
@@ -79,8 +83,24 @@ Servidor::PrimerByte Servidor::mirar_primer_byte(const red::Socket& socket, cons
     juntado.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(buffer[i])));
   }
   std::fill(buffer.begin(), buffer.end(), 0);
-  if (juntado.size() < protocolo::kBytesSaludoBinario) {
+  if (juntado.size() < total) {
     return PrimerByte::esperar;
+  }
+  if (primero == protocolo::kSaludoComprobacion) {
+    const auto ahora = std::chrono::steady_clock::now();
+    auto respuesta = respuesta_directorio_.atender(
+        juntado, origen, ahora, anotaciones_.activos(ahora),
+        [this](gsl::span<const std::uint8_t> datos) { return identidad_.firmante().firmar(datos); });
+    if (respuesta) {
+      send(s, reinterpret_cast<const char*>(respuesta->data()), static_cast<int>(respuesta->size()), 0);
+      avisar(Evento::comprobacion_respondida, origen);
+    } else {
+      avisar(Evento::rechazo_saludo, origen);
+      falla(origen);
+    }
+    cifrado::borrar(juntado);
+    juntado.clear();
+    return PrimerByte::cerrar;
   }
   auto saludo = protocolo::leer_saludo(juntado);
   if (saludo && saludo->clase == protocolo::ClaseDeSaludo::prueba) {
@@ -119,6 +139,7 @@ bool Servidor::abrir_sockets() {
                      (pedida.familia == red::Familia::ipv6 && pedida.ipv6.back() == 1 &&
                       std::all_of(pedida.ipv6.begin(), pedida.ipv6.end() - 1, [](std::uint8_t b) { return b == 0; }));
   std::vector<red::Direccion> donde;
+  ip_de_placa_.reset();
   if (en_todas && !config_red_.placa.empty()) {
     for (const auto& placa : red::placas()) {
       if (placa.id != config_red_.placa) {
@@ -133,6 +154,7 @@ bool Servidor::abrir_sockets() {
           dir.puerto = pedida.puerto;
           donde.push_back(dir);
           hay4 = true;
+          ip_de_placa_ = dir;
         } else if (ip.red.direccion.familia == red::Familia::ipv6 && ip.para_invitar && !hay6) {
           red::Direccion dir = red::normalizada(ip.red.direccion);
           dir.puerto = pedida.puerto;
@@ -195,6 +217,12 @@ bool Servidor::atender_control_udp(gsl::span<const std::uint8_t> datagrama, cons
       return false;
     }
   }
+  if (const auto numero = protocolo::leer_ping_publico(datagrama)) {
+    if (tope_ping_.tomar(origen, std::chrono::steady_clock::now())) {
+      red::enviar_a(udp_para(origen), origen, protocolo::armar_pong_publico(*numero));
+    }
+    return true;
+  }
   auto control = protocolo::leer_control_udp(datagrama);
   if (!control) {
     return true;
@@ -218,6 +246,7 @@ void Servidor::atender_red(Instante ahora) {
   atender_puente(ahora);
   prueba_.revisar(ahora);
   atender_upnp(ahora);
+  atender_lista(ahora);
 }
 
 protocolo::PedidoUpnp Servidor::pedido_upnp(protocolo::AccionUpnp accion) const {
@@ -347,6 +376,7 @@ void Servidor::cambiar_config_de_red(Conexion& conexion, const protocolo::Marco&
       if (con_upnp(vieja) != con_upnp(config_red_)) {
         pedir_upnp();
       }
+      revisar_lista_ = {};
       avisar_config_de_red();
     };
   });

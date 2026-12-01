@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Las casillas de etiquetas, ciudad y reglas armaban la ficha con cada letra y subian cambio; ahora solo al terminar de editar (Enter o al salir), como pide E3b, y usan la misma funcion que la descripcion. Ademas el indice de la etiqueta pasa a float sin aviso en la clasica.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=PaisesSalenDelTexto,PaisGuardadoQueNoEstaEnLaListaSeDibuja,PonerListaLlenaLosCampos,ListaInvalidaNoSeManda' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/client/ui/hostear_lista_dibujo.cpp",
+   "viejo": "    ImGui::SetCursorScreenPos(ImVec2(x + i * (ancho_etiqueta + px(8)), y));\r\n    bool edito_etiqueta = campo(id.c_str(), texto(idioma, Clave::hostear_publica_etiqueta_pista),\r\n                                gsl::span<char>(lista.etiquetas[i]), ImVec2(ancho_etiqueta, px(30)), Icono::ninguno);",
+   "nuevo": "    ImGui::SetCursorScreenPos(ImVec2(x + static_cast<float>(i) * (ancho_etiqueta + px(8)), y));\r\n    bool edito_etiqueta = campo(id.c_str(), texto(idioma, Clave::hostear_publica_etiqueta_pista),\r\n                                gsl::span<char>(lista.etiquetas[i]), ImVec2(ancho_etiqueta, px(30)), Icono::ninguno,\r\n                                ImGuiInputTextFlags_EnterReturnsTrue);"
+  },
+  {
+   "archivo": "src/client/ui/hostear_lista_dibujo.cpp",
+   "viejo": "                            gsl::span<char>(lista.ciudad), ImVec2(ancho_mitad, px(30)), Icono::ninguno);\r\n  if (edito_ciudad || ImGui::IsItemDeactivatedAfterEdit()) {\r\n    auto candidato = candidato_de_lista(lista);\r\n    if (candidato) {\r\n      lista.config = *candidato;\r\n      cambio = true;\r\n      if (lista.problema == std::string(texto(idioma, Clave::hostear_publica_invalida))) {\r\n        lista.problema.clear();\r\n      }\r\n    } else {\r\n      lista.problema = std::string(texto(idioma, Clave::hostear_publica_invalida));\r\n    }\r\n  }",
+   "nuevo": "                            gsl::span<char>(lista.ciudad), ImVec2(ancho_mitad, px(30)), Icono::ninguno,\r\n                            ImGuiInputTextFlags_EnterReturnsTrue);\r\n  al_terminar_edicion(edito_ciudad || ImGui::IsItemDeactivatedAfterEdit());"
+  },
+  {
+   "archivo": "src/client/ui/hostear_lista_dibujo.cpp",
+   "viejo": "                            gsl::span<char>(lista.reglas), ImVec2(ancho, px(30)), Icono::ninguno);\r\n  if (edito_reglas || ImGui::IsItemDeactivatedAfterEdit()) {\r\n    auto candidato = candidato_de_lista(lista);\r\n    if (candidato) {\r\n      lista.config = *candidato;\r\n      cambio = true;\r\n      if (lista.problema == std::string(texto(idioma, Clave::hostear_publica_invalida))) {\r\n        lista.problema.clear();\r\n      }\r\n    } else {\r\n      lista.problema = std::string(texto(idioma, Clave::hostear_publica_invalida));\r\n    }\r\n  }",
+   "nuevo": "                            gsl::span<char>(lista.reglas), ImVec2(ancho, px(30)), Icono::ninguno,\r\n                            ImGuiInputTextFlags_EnterReturnsTrue);\r\n  al_terminar_edicion(edito_reglas || ImGui::IsItemDeactivatedAfterEdit());"
+  }
+ ]
+}
