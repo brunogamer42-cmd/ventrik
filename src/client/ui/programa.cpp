@@ -34,7 +34,10 @@ struct IUnknown;
 #include "client/sonidos.h"
 #include "client/avisos.h"
 #include "client/bajados.h"
+#include "client/busqueda_publica.h"
 #include "client/busqueda_red_local.h"
+#include "client/explorar_publicos.h"
+#include "common/protocol/lista_del_servidor.h"
 #include "client/comprimidos.h"
 #include "client/descargas.h"
 #include "client/diagnostico.h"
@@ -213,6 +216,7 @@ class Programa {
     if (!sala_ && en_explorar_) {
       en_explorar_ = false;
       busqueda_.cancelar();
+      publicos_.cerrar();
     }
   }
 
@@ -2172,8 +2176,16 @@ class Programa {
       if (auto nuevos = busqueda_.novedades()) {
         explorar_.encontrados = std::move(*nuevos);
         cliente::marcar(explorar_.encontrados, guardados_.servidores);
+        anotar_respuestas(explorar_.encontrados);
+      }
+      if (auto estado = publicos_.novedades()) {
+        anotar_respuestas(*estado);
+        recibir_publicos(explorar_.publicos, std::move(*estado), guardados_.servidores);
       }
       explorar_.buscando = busqueda_.buscando();
+      explorar_.guardados = &guardados_.servidores;
+      explorar_.nombre_valido = es_nombre_valido(pantalla_.nombre.data());
+      explorar_.publicos.ahora_ms = cliente::ahora_ms();
       const PedidoExplorar pedido = dibujar_explorar(explorar_);
       en_explorar_ = !pedido.volver;
       if (pedido.buscar) {
@@ -2183,6 +2195,9 @@ class Programa {
         buscar_por_puerto();
       }
       std::optional<cliente::Encontrado> elegido = pedido.confiar;
+      if (auto local = atender_publicos(pedido)) {
+        elegido = std::move(local);
+      }
       if (!elegido && pedido.conectar && *pedido.conectar < explorar_.encontrados.size() &&
           !explorar_.encontrados[*pedido.conectar].parece_falso &&
           !explorar_.encontrados[*pedido.conectar].huella_nueva) {
@@ -2201,6 +2216,8 @@ class Programa {
       }
       if (!en_explorar_) {
         busqueda_.cancelar();
+        publicos_.cerrar();
+        vaciar_publicos(explorar_.publicos);
       }
       return;
     }
@@ -2246,6 +2263,7 @@ class Programa {
         en_explorar_ = true;
         buscar_en_red_local();
         cliente::marcar(explorar_.encontrados, guardados_.servidores);
+        abrir_publicos(true);
         break;
       case Accion::segundo_paso: {
         cliente::Presentacion quien{pendiente_.nombre, std::nullopt};
@@ -2278,6 +2296,119 @@ class Programa {
     if (!avisado_.exchange(true)) {
       PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0);
     }
+  }
+
+  void anotar_respuestas(const std::vector<cliente::Encontrado>& encontrados) {
+    bool cambio = false;
+    for (const auto& uno : encontrados) {
+      cambio = (uno.huella && cliente::anotar_respuesta(guardados_, *uno.huella, cliente::ahora_ms())) || cambio;
+    }
+    if (cambio) {
+      guardar();
+    }
+  }
+
+  void anotar_respuestas(const cliente::EstadoPublicos& estado) {
+    bool cambio = estado.respondio && cliente::anotar_respuesta(guardados_, *estado.respondio, cliente::ahora_ms());
+    if (cambio) {
+      guardar();
+    }
+  }
+
+  void estrella_de(std::size_t cual) {
+    auto& publicos = explorar_.publicos;
+    const auto& ficha = publicos.estado.fichas[cual];
+    if (auto guardado = cliente::guardado_igual(ficha, guardados_.servidores)) {
+      const auto& viejo = guardados_.servidores[*guardado];
+      if (pantalla_.intento.direccion == viejo.direccion || (sala_ && cliente::conoce_huella(viejo, pendiente_.huella))) {
+        desconectar();
+      }
+      guardados_.servidores.erase(guardados_.servidores.begin() + static_cast<std::ptrdiff_t>(*guardado));
+    } else if (publicos.buscables[cual].parece_falso || !es_nombre_valido(pantalla_.nombre.data()) ||
+               !cliente::recordar(guardados_, cliente::guardado_de_ficha(ficha, pantalla_.nombre.data(), cliente::ahora_ms()),
+                                  ficha.relay && !ficha.directo)) {
+      return;
+    }
+    guardar();
+    cliente::marcar_publicas(publicos.buscables, publicos.estado.fichas, guardados_.servidores);
+    publicos.rehacer = true;
+  }
+
+  std::optional<cliente::Encontrado> conectar_a_ficha(std::size_t cual) {
+    const auto& ficha = explorar_.publicos.estado.fichas[cual];
+    if (explorar_.publicos.buscables[cual].parece_falso || !es_nombre_valido(pantalla_.nombre.data())) {
+      return std::nullopt;
+    }
+    if (auto local = cliente::en_red_local(ficha, explorar_.encontrados)) {
+      return explorar_.encontrados[*local];
+    }
+    en_explorar_ = false;
+    if (auto guardado = cliente::guardado_igual(ficha, guardados_.servidores)) {
+      entrar_a(guardados_.servidores[*guardado]);
+      return std::nullopt;
+    }
+    if (ficha.relay) {
+      relay_de_entrada_ = protocolo::RelayConocido{"", ficha.relay->camino, ficha.relay->huella};
+    }
+    mbedtls_platform_zeroize(pantalla_.contrasena.data(), pantalla_.contrasena.size());
+    entrar(cliente::destino_de(ficha), cifrado::Huella(ficha.huella), {pantalla_.nombre.data(), std::nullopt}, false);
+    return std::nullopt;
+  }
+
+  void abrir_publicos(bool al_entrar) {
+    const auto oficial = protocolo::directorio_oficial();
+    directorios_ = cliente::directorios_para_mirar(guardados_, oficial);
+    auto& publicos = explorar_.publicos;
+    publicos.con_oficial = oficial && !directorios_.empty() && directorios_.front().huella == oficial->huella;
+    publicos.directorios.clear();
+    for (const auto& directorio : directorios_) {
+      publicos.directorios.push_back(cliente::nombre_para_mostrar(directorio));
+    }
+    publicos.directorio = directorios_.empty() ? 0 : std::min(publicos.directorio, directorios_.size() - 1);
+    if (publicos.paises.empty()) {
+      publicos.paises = cliente::leer_paises(texto(explorar_.idioma, Clave::hostear_publica_paises));
+    }
+    if (al_entrar) {
+      explorar_.pestana = directorios_.empty() ? PestanaExplorar::red_local : PestanaExplorar::publicos;
+    }
+    vaciar_publicos(publicos);
+    if (explorar_.pestana == PestanaExplorar::publicos && !directorios_.empty()) {
+      publicos_.abrir(carpeta_, directorios_[publicos.directorio]);
+    } else {
+      publicos_.cerrar();
+    }
+  }
+
+  std::optional<cliente::Encontrado> atender_publicos(const PedidoExplorar& pedido) {
+    auto& publicos = explorar_.publicos;
+    if (pedido.pestana || pedido.directorio) {
+      explorar_.pestana = pedido.pestana.value_or(explorar_.pestana);
+      publicos.directorio = pedido.directorio.value_or(publicos.directorio);
+      abrir_publicos(false);
+      return std::nullopt;
+    }
+    publicos_.visibles(pedido.relays_visibles);
+    if (pedido.bajar_de_nuevo) {
+      publicos_.bajar_de_nuevo();
+    }
+    const auto& fichas = publicos.estado.fichas;
+    if (pedido.elegir && *pedido.elegir < fichas.size() && *pedido.elegir < publicos.buscables.size() &&
+        !publicos.buscables[*pedido.elegir].parece_falso && !cliente::en_red_local(fichas[*pedido.elegir], explorar_.encontrados)) {
+      publicos_.medir(fichas[*pedido.elegir]);
+    }
+    if (pedido.conectar_guardado && *pedido.conectar_guardado < guardados_.servidores.size() &&
+        es_nombre_valido(pantalla_.nombre.data())) {
+      en_explorar_ = false;
+      entrar_a(guardados_.servidores[*pedido.conectar_guardado]);
+    }
+    if (pedido.estrella && *pedido.estrella < fichas.size() && *pedido.estrella < publicos.buscables.size()) {
+      estrella_de(*pedido.estrella);
+    }
+    if (pedido.conectar_ficha && *pedido.conectar_ficha < fichas.size() &&
+        *pedido.conectar_ficha < publicos.buscables.size()) {
+      return conectar_a_ficha(*pedido.conectar_ficha);
+    }
+    return std::nullopt;
   }
 
   void buscar_en_red_local() {
@@ -3289,6 +3420,8 @@ class Programa {
   bool lista_recibida_ = false;
   std::uint16_t puerto_en_vivo_ = 0;
   cliente::BusquedaRedLocal busqueda_{[this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};
+  cliente::ExplorarPublicos publicos_{[this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};
+  std::vector<protocolo::RelayConocido> directorios_;
   cliente::PruebaEnCurso prueba_red_{[this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};
 };
 

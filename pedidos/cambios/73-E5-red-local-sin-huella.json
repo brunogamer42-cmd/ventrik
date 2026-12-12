@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "7.3 E5: la frase de la red local iba en la columna angosta de titulos con la huella al lado (la huella ya sale mas abajo); va sola en su renglon.",
+  "cambios": [
+    {
+      "archivo": "src/client/ui/explorar_detalle.cpp",
+      "viejo": "  if (local) par(Clave::explorar_det_red_local, cifrado::Huella(ficha.huella).a_texto());",
+      "nuevo": "  if (local) {\r\n    escribir(ImVec2(origen.x + margen, y), texto(idioma, Clave::explorar_det_red_local), color::texto2, Letra::normal, medida::letra_chica);\r\n    y += px(22);\r\n  }"
+    }
+  ],
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_pantallas_explorar_detalle.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ]
+}

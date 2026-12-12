@@ -186,7 +186,7 @@ target_include_directories(ventrik_comun PUBLIC src "${VENTRIK_GENERADO}")
 target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl mbedtls argon2 miniz ws2_32 shell32 crypt32 advapi32 iphlpapi ole32 oleaut32)
 
 if(VENTRIK_VERSION STREQUAL "fuzzing")
-  foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_caminos fuzz_clamav fuzz_comprimidos fuzz_copias fuzz_direcciones fuzz_directorio fuzz_enlaces fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad fuzz_lista_servidor
+  foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_caminos fuzz_clamav fuzz_comprimidos fuzz_copias fuzz_direcciones fuzz_directorio fuzz_enlaces fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad fuzz_lista_del_directorio fuzz_lista_servidor
           fuzz_motor fuzz_nombres fuzz_paquete fuzz_ping_publico fuzz_protocolo fuzz_red_local fuzz_relay fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_tipos fuzz_upnp fuzz_utf fuzz_vuelta_directorio
           fuzz_voz fuzz_voz_servidor)
     add_executable(${fuzzer} fuzz/${fuzzer}.cpp)
@@ -218,6 +218,7 @@ if(VENTRIK_VERSION STREQUAL "fuzzing")
   target_link_libraries(fuzz_respaldo PRIVATE sqlite)
   target_sources(fuzz_voz_servidor PRIVATE src/server/proteccion.cpp src/server/voz.cpp src/server/voz_numeros.cpp)
   target_sources(fuzz_upnp PRIVATE src/server/upnp.cpp)
+  target_sources(fuzz_lista_del_directorio PRIVATE src/client/lista_del_directorio_respuesta.cpp)
   target_sources(fuzz_lista_servidor PRIVATE src/server/lista_publica.cpp src/server/lista_tiempos.cpp src/server/respuesta_al_directorio.cpp src/server/prueba_en_segundo_plano.cpp src/server/consulta_al_directorio_leer.cpp src/server/consulta_al_directorio_responder.cpp
                  src/server/consulta_al_directorio.cpp src/server/anotaciones_reglas.cpp src/server/anotaciones.cpp src/server/anotaciones_vuelta.cpp src/server/puente_eleccion.cpp src/server/puente_anotar.cpp src/server/proteccion.cpp)
   target_sources(fuzz_red_local PRIVATE src/server/proteccion.cpp src/client/red_local.cpp src/client/guardados.cpp
@@ -293,11 +294,26 @@ target_sources(ventrik_cliente_base PRIVATE src/client/descargas.cpp src/client/
 target_sources(ventrik_cliente_base PRIVATE src/client/bajados.cpp)
 target_sources(ventrik_cliente_base PRIVATE src/client/lista_guardada.cpp)
 target_sources(ventrik_cliente_base PRIVATE src/client/reportes_guardados.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/lista_del_directorio_respuesta.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/lista_del_directorio.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/ping_de_explorar.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/ping_por_relay.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/busqueda_publica.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/busqueda_publica_guardados.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/explorar_publicos.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/explorar_publicos_hilo.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/explorar_publicos_vuelta.cpp)
 target_sources(ventrik_cliente_base PRIVATE src/client/red_local.cpp src/client/busqueda_red_local.cpp)
 target_link_libraries(ventrik_cliente_base PUBLIC ventrik_comun psapi opus miniaudio winmm rnnoise speexdsp ole32 miniz jsmn
                       comdlg32)
 add_library(ventrik_interfaz STATIC
   src/client/ui/aviso_ventana.cpp src/client/ui/aviso_windows.cpp src/client/ui/dibujante.cpp src/client/ui/explorar.cpp src/client/ui/iconos.cpp src/client/ui/inicio.cpp src/client/ui/invitar.cpp
+  src/client/ui/explorar_publicos.cpp
+  src/client/ui/explorar_publicos_barra.cpp
+  src/client/ui/explorar_guardados.cpp
+  src/client/ui/explorar_detalle.cpp
+  src/client/ui/explorar_filas.cpp
+  src/client/ui/explorar_estado.cpp
   src/client/ui/ajustes.cpp src/client/ui/hostear.cpp src/client/ui/menu_avisos.cpp src/client/ui/piezas.cpp
   src/client/ui/programa.cpp src/client/ui/qr.cpp src/client/ui/servidor.cpp src/client/ui/ventana.cpp)
 target_link_libraries(ventrik_interfaz PUBLIC ventrik_cliente_base imgui qrcodegen d3d9 user32 gdi32)
@@ -360,6 +376,12 @@ add_executable(ventrik_pruebas
   tests/prueba_cab_directorio_lista.cpp
   tests/prueba_cab_directorio_reportes.cpp
   tests/prueba_cab_lista_guardada.cpp
+  tests/prueba_cab_explorar.cpp
+  tests/prueba_cab_explorar_publicos.cpp
+  tests/prueba_cab_busqueda_publica.cpp
+  tests/prueba_cab_ping_de_explorar.cpp
+  tests/prueba_cab_lista_del_directorio.cpp
+  tests/prueba_cab_hola_envuelto.cpp
   tests/prueba_cab_reportes_guardados.cpp
   tests/prueba_directorio_ficha.cpp
   tests/prueba_ping_publico.cpp
@@ -402,6 +424,7 @@ add_executable(ventrik_pruebas
   tests/prueba_estres.cpp
   tests/prueba_guardados.cpp
   tests/prueba_guardados_directorios.cpp
+  tests/prueba_guardados_respuesta.cpp
   tests/prueba_bajadas_guardadas.cpp
   tests/prueba_hostear.cpp
   tests/prueba_hostear_formato.cpp
@@ -439,6 +462,13 @@ add_executable(ventrik_pruebas
   tests/prueba_hostear_red.cpp
   tests/prueba_invitar.cpp
   tests/prueba_explorar.cpp
+  tests/prueba_pantallas_explorar_pestanas.cpp
+  tests/prueba_pantallas_explorar_publicos.cpp
+  tests/prueba_pantallas_explorar_barra.cpp
+  tests/prueba_pantallas_explorar_guardados.cpp
+  tests/prueba_pantallas_explorar_detalle.cpp
+  tests/prueba_pantallas_explorar_filas.cpp
+  tests/prueba_pantallas_explorar_estado.cpp
   tests/prueba_enlace_del_programa.cpp
   tests/prueba_programa_relay.cpp
   tests/prueba_ventana_repintar.cpp
@@ -514,6 +544,15 @@ add_executable(ventrik_pruebas
   tests/prueba_relay_elegido.cpp
   tests/prueba_lista_de_relays.cpp
   tests/prueba_lista_guardada.cpp
+  tests/prueba_explorar_publicos_hilo.cpp
+  tests/prueba_explorar_publicos_vuelta.cpp
+  tests/prueba_explorar_publicos.cpp
+  tests/prueba_busqueda_publica_guardados.cpp
+  tests/prueba_busqueda_publica.cpp
+  tests/prueba_ping_por_relay.cpp
+  tests/prueba_ping_de_explorar.cpp
+  tests/prueba_lista_del_directorio.cpp
+  tests/prueba_lista_del_directorio_respuesta.cpp
   tests/prueba_reportes_guardados.cpp
   tests/prueba_codigo_por_relay.cpp
   tests/prueba_transferencias.cpp

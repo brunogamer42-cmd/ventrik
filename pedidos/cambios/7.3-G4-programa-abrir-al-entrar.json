@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "programa.cpp: abrir_publicos(true) al entrar a Explorar (va al final: la funcion llega con G3a).",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik *> $null; if($LASTEXITCODE){ exit 1 }; }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "        en_explorar_ = true;\r\n        buscar_en_red_local();\r\n        cliente::marcar(explorar_.encontrados, guardados_.servidores);\r\n        break;",
+      "nuevo": "        en_explorar_ = true;\r\n        buscar_en_red_local();\r\n        cliente::marcar(explorar_.encontrados, guardados_.servidores);\r\n        abrir_publicos(true);\r\n        break;"
+    }
+  ]
+}

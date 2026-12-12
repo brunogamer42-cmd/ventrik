@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "programa.cpp: anotar_respuestas guarda cuando respondio un servidor (red local o ping directo del detalle); aparecer en la lista del directorio no cuenta.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik *> $null; if($LASTEXITCODE){ exit 1 }; }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "  void buscar_en_red_local() {",
+      "nuevo": "  void anotar_respuestas(const std::vector<cliente::Encontrado>& encontrados) {\r\n    bool cambio = false;\r\n    for (const auto& uno : encontrados) {\r\n      cambio = (uno.huella && cliente::anotar_respuesta(guardados_, *uno.huella, cliente::ahora_ms())) || cambio;\r\n    }\r\n    if (cambio) {\r\n      guardar();\r\n    }\r\n  }\r\n\r\n  void anotar_respuestas(const cliente::EstadoPublicos& estado) {\r\n    bool cambio = estado.respondio && cliente::anotar_respuesta(guardados_, *estado.respondio, cliente::ahora_ms());\r\n    if (cambio) {\r\n      guardar();\r\n    }\r\n  }\r\n\r\n  void buscar_en_red_local() {"
+    }
+  ]
+}

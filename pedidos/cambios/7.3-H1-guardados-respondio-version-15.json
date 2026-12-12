@@ -1,0 +1,43 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Guardados: cada servidor guarda cuando respondio por ultima vez (respondio_ms); el archivo pasa a la version 15 y el tope de tamano sube 8 bytes por servidor (cuenta de 20 bytes en el static_assert).",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=RespondioSeGuardaYSeLee,ArchivoVersionCatorceSeLeeConRespondioCero,ArchivoConRespondioEnElTopeSeLee' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/guardados.h",
+      "viejo": "  protocolo::Caminos caminos;\r\n  std::string nombre_servidor;\r\n};",
+      "nuevo": "  protocolo::Caminos caminos;\r\n  std::string nombre_servidor;\r\n  std::uint64_t respondio_ms = 0;\r\n};"
+    },
+    {
+      "archivo": "src/client/guardados.cpp",
+      "viejo": "constexpr std::uint16_t kVersion = 14;",
+      "nuevo": "constexpr std::uint16_t kVersion = 15;"
+    },
+    {
+      "archivo": "src/client/guardados.cpp",
+      "viejo": "constexpr std::uint16_t kVersionConDirectorios = 14;",
+      "nuevo": "constexpr std::uint16_t kVersionConDirectorios = 14;\r\nconstexpr std::uint16_t kVersionConRespuesta = 15;"
+    },
+    {
+      "archivo": "src/client/guardados.cpp",
+      "viejo": "                                 protocolo::kMaximoCanales * (4 + kAjuste) + 1 + (kMaximoHuellasAtras + 1) * kHuella + 12 +",
+      "nuevo": "                                 protocolo::kMaximoCanales * (4 + kAjuste) + 1 + (kMaximoHuellasAtras + 1) * kHuella + 20 +"
+    },
+    {
+      "archivo": "src/client/guardados.cpp",
+      "viejo": "    if (version >= kVersionConNombreDelServidor) {\r\n      servidor.nombre_servidor = lector.leer_texto(kMaximoBytesNombre);\r\n    }\r\n    leidos.servidores.push_back(std::move(servidor));",
+      "nuevo": "    if (version >= kVersionConNombreDelServidor) {\r\n      servidor.nombre_servidor = lector.leer_texto(kMaximoBytesNombre);\r\n    }\r\n    if (version >= kVersionConRespuesta) {\r\n      servidor.respondio_ms = lector.leer_u64();\r\n    }\r\n    leidos.servidores.push_back(std::move(servidor));"
+    },
+    {
+      "archivo": "src/client/guardados.cpp",
+      "viejo": "    escritor.escribir_texto(servidor.nombre_servidor, kMaximoBytesNombre);\r\n  }\r\n  escritor.escribir_u16(static_cast<std::uint16_t>(guardados.ajustes.size()));",
+      "nuevo": "    escritor.escribir_texto(servidor.nombre_servidor, kMaximoBytesNombre);\r\n    escritor.escribir_u64(servidor.respondio_ms);\r\n  }\r\n  escritor.escribir_u16(static_cast<std::uint16_t>(guardados.ajustes.size()));"
+    }
+  ]
+}

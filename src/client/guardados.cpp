@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 
 #include <windows.h>
 
@@ -14,7 +15,7 @@
 namespace ventrik::cliente {
 namespace {
 constexpr std::uint32_t kMarca = 0x52504B56;
-constexpr std::uint16_t kVersion = 14;
+constexpr std::uint16_t kVersion = 15;
 constexpr std::uint16_t kVersionConLeidos = 2;
 constexpr std::uint16_t kVersionConModo = 3;
 constexpr std::uint16_t kVersionConSilencio = 4;
@@ -28,6 +29,7 @@ constexpr std::uint16_t kVersionConBajadas = 11;
 constexpr std::uint16_t kVersionConRed = 12;
 constexpr std::uint16_t kVersionConNombreDelServidor = 13;
 constexpr std::uint16_t kVersionConDirectorios = 14;
+constexpr std::uint16_t kVersionConRespuesta = 15;
 static_assert(protocolo::kMaximoDirectoriosAgregados == protocolo::kMaximoRelays);
 constexpr std::size_t kTexto = 2 + kMaximoBytesNombre;
 constexpr std::size_t kAjuste = 10;
@@ -44,7 +46,7 @@ static_assert(kMaximoArchivoGuardados >=
               13 + kTexto + kMaximoServidoresGuardados *
                                 (kDireccion + kHuella + 3 * kTexto + 14 + kMaximoLeidosPorServidor * 8 +
                                  kMaximoPersonasPorServidor * (kTexto + 2) + kAjuste + 3 +
-                                 protocolo::kMaximoCanales * (4 + kAjuste) + 1 + (kMaximoHuellasAtras + 1) * kHuella + 12 +
+                                 protocolo::kMaximoCanales * (4 + kAjuste) + 1 + (kMaximoHuellasAtras + 1) * kHuella + 20 +
                                  kCaminos) +
                   2 + kMaximoAjustes * 4 + kMaximoBloqueDeAjustes + 1 +
                   (kMaximoSubidasAMedias + kMaximoBajadasAMedias) * kAMedias + 2 + kMaximoBajadasRecordadas * kBajada +
@@ -516,6 +518,9 @@ LecturaGuardados leer_guardados(gsl::span<const std::uint8_t> datos, Guardados& 
     if (version >= kVersionConNombreDelServidor) {
       servidor.nombre_servidor = lector.leer_texto(kMaximoBytesNombre);
     }
+    if (version >= kVersionConRespuesta) {
+      servidor.respondio_ms = lector.leer_u64();
+    }
     leidos.servidores.push_back(std::move(servidor));
   }
   const std::size_t ajustes = version >= kVersionConAjustes ? lector.leer_u16() : 0;
@@ -615,6 +620,7 @@ std::vector<std::uint8_t> armar_guardados(const Guardados& guardados) {
     escritor.escribir_u64(servidor.bajado_solo_hoy);
     protocolo::escribir_caminos(escritor, servidor.caminos);
     escritor.escribir_texto(servidor.nombre_servidor, kMaximoBytesNombre);
+    escritor.escribir_u64(servidor.respondio_ms);
   }
   escritor.escribir_u16(static_cast<std::uint16_t>(guardados.ajustes.size()));
   for (const auto& [clave, valor] : guardados.ajustes) {
@@ -783,6 +789,22 @@ ServidorGuardado* buscar_guardado(Guardados& guardados, const red::Direccion& di
   return encontrado == guardados.servidores.end() ? nullptr : &*encontrado;
 }
 
+std::uint64_t ultima_respuesta(const ServidorGuardado& servidor) {
+  return std::max(servidor.ultima_vez_ms, servidor.respondio_ms);
+}
+
+bool anotar_respuesta(Guardados& guardados, const cifrado::Huella::Bytes& huella, std::uint64_t ahora_ms) {
+  bool vale_guardar = false;
+  for (ServidorGuardado& servidor : guardados.servidores) {
+    if (conoce_huella(servidor, huella) &&
+        (servidor.respondio_ms > ahora_ms || ahora_ms - servidor.respondio_ms >= kGuardarRespuestaCada)) {
+      servidor.respondio_ms = ahora_ms;
+      vale_guardar = true;
+    }
+  }
+  return vale_guardar;
+}
+
 bool recordar(Guardados& guardados, ServidorGuardado servidor, bool solo_por_relay) {
   if (solo_por_relay && (!servidor.caminos.relay || !es_relay_guardable(*servidor.caminos.relay))) {
     return false;
@@ -808,7 +830,11 @@ bool recordar(Guardados& guardados, ServidorGuardado servidor, bool solo_por_rel
   }
   servidores.insert(servidores.begin(), std::move(servidor));
   if (servidores.size() > kMaximoServidoresGuardados) {
-    servidores.resize(kMaximoServidoresGuardados);
+    const auto callado = std::min_element(servidores.rbegin(), std::prev(servidores.rend()),
+                                          [](const ServidorGuardado& a, const ServidorGuardado& b) {
+                                            return ultima_respuesta(a) < ultima_respuesta(b);
+                                          });
+    servidores.erase(std::next(callado).base());
   }
   return true;
 }

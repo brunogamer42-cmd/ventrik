@@ -22,24 +22,18 @@ constexpr float kEntreFilas = 8;
 constexpr float kLadoAvatar = 46;
 constexpr float kAltoAviso = 28;
 constexpr std::size_t kLetrasDeHuellaCorta = 19;
-constexpr float kEntrePestanaYChip = 6;
 
-void pestana(const char* id, std::string_view etiqueta, float& x, float y, std::string_view pronto) {
+bool pestana(const char* id, std::string_view etiqueta, float& x, float y, bool activa) {
   const ImVec2 tamano(ancho_boton(etiqueta, Estilo::esquineros), px(medida::alto_esquineros));
   ImGui::SetCursorScreenPos(ImVec2(x, y));
-  if (pronto.empty()) {
-    boton(id, etiqueta, Estilo::esquineros, tamano);
+  const bool clic = boton(id, etiqueta, Estilo::esquineros, tamano);
+  if (activa) {
     ImGui::GetWindowDrawList()->AddRectFilled(
         ImVec2(x, y + tamano.y),
         ImVec2(x + tamano.x, y + tamano.y + px(2)), tono(color::naranja));
-  } else {
-    ImGui::BeginDisabled();
-    boton(id, etiqueta, Estilo::esquineros, tamano);
-    ImGui::EndDisabled();
-    chip(ImVec2(x + tamano.x + px(kEntrePestanaYChip), y + tamano.y / 2 - px(8)), pronto);
-    x += ancho_chip(pronto) + px(kEntrePestanaYChip);
   }
   x += tamano.x + px(kEntrePestanas);
+  return clic && !activa;
 }
 
 bool fila(Idioma idioma, const cliente::Encontrado& uno, ImVec2 desde, float ancho) {
@@ -172,11 +166,27 @@ PedidoExplorar dibujar_explorar(PantallaExplorar& pantalla) {
   const ImVec2 pantalla_entera = ImGui::GetIO().DisplaySize;
   const float y = px(kAltoBarra + kEntreBarraYPestana);
   float x = px(kMargen);
-  const std::string_view pronto = texto(idioma, Clave::servidor_chip_pronto);
-
-  pestana("##publicos", texto(idioma, Clave::explorar_publicos), x, y, pronto);
-  pestana("##red_local", texto(idioma, Clave::explorar_red_local), x, y, {});
-  pestana("##guardados", texto(idioma, Clave::explorar_guardados), x, y, pronto);
+  const PestanaExplorar activa = pantalla.pestana;
+  if (pestana("##publicos", texto(idioma, Clave::explorar_publicos), x, y, activa == PestanaExplorar::publicos)) {
+    pedido.pestana = PestanaExplorar::publicos;
+  }
+  if (pestana("##red_local", texto(idioma, Clave::explorar_red_local), x, y, activa == PestanaExplorar::red_local)) {
+    pedido.pestana = PestanaExplorar::red_local;
+  }
+  if (pestana("##guardados", texto(idioma, Clave::explorar_guardados), x, y, activa == PestanaExplorar::guardados)) {
+    pedido.pestana = PestanaExplorar::guardados;
+  }
+  const float arriba_de_todo = y + px(medida::alto_esquineros + kDebajoDePestanas);
+  const ImVec2 lugar(pantalla_entera.x - px(2 * kMargen),
+                     std::max(px(kAltoFila), pantalla_entera.y - arriba_de_todo - px(kMargen)));
+  if (activa == PestanaExplorar::publicos) {
+    dibujar_publicos(pantalla, pedido, ImVec2(px(kMargen), arriba_de_todo), lugar);
+    return pedido;
+  }
+  if (activa == PestanaExplorar::guardados) {
+    dibujar_guardados(pantalla, pedido, ImVec2(px(kMargen), arriba_de_todo), lugar);
+    return pedido;
+  }
 
   float derecha = pantalla_entera.x - px(kMargen);
   ImGui::BeginDisabled(pantalla.buscando);

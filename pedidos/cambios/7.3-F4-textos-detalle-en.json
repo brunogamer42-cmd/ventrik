@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Textos del detalle y de Guardados de Explorar (paso 7.3, seccion 7.2), en ingles.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=*extos*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "lang/en.txt",
+      "viejo": "explorar_otra_version = This directory uses another version of Ventrik.\r\n",
+      "nuevo": "explorar_otra_version = This directory uses another version of Ventrik.\r\nexplorar_det_ping = Ping\r\nexplorar_midiendo = Measuring…\r\nexplorar_det_personas = People\r\nexplorar_det_region = Region\r\nexplorar_det_direccion = Address\r\nexplorar_det_acceso = Access\r\nexplorar_det_seguridad = Security\r\nexplorar_det_canales = Channels\r\nexplorar_det_canal = {1} ({2})\r\nexplorar_det_reglas = Rules\r\nexplorar_det_huella = Fingerprint published by the directory\r\nexplorar_det_confia = If someone you know gave you another fingerprint for this server, trust theirs.\r\nexplorar_det_red_local = It's on your local network: it connects through it.\r\nexplorar_sin_guardados = You haven't saved any server yet. Tap the star in Public.\r\n"
+    }
+  ]
+}

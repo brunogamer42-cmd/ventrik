@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "programa.cpp: abrir_publicos arma los directorios, los paises y abre o cierra el hilo de Publicos.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik *> $null; if($LASTEXITCODE){ exit 1 }; }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "  void buscar_en_red_local() {",
+      "nuevo": "  void abrir_publicos(bool al_entrar) {\r\n    const auto oficial = protocolo::directorio_oficial();\r\n    directorios_ = cliente::directorios_para_mirar(guardados_, oficial);\r\n    auto& publicos = explorar_.publicos;\r\n    publicos.con_oficial = oficial && !directorios_.empty() && directorios_.front().huella == oficial->huella;\r\n    publicos.directorios.clear();\r\n    for (const auto& directorio : directorios_) {\r\n      publicos.directorios.push_back(cliente::nombre_para_mostrar(directorio));\r\n    }\r\n    publicos.directorio = directorios_.empty() ? 0 : std::min(publicos.directorio, directorios_.size() - 1);\r\n    if (publicos.paises.empty()) {\r\n      publicos.paises = cliente::leer_paises(texto(explorar_.idioma, Clave::hostear_publica_paises));\r\n    }\r\n    if (al_entrar) {\r\n      explorar_.pestana = directorios_.empty() ? PestanaExplorar::red_local : PestanaExplorar::publicos;\r\n    }\r\n    vaciar_publicos(publicos);\r\n    if (explorar_.pestana == PestanaExplorar::publicos && !directorios_.empty()) {\r\n      publicos_.abrir(carpeta_, directorios_[publicos.directorio]);\r\n    } else {\r\n      publicos_.cerrar();\r\n    }\r\n  }\r\n\r\n  void buscar_en_red_local() {"
+    }
+  ]
+}

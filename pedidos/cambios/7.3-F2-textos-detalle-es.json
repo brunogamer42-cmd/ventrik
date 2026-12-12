@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Textos del detalle y de Guardados de Explorar (paso 7.3, seccion 7.2), en espanol.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=*extos*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "lang/es.txt",
+      "viejo": "explorar_otra_version = Este directorio usa otra versión de Ventrik.\r\n",
+      "nuevo": "explorar_otra_version = Este directorio usa otra versión de Ventrik.\r\nexplorar_det_ping = Ping\r\nexplorar_midiendo = Midiendo…\r\nexplorar_det_personas = Personas\r\nexplorar_det_region = Región\r\nexplorar_det_direccion = Dirección\r\nexplorar_det_acceso = Acceso\r\nexplorar_det_seguridad = Seguridad\r\nexplorar_det_canales = Canales\r\nexplorar_det_canal = {1} ({2})\r\nexplorar_det_reglas = Reglas\r\nexplorar_det_huella = Huella publicada por el directorio\r\nexplorar_det_confia = Si un conocido te pasó otra huella para este servidor, confiá en la suya.\r\nexplorar_det_red_local = Está en tu red local: se conecta por ahí.\r\nexplorar_sin_guardados = Todavía no guardaste ningún servidor. Tocá la estrella en Públicos.\r\n"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "7.3 E3a: Publicos se parte en dos pedidos (tope de 150 lineas); se declara la barra de filtros que dibuja explorar_publicos_barra.cpp y que llama dibujar_publicos.",
+  "cambios": [
+    {
+      "archivo": "src/client/ui/explorar.h",
+      "viejo": "void dibujar_publicos(PantallaExplorar& pantalla, PedidoExplorar& pedido, ImVec2 desde, ImVec2 tamano);\r\n",
+      "nuevo": "void dibujar_publicos(PantallaExplorar& pantalla, PedidoExplorar& pedido, ImVec2 desde, ImVec2 tamano);\r\nfloat dibujar_barra_publicos(PantallaExplorar& pantalla, PedidoExplorar& pedido, ImVec2 desde, float ancho);\r\n"
+    }
+  ],
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_pantallas_explorar_estado.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ]
+}

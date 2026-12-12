@@ -22,6 +22,7 @@
 
 namespace ventrik::cliente {
 constexpr std::size_t kMaximoServidoresGuardados = 32;
+constexpr std::uint64_t kGuardarRespuestaCada = 3600000;
 constexpr std::size_t kMaximoArchivoGuardados = 655360;
 constexpr std::size_t kMaximoSubidasAMedias = 8;
 constexpr std::size_t kMaximoBajadasAMedias = 32;
@@ -147,6 +148,7 @@ struct ServidorGuardado {
   std::uint64_t bajado_solo_hoy = 0;
   protocolo::Caminos caminos;
   std::string nombre_servidor;
+  std::uint64_t respondio_ms = 0;
 };
 
 struct TransferenciaGuardada {
@@ -220,6 +222,8 @@ ServidorGuardado* buscar_guardado(Guardados& guardados, const red::Direccion& di
                                   const cifrado::Huella::Bytes& huella);
 bool recordar(Guardados& guardados, ServidorGuardado servidor);
 bool recordar(Guardados& guardados, ServidorGuardado servidor, bool solo_por_relay);
+std::uint64_t ultima_respuesta(const ServidorGuardado& servidor);
+bool anotar_respuesta(Guardados& guardados, const cifrado::Huella::Bytes& huella, std::uint64_t ahora_ms);
 void cambiar_huella(ServidorGuardado& servidor, const cifrado::CadenaSeguida& cambio);
 bool conoce_huella(const ServidorGuardado& servidor, const cifrado::Huella::Bytes& huella);
 std::vector<cifrado::Huella> huellas_atras(const ServidorGuardado& servidor);

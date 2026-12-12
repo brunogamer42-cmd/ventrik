@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "programa.cpp: atender_publicos reparte los pedidos de la pantalla Publicos (pestana, directorio, bajar, medir, estrella, conectar).",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik *> $null; if($LASTEXITCODE){ exit 1 }; }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "  void buscar_en_red_local() {",
+      "nuevo": "  std::optional<cliente::Encontrado> atender_publicos(const PedidoExplorar& pedido) {\r\n    auto& publicos = explorar_.publicos;\r\n    if (pedido.pestana || pedido.directorio) {\r\n      explorar_.pestana = pedido.pestana.value_or(explorar_.pestana);\r\n      publicos.directorio = pedido.directorio.value_or(publicos.directorio);\r\n      abrir_publicos(false);\r\n      return std::nullopt;\r\n    }\r\n    publicos_.visibles(pedido.relays_visibles);\r\n    if (pedido.bajar_de_nuevo) {\r\n      publicos_.bajar_de_nuevo();\r\n    }\r\n    const auto& fichas = publicos.estado.fichas;\r\n    if (pedido.elegir && *pedido.elegir < fichas.size() &&\r\n        !cliente::en_red_local(fichas[*pedido.elegir], explorar_.encontrados)) {\r\n      publicos_.medir(fichas[*pedido.elegir]);\r\n    }\r\n    if (pedido.conectar_guardado && *pedido.conectar_guardado < guardados_.servidores.size() &&\r\n        es_nombre_valido(pantalla_.nombre.data())) {\r\n      en_explorar_ = false;\r\n      entrar_a(guardados_.servidores[*pedido.conectar_guardado]);\r\n    }\r\n    if (pedido.estrella && *pedido.estrella < fichas.size() && *pedido.estrella < publicos.buscables.size()) {\r\n      estrella_de(*pedido.estrella);\r\n    }\r\n    if (pedido.conectar_ficha && *pedido.conectar_ficha < fichas.size() &&\r\n        *pedido.conectar_ficha < publicos.buscables.size()) {\r\n      return conectar_a_ficha(*pedido.conectar_ficha);\r\n    }\r\n    return std::nullopt;\r\n  }\r\n\r\n  void buscar_en_red_local() {"
+    }
+  ]
+}

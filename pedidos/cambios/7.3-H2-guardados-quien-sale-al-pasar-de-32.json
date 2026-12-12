@@ -1,0 +1,38 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Guardados: ultima_respuesta, anotar_respuesta (graba solo cada hora) y, al pasar de 32, sale el que mas tiempo lleva sin responder.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=AlPasarDeTreintaYDosSaleElQueMasTiempoLlevaSinResponder,ElRecienGuardadoNoSale,EmpateSaleElDeMasAbajo,AnotarRespuestaSoloPideGrabarCadaHora,AnotarRespuestaReconoceHuellaVieja,RespuestaEnElFuturoSeCorrige' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/guardados.h",
+      "viejo": "constexpr std::size_t kMaximoServidoresGuardados = 32;",
+      "nuevo": "constexpr std::size_t kMaximoServidoresGuardados = 32;\r\nconstexpr std::uint64_t kGuardarRespuestaCada = 3600000;"
+    },
+    {
+      "archivo": "src/client/guardados.h",
+      "viejo": "bool recordar(Guardados& guardados, ServidorGuardado servidor, bool solo_por_relay);",
+      "nuevo": "bool recordar(Guardados& guardados, ServidorGuardado servidor, bool solo_por_relay);\r\nstd::uint64_t ultima_respuesta(const ServidorGuardado& servidor);\r\nbool anotar_respuesta(Guardados& guardados, const cifrado::Huella::Bytes& huella, std::uint64_t ahora_ms);"
+    },
+    {
+      "archivo": "src/client/guardados.cpp",
+      "viejo": "bool recordar(Guardados& guardados, ServidorGuardado servidor, bool solo_por_relay) {",
+      "nuevo": "std::uint64_t ultima_respuesta(const ServidorGuardado& servidor) {\r\n  return std::max(servidor.ultima_vez_ms, servidor.respondio_ms);\r\n}\r\n\r\nbool anotar_respuesta(Guardados& guardados, const cifrado::Huella::Bytes& huella, std::uint64_t ahora_ms) {\r\n  bool vale_guardar = false;\r\n  for (ServidorGuardado& servidor : guardados.servidores) {\r\n    if (conoce_huella(servidor, huella) &&\r\n        (servidor.respondio_ms > ahora_ms || ahora_ms - servidor.respondio_ms >= kGuardarRespuestaCada)) {\r\n      servidor.respondio_ms = ahora_ms;\r\n      vale_guardar = true;\r\n    }\r\n  }\r\n  return vale_guardar;\r\n}\r\n\r\nbool recordar(Guardados& guardados, ServidorGuardado servidor, bool solo_por_relay) {"
+    },
+    {
+      "archivo": "src/client/guardados.cpp",
+      "viejo": "  servidores.insert(servidores.begin(), std::move(servidor));\r\n  if (servidores.size() > kMaximoServidoresGuardados) {\r\n    servidores.resize(kMaximoServidoresGuardados);\r\n  }",
+      "nuevo": "  servidores.insert(servidores.begin(), std::move(servidor));\r\n  if (servidores.size() > kMaximoServidoresGuardados) {\r\n    const auto callado = std::min_element(servidores.rbegin(), std::prev(servidores.rend()),\r\n                                          [](const ServidorGuardado& a, const ServidorGuardado& b) {\r\n                                            return ultima_respuesta(a) < ultima_respuesta(b);\r\n                                          });\r\n    servidores.erase(std::next(callado).base());\r\n  }"
+    },
+    {
+      "archivo": "src/client/guardados.cpp",
+      "viejo": "#include <array>\r\n",
+      "nuevo": "#include <array>\r\n#include <iterator>\r\n"
+    }
+  ]
+}

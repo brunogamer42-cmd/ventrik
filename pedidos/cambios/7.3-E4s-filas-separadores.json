@@ -1,0 +1,28 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "7.3 E4: al achicar las filas quedaron pegadas las etiquetas, el pais con la ciudad y el lugar con la IP; se separan.",
+  "cambios": [
+    {
+      "archivo": "src/client/ui/explorar_filas.cpp",
+      "viejo": "      etiquetas += etiqueta;",
+      "nuevo": "      etiquetas.append(etiquetas.empty() ? \"\" : \" \").append(etiqueta);"
+    },
+    {
+      "archivo": "src/client/ui/explorar_filas.cpp",
+      "viejo": "    if (!ficha.ficha.ciudad.empty()) lugar += ficha.ficha.ciudad;",
+      "nuevo": "    if (!ficha.ficha.ciudad.empty()) lugar.append(lugar.empty() ? \"\" : \" · \").append(ficha.ficha.ciudad);"
+    },
+    {
+      "archivo": "src/client/ui/explorar_filas.cpp",
+      "viejo": "lugar + ip,",
+      "nuevo": "lugar + \" · \" + ip,"
+    }
+  ],
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_pantallas_explorar_filas.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ]
+}

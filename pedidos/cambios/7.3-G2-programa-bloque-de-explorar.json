@@ -1,0 +1,28 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "programa.cpp: el bloque de Explorar recibe las novedades de Publicos, anota respuestas y atiende los pedidos de la pantalla.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik *> $null; if($LASTEXITCODE){ exit 1 }; }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "        explorar_.encontrados = std::move(*nuevos);\r\n        cliente::marcar(explorar_.encontrados, guardados_.servidores);\r\n      }\r\n      explorar_.buscando = busqueda_.buscando();\r\n      const PedidoExplorar pedido = dibujar_explorar(explorar_);",
+      "nuevo": "        explorar_.encontrados = std::move(*nuevos);\r\n        cliente::marcar(explorar_.encontrados, guardados_.servidores);\r\n        anotar_respuestas(explorar_.encontrados);\r\n      }\r\n      if (auto estado = publicos_.novedades()) {\r\n        anotar_respuestas(*estado);\r\n        recibir_publicos(explorar_.publicos, std::move(*estado), guardados_.servidores);\r\n      }\r\n      explorar_.buscando = busqueda_.buscando();\r\n      explorar_.guardados = &guardados_.servidores;\r\n      explorar_.nombre_valido = es_nombre_valido(pantalla_.nombre.data());\r\n      explorar_.publicos.ahora_ms = cliente::ahora_ms();\r\n      const PedidoExplorar pedido = dibujar_explorar(explorar_);"
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "      std::optional<cliente::Encontrado> elegido = pedido.confiar;",
+      "nuevo": "      std::optional<cliente::Encontrado> elegido = pedido.confiar;\r\n      if (auto local = atender_publicos(pedido)) {\r\n        elegido = std::move(local);\r\n      }"
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "      if (!en_explorar_) {\r\n        busqueda_.cancelar();\r\n      }\r\n      return;",
+      "nuevo": "      if (!en_explorar_) {\r\n        busqueda_.cancelar();\r\n        publicos_.cerrar();\r\n        vaciar_publicos(explorar_.publicos);\r\n      }\r\n      return;"
+    }
+  ]
+}

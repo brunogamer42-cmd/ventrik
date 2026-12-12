@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Textos de la pestana Publicos de Explorar (paso 7.3, seccion 7.1), en espanol.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=*extos*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "lang/es.txt",
+      "viejo": "servidor_lista_danada = La configuración guardada de la lista pública está dañada.\r\n",
+      "nuevo": "servidor_lista_danada = La configuración guardada de la lista pública está dañada.\r\nexplorar_bajar_de_nuevo = Bajar de nuevo\r\nexplorar_directorio = Directorio: {1}\r\nexplorar_oficial = Oficial\r\nexplorar_buscar_pista = Buscar por nombre, IP o región\r\nexplorar_categoria_todas = Todos\r\nexplorar_region_todas = Todas las regiones\r\nexplorar_con_lugar = Con lugar libre\r\nexplorar_sin_contrasena = Sin contraseña\r\nexplorar_ordenar = Ordenar por:\r\nexplorar_orden_ping = Ping\r\nexplorar_orden_personas = Personas\r\nexplorar_orden_nombre = Nombre\r\nexplorar_cuantos = {1} servidores\r\nexplorar_sin_ping = —\r\nexplorar_ip_oculta = IP oculta (relay)\r\nexplorar_lleno = Lleno, {1} de {2}\r\nexplorar_coincidio_otro = Coincidió por región o IP\r\nexplorar_agregar_favorito = Agregar a Guardados\r\nexplorar_quitar_favorito = Quitar de Guardados\r\nexplorar_pie = Solo aparecen los servidores que eligieron ser públicos. Los que usan relay no muestran su IP.\r\nexplorar_actualizada = Lista del directorio {1}, actualizada hace {2} minutos.\r\nexplorar_actualizada_horas = Lista del directorio {1}, actualizada hace {2} horas.\r\nexplorar_actualizada_dias = Lista del directorio {1}, actualizada hace {2} días.\r\nexplorar_actualizada_recien = Lista del directorio {1}, actualizada recién.\r\nexplorar_bajando = Bajando la lista…\r\nexplorar_no_responde = El directorio no responde. Se muestra la última lista guardada.\r\nexplorar_negado = El directorio pidió esperar {1} segundos.\r\nexplorar_muy_cargado = El directorio está muy cargado. Probá más tarde.\r\nexplorar_sin_directorio = No hay ningún directorio para mirar.\r\nexplorar_ninguno_coincide = Ningún servidor coincide.\r\nexplorar_otra_version = Este directorio usa otra versión de Ventrik.\r\n"
+    }
+  ]
+}

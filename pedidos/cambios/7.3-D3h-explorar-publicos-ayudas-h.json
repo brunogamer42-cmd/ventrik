@@ -1,0 +1,23 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "7.3 D3: el hilo de Explorar no entraba en 150 lineas; se declaran cuatro ayudas puras (D3a) que el hilo usa.",
+  "cambios": [
+    {
+      "archivo": "src/client/explorar_publicos.h",
+      "viejo": "#include \"client/lista_del_directorio.h\"",
+      "nuevo": "#include \"client/lista_del_directorio.h\"\r\n#include \"client/lista_guardada.h\""
+    },
+    {
+      "archivo": "src/client/explorar_publicos.h",
+      "viejo": "bool hay_que_bajar(std::uint64_t fecha_ms, std::uint64_t ahora_ms);",
+      "nuevo": "bool hay_que_bajar(std::uint64_t fecha_ms, std::uint64_t ahora_ms);\r\n\r\nstruct MarcaDeBajada {\r\n  std::uint64_t version = 0;\r\n  std::uint64_t fecha_ms = 0;\r\n  std::uint64_t proxima_bajada = 0;\r\n  std::uint64_t sin_pedir_hasta = 0;\r\n};\r\n\r\nvoid empezar_apertura(std::optional<ListaGuardada> cache, std::uint64_t respuesta_ms, std::uint64_t ahora_ms,\r\n                      MarcaDeBajada& marca, EstadoPublicos& estado);\r\nvoid anotar_bajada(ListaBajada& bajada, std::uint64_t ahora_ms, MarcaDeBajada& marca, EstadoPublicos& estado);\r\nvoid anotar_ping_relay(const ClaveDeRelay& clave, std::optional<std::uint16_t> ms, EstadoPublicos& estado);\r\nvoid anotar_ping_directo(const cifrado::Huella::Bytes& huella, std::optional<std::uint16_t> ms,\r\n                         EstadoPublicos& estado);"
+    }
+  ],
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=CabeceraExplorarPublicos' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ]
+}

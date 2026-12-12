@@ -1,0 +1,28 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "programa.cpp: includes de Publicos, el hilo publicos_ y directorios_ y cerrar al salir.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik *> $null; if($LASTEXITCODE){ exit 1 }; }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "#include \"client/busqueda_red_local.h\"",
+      "nuevo": "#include \"client/busqueda_publica.h\"\r\n#include \"client/busqueda_red_local.h\"\r\n#include \"client/explorar_publicos.h\"\r\n#include \"common/protocol/lista_del_servidor.h\""
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "    if (!sala_ && en_explorar_) {\r\n      en_explorar_ = false;\r\n      busqueda_.cancelar();\r\n    }",
+      "nuevo": "    if (!sala_ && en_explorar_) {\r\n      en_explorar_ = false;\r\n      busqueda_.cancelar();\r\n      publicos_.cerrar();\r\n    }"
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "  cliente::BusquedaRedLocal busqueda_{[this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};",
+      "nuevo": "  cliente::BusquedaRedLocal busqueda_{[this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};\r\n  cliente::ExplorarPublicos publicos_{[this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};\r\n  std::vector<protocolo::RelayConocido> directorios_;"
+    }
+  ]
+}

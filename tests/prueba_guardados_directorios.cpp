@@ -89,10 +89,10 @@ std::vector<std::uint8_t> con_n_directorios(const std::vector<std::uint8_t>& sin
 TEST_CASE("GuardadosDe13SeLeenSinDirectorios") {
   const auto actual = armar_guardados(con_red());
   REQUIRE(!actual.empty());
-  CHECK(actual[4] == 14);
+  CHECK(actual[4] == 15);
   const auto de_la_13 = prueba::a_la_13(actual);
   CHECK(de_la_13[4] == 13);
-  CHECK(de_la_13.size() == actual.size() - 1);
+  CHECK(de_la_13.size() == actual.size() - 1 - 8 * con_red().servidores.size());
   Guardados leidos;
   REQUIRE(leer_guardados(de_la_13, leidos) == LecturaGuardados::leidos);
   CHECK(leidos.directorios.empty());
@@ -102,7 +102,7 @@ TEST_CASE("GuardadosDe13SeLeenSinDirectorios") {
   con_cola.push_back(0);
   CHECK(leer_sin_tocar(con_cola) == LecturaGuardados::danados);
   auto del_futuro = actual;
-  del_futuro[4] = 15;
+  del_futuro[4] = 16;
   CHECK(leer_sin_tocar(del_futuro) == LecturaGuardados::version_nueva);
 }
 

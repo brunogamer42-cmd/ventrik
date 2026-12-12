@@ -1,0 +1,43 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Revision 7.3: clic de fila solo sobre la lista y sin repetir, lista al ancho que recibe, sin pais desde lang, relays por nombre fuera del cupo, ping no tira lo medido, no medir el que parece falso.",
+  "cambios": [
+    {
+      "archivo": "src/client/ui/explorar_filas.cpp",
+      "viejo": "  const float ancho = tamano.x * (pantalla.publicos.elegida ? 0.6f : 1.0f);",
+      "nuevo": "  const float ancho = tamano.x;"
+    },
+    {
+      "archivo": "src/client/ui/explorar_filas.cpp",
+      "viejo": "    if (lugar.empty()) lugar = cliente::kSinPais;",
+      "nuevo": "    if (lugar.empty()) lugar = std::string(texto(idioma, Clave::hostear_publica_sin_pais));"
+    },
+    {
+      "archivo": "src/client/ui/explorar_filas.cpp",
+      "viejo": "    if (!en_boton && ImGui::IsMouseClicked(0) && ImGui::IsMouseHoveringRect(esquina, hasta)) {",
+      "nuevo": "    if (!en_boton && ImGui::IsWindowHovered() && ImGui::IsMouseClicked(0) && ImGui::IsMouseHoveringRect(esquina, hasta)) {"
+    },
+    {
+      "archivo": "src/client/ui/explorar_filas.cpp",
+      "viejo": "    if (!local && ficha.relay) pedido.relays_visibles.push_back(*ficha.relay);",
+      "nuevo": "    if (!local && ficha.relay && ficha.relay->camino.tipo != protocolo::TipoDeCamino::nombre) pedido.relays_visibles.push_back(*ficha.relay);"
+    },
+    {
+      "archivo": "src/client/ping_de_explorar.cpp",
+      "viejo": "    if (!recibido) {\r\n      if (cancelar != nullptr) {\r\n        return std::nullopt;\r\n      }\r\n      break;\r\n    }",
+      "nuevo": "    if (!recibido) {\r\n      break;\r\n    }"
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "    if (pedido.elegir && *pedido.elegir < fichas.size() &&\r\n        !cliente::en_red_local(",
+      "nuevo": "    if (pedido.elegir && *pedido.elegir < fichas.size() && *pedido.elegir < publicos.buscables.size() &&\r\n        !publicos.buscables[*pedido.elegir].parece_falso && !cliente::en_red_local("
+    }
+  ],
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas ventrik *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*explorar*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ]
+}

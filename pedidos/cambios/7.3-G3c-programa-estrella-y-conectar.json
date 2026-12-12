@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "programa.cpp: estrella_de (Guardados) y conectar_a_ficha (red local, guardado o entrada directa o por relay).",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik *> $null; if($LASTEXITCODE){ exit 1 }; }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "  void buscar_en_red_local() {",
+      "nuevo": "  void estrella_de(std::size_t cual) {\r\n    auto& publicos = explorar_.publicos;\r\n    const auto& ficha = publicos.estado.fichas[cual];\r\n    if (auto guardado = cliente::guardado_igual(ficha, guardados_.servidores)) {\r\n      const auto& viejo = guardados_.servidores[*guardado];\r\n      if (pantalla_.intento.direccion == viejo.direccion || (sala_ && cliente::conoce_huella(viejo, pendiente_.huella))) {\r\n        desconectar();\r\n      }\r\n      guardados_.servidores.erase(guardados_.servidores.begin() + static_cast<std::ptrdiff_t>(*guardado));\r\n    } else if (publicos.buscables[cual].parece_falso || !es_nombre_valido(pantalla_.nombre.data()) ||\r\n               !cliente::recordar(guardados_, cliente::guardado_de_ficha(ficha, pantalla_.nombre.data(), cliente::ahora_ms()),\r\n                                  ficha.relay && !ficha.directo)) {\r\n      return;\r\n    }\r\n    guardar();\r\n    cliente::marcar_publicas(publicos.buscables, publicos.estado.fichas, guardados_.servidores);\r\n    publicos.rehacer = true;\r\n  }\r\n\r\n  std::optional<cliente::Encontrado> conectar_a_ficha(std::size_t cual) {\r\n    const auto& ficha = explorar_.publicos.estado.fichas[cual];\r\n    if (explorar_.publicos.buscables[cual].parece_falso || !es_nombre_valido(pantalla_.nombre.data())) {\r\n      return std::nullopt;\r\n    }\r\n    if (auto local = cliente::en_red_local(ficha, explorar_.encontrados)) {\r\n      return explorar_.encontrados[*local];\r\n    }\r\n    en_explorar_ = false;\r\n    if (auto guardado = cliente::guardado_igual(ficha, guardados_.servidores)) {\r\n      entrar_a(guardados_.servidores[*guardado]);\r\n      return std::nullopt;\r\n    }\r\n    if (ficha.relay) {\r\n      relay_de_entrada_ = protocolo::RelayConocido{\"\", ficha.relay->camino, ficha.relay->huella};\r\n    }\r\n    mbedtls_platform_zeroize(pantalla_.contrasena.data(), pantalla_.contrasena.size());\r\n    entrar(cliente::destino_de(ficha), cifrado::Huella(ficha.huella), {pantalla_.nombre.data(), std::nullopt}, false);\r\n    return std::nullopt;\r\n  }\r\n\r\n  void buscar_en_red_local() {"
+    }
+  ]
+}

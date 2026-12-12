@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Textos de la pestana Publicos de Explorar (paso 7.3, seccion 7.1), en ingles.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=*extos*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "lang/en.txt",
+      "viejo": "servidor_lista_danada = The saved public list settings are damaged.\r\n",
+      "nuevo": "servidor_lista_danada = The saved public list settings are damaged.\r\nexplorar_bajar_de_nuevo = Download again\r\nexplorar_directorio = Directory: {1}\r\nexplorar_oficial = Official\r\nexplorar_buscar_pista = Search by name, IP or region\r\nexplorar_categoria_todas = All\r\nexplorar_region_todas = All regions\r\nexplorar_con_lugar = With free slots\r\nexplorar_sin_contrasena = No password\r\nexplorar_ordenar = Sort by:\r\nexplorar_orden_ping = Ping\r\nexplorar_orden_personas = People\r\nexplorar_orden_nombre = Name\r\nexplorar_cuantos = {1} servers\r\nexplorar_sin_ping = —\r\nexplorar_ip_oculta = Hidden IP (relay)\r\nexplorar_lleno = Full, {1} of {2}\r\nexplorar_coincidio_otro = Matched by region or IP\r\nexplorar_agregar_favorito = Add to Saved\r\nexplorar_quitar_favorito = Remove from Saved\r\nexplorar_pie = Only servers that chose to be public show up. Those using a relay don't show their IP.\r\nexplorar_actualizada = List from the {1} directory, updated {2} minutes ago.\r\nexplorar_actualizada_horas = List from the {1} directory, updated {2} hours ago.\r\nexplorar_actualizada_dias = List from the {1} directory, updated {2} days ago.\r\nexplorar_actualizada_recien = List from the {1} directory, just updated.\r\nexplorar_bajando = Downloading the list…\r\nexplorar_no_responde = The directory isn't answering. Showing the last saved list.\r\nexplorar_negado = The directory asked to wait {1} seconds.\r\nexplorar_muy_cargado = The directory is very busy. Try again later.\r\nexplorar_sin_directorio = There is no directory to look at.\r\nexplorar_ninguno_coincide = No server matches.\r\nexplorar_otra_version = This directory uses another version of Ventrik.\r\n"
+    }
+  ]
+}

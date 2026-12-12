@@ -1,0 +1,28 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Explorar: las tres pestanas se eligen y reparten el dibujo (Publicos, Red local, Guardados), sin chip PRONTO.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=LasTresPestanasSinPronto,ElegirPestanaPidePestana' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/explorar.cpp",
+      "viejo": "void pestana(const char* id, std::string_view etiqueta, float& x, float y, std::string_view pronto) {\r\n  const ImVec2 tamano(ancho_boton(etiqueta, Estilo::esquineros), px(medida::alto_esquineros));\r\n  ImGui::SetCursorScreenPos(ImVec2(x, y));\r\n  if (pronto.empty()) {\r\n    boton(id, etiqueta, Estilo::esquineros, tamano);\r\n    ImGui::GetWindowDrawList()->AddRectFilled(\r\n        ImVec2(x, y + tamano.y),\r\n        ImVec2(x + tamano.x, y + tamano.y + px(2)), tono(color::naranja));\r\n  } else {\r\n    ImGui::BeginDisabled();\r\n    boton(id, etiqueta, Estilo::esquineros, tamano);\r\n    ImGui::EndDisabled();\r\n    chip(ImVec2(x + tamano.x + px(kEntrePestanaYChip), y + tamano.y / 2 - px(8)), pronto);\r\n    x += ancho_chip(pronto) + px(kEntrePestanaYChip);\r\n  }\r\n  x += tamano.x + px(kEntrePestanas);\r\n}",
+      "nuevo": "bool pestana(const char* id, std::string_view etiqueta, float& x, float y, bool activa) {\r\n  const ImVec2 tamano(ancho_boton(etiqueta, Estilo::esquineros), px(medida::alto_esquineros));\r\n  ImGui::SetCursorScreenPos(ImVec2(x, y));\r\n  const bool clic = boton(id, etiqueta, Estilo::esquineros, tamano);\r\n  if (activa) {\r\n    ImGui::GetWindowDrawList()->AddRectFilled(\r\n        ImVec2(x, y + tamano.y),\r\n        ImVec2(x + tamano.x, y + tamano.y + px(2)), tono(color::naranja));\r\n  }\r\n  x += tamano.x + px(kEntrePestanas);\r\n  return clic && !activa;\r\n}"
+    },
+    {
+      "archivo": "src/client/ui/explorar.cpp",
+      "viejo": "  const std::string_view pronto = texto(idioma, Clave::servidor_chip_pronto);\r\n\r\n  pestana(\"##publicos\", texto(idioma, Clave::explorar_publicos), x, y, pronto);\r\n  pestana(\"##red_local\", texto(idioma, Clave::explorar_red_local), x, y, {});\r\n  pestana(\"##guardados\", texto(idioma, Clave::explorar_guardados), x, y, pronto);\r\n\r\n  float derecha = pantalla_entera.x - px(kMargen);",
+      "nuevo": "  const PestanaExplorar activa = pantalla.pestana;\r\n  if (pestana(\"##publicos\", texto(idioma, Clave::explorar_publicos), x, y, activa == PestanaExplorar::publicos)) {\r\n    pedido.pestana = PestanaExplorar::publicos;\r\n  }\r\n  if (pestana(\"##red_local\", texto(idioma, Clave::explorar_red_local), x, y, activa == PestanaExplorar::red_local)) {\r\n    pedido.pestana = PestanaExplorar::red_local;\r\n  }\r\n  if (pestana(\"##guardados\", texto(idioma, Clave::explorar_guardados), x, y, activa == PestanaExplorar::guardados)) {\r\n    pedido.pestana = PestanaExplorar::guardados;\r\n  }\r\n  const float arriba_de_todo = y + px(medida::alto_esquineros + kDebajoDePestanas);\r\n  const ImVec2 lugar(pantalla_entera.x - px(2 * kMargen),\r\n                     std::max(px(kAltoFila), pantalla_entera.y - arriba_de_todo - px(kMargen)));\r\n  if (activa == PestanaExplorar::publicos) {\r\n    dibujar_publicos(pantalla, pedido, ImVec2(px(kMargen), arriba_de_todo), lugar);\r\n    return pedido;\r\n  }\r\n  if (activa == PestanaExplorar::guardados) {\r\n    dibujar_guardados(pantalla, pedido, ImVec2(px(kMargen), arriba_de_todo), lugar);\r\n    return pedido;\r\n  }\r\n\r\n  float derecha = pantalla_entera.x - px(kMargen);"
+    },
+    {
+      "archivo": "src/client/ui/explorar.cpp",
+      "viejo": "constexpr float kEntrePestanaYChip = 6;\r\n",
+      "nuevo": ""
+    }
+  ]
+}
