@@ -1,0 +1,28 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "El botón «Reportar» de Inicio deja de estar apagado y abre la ventana de reportes (pide `reportar`).",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=BotonReportarActivo' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/inicio.h",
+      "viejo": "  DialogoDeServidor dialogo;\r\n  std::optional<Contrasenas> contrasenas;\r\n};",
+      "nuevo": "  DialogoDeServidor dialogo;\r\n  std::optional<Contrasenas> contrasenas;\r\n  bool ofrecer_reporte = false;\r\n};"
+    },
+    {
+      "archivo": "src/client/ui/inicio.h",
+      "viejo": "  bool ajustes = false;\r\n  bool copia = false;\r\n};",
+      "nuevo": "  bool ajustes = false;\r\n  bool copia = false;\r\n  bool reportar = false;\r\n  bool reportar_cierre = false;\r\n  bool olvidar_cierre = false;\r\n};"
+    },
+    {
+      "archivo": "src/client/ui/inicio.cpp",
+      "viejo": "    for (const auto& [clave, icono, etapa, id] :\r\n         {std::make_tuple(Clave::inicio_ajustes, Icono::ajustes, \"\", \"##ajustes\"),\r\n          std::make_tuple(Clave::inicio_reportar, Icono::reportar, \"7\", \"##reportar\")}) {\r\n      const float ancho = ancho_boton(t(clave), Estilo::biselado, icono);\r\n      x -= ancho;\r\n      ImGui::SetCursorScreenPos(ImVec2(x, y));\r\n      if (std::string_view(etapa).empty()) {\r\n        pedido_.ajustes = boton(id, t(clave), Estilo::biselado, ImVec2(ancho, px(medida::alto_biselado)), icono);\r\n      } else {\r\n        boton_apagado(id, t(clave), Estilo::biselado, ImVec2(ancho, px(medida::alto_biselado)), icono, etapa);\r\n      }\r\n      x -= px(8);\r\n    }",
+      "nuevo": "    for (const auto& [clave, icono, id] :\r\n         {std::make_tuple(Clave::inicio_ajustes, Icono::ajustes, \"##ajustes\"),\r\n          std::make_tuple(Clave::inicio_reportar, Icono::reportar, \"##reportar\")}) {\r\n      const float ancho = ancho_boton(t(clave), Estilo::biselado, icono);\r\n      x -= ancho;\r\n      ImGui::SetCursorScreenPos(ImVec2(x, y));\r\n      const bool apretado = boton(id, t(clave), Estilo::biselado, ImVec2(ancho, px(medida::alto_biselado)), icono);\r\n      if (clave == Clave::inicio_ajustes) {\r\n        pedido_.ajustes = apretado;\r\n      } else {\r\n        pedido_.reportar = apretado;\r\n      }\r\n      x -= px(8);\r\n    }"
+    }
+  ]
+}

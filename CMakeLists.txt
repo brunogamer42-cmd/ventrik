@@ -62,7 +62,9 @@ target_link_options(ventrik_opciones_base INTERFACE
 if(NOT VENTRIK_VERSION STREQUAL "fuzzing" AND NOT VENTRIK_VERSION STREQUAL "asan")
   target_compile_options(ventrik_opciones_base INTERFACE /guard:cf)
   target_link_options(ventrik_opciones_base INTERFACE /guard:cf)
-  set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+  if(NOT VENTRIK_PRUEBAS_RAPIDAS)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+  endif()
 endif()
 if(VENTRIK_VERSION STREQUAL "clasica")
   target_compile_definitions(ventrik_opciones_base INTERFACE VENTRIK_CLASICA=1)
@@ -128,6 +130,7 @@ add_library(ventrik_comun STATIC
   src/common/niveles.cpp
   src/common/nombre_de_fabrica.cpp
   src/common/plegado.cpp
+  src/client/horas.cpp
   src/common/cifrado/base32.cpp
   src/common/cifrado/boveda.cpp
   src/common/cifrado/cadena.cpp
@@ -186,8 +189,8 @@ target_include_directories(ventrik_comun PUBLIC src "${VENTRIK_GENERADO}")
 target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl mbedtls argon2 miniz ws2_32 shell32 crypt32 advapi32 iphlpapi ole32 oleaut32)
 
 if(VENTRIK_VERSION STREQUAL "fuzzing")
-  foreach(fuzzer fuzz_archivos fuzz_base fuzz_cadena fuzz_caminos fuzz_clamav fuzz_comprimidos fuzz_copias fuzz_direcciones fuzz_directorio fuzz_enlaces fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad fuzz_lista_del_directorio fuzz_lista_servidor
-          fuzz_motor fuzz_nombres fuzz_paquete fuzz_ping_publico fuzz_protocolo fuzz_red_local fuzz_relay fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_tipos fuzz_upnp fuzz_utf fuzz_vuelta_directorio
+  foreach(fuzzer fuzz_archivos fuzz_base fuzz_buzon fuzz_cadena fuzz_caminos fuzz_clamav fuzz_comprimidos fuzz_copias fuzz_direcciones fuzz_directorio fuzz_enlaces fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad fuzz_lista_del_directorio fuzz_lista_servidor
+          fuzz_motor fuzz_nombres fuzz_paquete fuzz_ping_publico fuzz_protocolo fuzz_red_local fuzz_reportes_programa fuzz_relay fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_tipos fuzz_upnp fuzz_utf fuzz_vuelta_directorio
           fuzz_voz fuzz_voz_servidor)
     add_executable(${fuzzer} fuzz/${fuzzer}.cpp)
     target_link_libraries(${fuzzer} PRIVATE ventrik_comun)
@@ -237,9 +240,30 @@ if(VENTRIK_VERSION STREQUAL "fuzzing")
                  src/directory/registro_directorio.cpp src/directory/consultas_directorio.cpp src/directory/anotar_ficha.cpp
                  src/directory/mandar_lista.cpp src/directory/consultas_prueba.cpp
                  src/relay/opciones.cpp src/relay/filtros.cpp src/relay/enchufes.cpp src/relay/registro_relay.cpp
-                 src/relay/prueba.cpp src/relay/prueba_avanzar.cpp src/server/proteccion.cpp src/server/registro.cpp)
+                 src/relay/prueba.cpp src/relay/prueba_avanzar.cpp src/server/proteccion.cpp src/server/registro.cpp src/directory/buzon.cpp src/directory/buzon_topes.cpp src/directory/base_directorio_reportes.cpp src/directory/base_directorio_reportes_leer.cpp
+                 src/directory/consola_ordenes.cpp src/directory/consola_ver.cpp
+                 src/directory/consola_hilo.cpp)
   target_compile_definitions(fuzz_vuelta_directorio PRIVATE FD_SETSIZE=2048)
   target_link_libraries(fuzz_vuelta_directorio PRIVATE sqlite)
+  target_sources(fuzz_buzon PRIVATE src/directory/base_directorio.cpp src/directory/base_directorio_guardar.cpp
+                 src/directory/base_directorio_nombres.cpp src/directory/topes_fichas.cpp src/directory/topes_lista.cpp
+                 src/directory/libro.cpp src/directory/libro_caminos.cpp src/directory/libro_anotar.cpp
+                 src/directory/libro_comprobar.cpp src/directory/libro_vencer.cpp src/directory/libro_foto.cpp
+                 src/directory/registro_directorio.cpp src/directory/consultas_directorio.cpp src/directory/anotar_ficha.cpp
+                 src/directory/mandar_lista.cpp src/directory/consultas_prueba.cpp
+                 src/relay/opciones.cpp src/relay/filtros.cpp src/relay/enchufes.cpp src/relay/registro_relay.cpp
+                 src/relay/prueba.cpp src/relay/prueba_avanzar.cpp src/server/proteccion.cpp src/server/registro.cpp
+                 src/directory/buzon.cpp src/directory/buzon_topes.cpp src/directory/base_directorio_reportes.cpp
+                 src/directory/base_directorio_reportes_leer.cpp src/directory/consola_ordenes.cpp src/directory/consola_ver.cpp
+                 src/directory/consola_hilo.cpp)
+  target_compile_definitions(fuzz_buzon PRIVATE FD_SETSIZE=2048)
+  target_link_libraries(fuzz_buzon PRIVATE sqlite)
+  target_sources(fuzz_reportes_programa PRIVATE src/client/registro_del_programa.cpp src/client/limpiar_registro.cpp
+                 src/client/limpiar_registro_privadas.cpp src/client/reportes_armar.cpp src/client/reportes_previa.cpp
+                 src/client/reportes_datos.cpp src/client/reportes_plan.cpp src/client/envio_de_reportes_vuelta.cpp
+                 src/client/reportes_guardados.cpp src/client/horas.cpp src/client/guardados.cpp src/client/cierre.cpp
+                 src/client/cierre_marca.cpp src/client/registro_del_programa_linea.cpp src/client/limpiar_registro_ipv6.cpp
+                 src/client/limpiar_registro_red.cpp src/client/reportes_texto.cpp src/client/silencios.cpp)
   target_link_libraries(fuzz_upnp PRIVATE miniupnpc)
   target_sources(fuzz_voz PRIVATE src/client/buffer_voz.cpp src/client/canal_voz.cpp src/client/limpieza.cpp
                  src/client/motor_voz.cpp src/client/voz_primero.cpp)
@@ -283,7 +307,7 @@ target_link_options(ventrik_carga_diferida INTERFACE /IGNORE:4199)
 add_library(ventrik_cliente_base STATIC
   src/client/arranque.cpp src/client/audio.cpp src/client/avisos.cpp src/client/buffer_voz.cpp src/client/canal_voz.cpp
   src/client/conexion.cpp src/client/conexion_relay.cpp src/client/relay_elegido.cpp src/client/codigo_por_relay.cpp src/client/cuando_suena.cpp src/client/invitacion.cpp src/client/prueba_de_audio.cpp
-  src/client/diagnostico.cpp src/client/guardados.cpp src/client/horas.cpp src/client/limpieza.cpp src/client/mi_identidad.cpp
+  src/client/diagnostico.cpp src/client/guardados.cpp src/client/limpieza.cpp src/client/mi_identidad.cpp
   src/client/mis_servidores.cpp
   src/client/motor_voz.cpp src/client/paquete_de_sonidos.cpp src/client/sala.cpp src/client/salida_de_windows.cpp
   src/client/sesion.cpp src/client/silencios.cpp src/client/sonidos.cpp src/client/vigia.cpp src/client/webauthn.cpp)
@@ -304,10 +328,31 @@ target_sources(ventrik_cliente_base PRIVATE src/client/explorar_publicos.cpp)
 target_sources(ventrik_cliente_base PRIVATE src/client/explorar_publicos_hilo.cpp)
 target_sources(ventrik_cliente_base PRIVATE src/client/explorar_publicos_vuelta.cpp)
 target_sources(ventrik_cliente_base PRIVATE src/client/red_local.cpp src/client/busqueda_red_local.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/registro_del_programa_linea.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/registro_del_programa.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/cierre_marca.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/cierre.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/limpiar_registro_red.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/limpiar_registro_ipv6.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/limpiar_registro.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/limpiar_registro_privadas.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/reportes_texto.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/reportes_armar.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/reportes_previa.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/reportes_plan.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/reportes_datos.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/envio_de_reportes_vuelta.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/envio_de_reportes.cpp)
+target_sources(ventrik_cliente_base PRIVATE src/client/buzon_en_curso.cpp)
 target_link_libraries(ventrik_cliente_base PUBLIC ventrik_comun psapi opus miniaudio winmm rnnoise speexdsp ole32 miniz jsmn
                       comdlg32)
 add_library(ventrik_interfaz STATIC
   src/client/ui/aviso_ventana.cpp src/client/ui/aviso_windows.cpp src/client/ui/dibujante.cpp src/client/ui/explorar.cpp src/client/ui/iconos.cpp src/client/ui/inicio.cpp src/client/ui/invitar.cpp
+  src/client/ui/reportar_atender.cpp
+  src/client/ui/reportar_control.cpp
+  src/client/ui/reportar_enviar.cpp
+  src/client/ui/reportar_mios.cpp
+  src/client/ui/reportar.cpp
   src/client/ui/ajustes_directorios.cpp
   src/client/ui/ajustes_directorios_agregar.cpp
   src/client/ui/explorar_publicos.cpp
@@ -340,7 +385,7 @@ target_link_libraries(ventrik_relay_base PUBLIC ventrik_relay_comun)
 add_executable(ventrik_relay src/relay/main.cpp)
 target_link_libraries(ventrik_relay PRIVATE ventrik_relay_base ventrik_carga_diferida)
 
-add_library(ventrik_directorio_base STATIC src/directory/base_directorio.cpp src/directory/opciones_directorio.cpp src/directory/topes_fichas.cpp src/directory/topes_lista.cpp src/directory/base_directorio_guardar.cpp src/directory/base_directorio_nombres.cpp src/directory/libro_caminos.cpp src/directory/libro.cpp src/directory/libro_anotar.cpp src/directory/libro_comprobar.cpp src/directory/libro_vencer.cpp src/directory/libro_foto.cpp src/directory/resolutor.cpp src/directory/comprobaciones.cpp src/directory/comprobaciones_avanzar.cpp src/directory/registro_directorio.cpp src/directory/anotar_ficha.cpp src/directory/mandar_lista.cpp src/directory/consultas_prueba.cpp src/directory/consultas_directorio.cpp src/directory/directorio.cpp src/directory/directorio_aceptar.cpp src/directory/directorio_vuelta.cpp src/directory/directorio_comprobar.cpp src/directory/directorio_tareas.cpp src/directory/directorio_correr.cpp src/directory/arranque_directorio.cpp)
+add_library(ventrik_directorio_base STATIC src/directory/base_directorio.cpp src/directory/opciones_directorio.cpp src/directory/topes_fichas.cpp src/directory/topes_lista.cpp src/directory/base_directorio_guardar.cpp src/directory/base_directorio_nombres.cpp src/directory/libro_caminos.cpp src/directory/libro.cpp src/directory/libro_anotar.cpp src/directory/libro_comprobar.cpp src/directory/libro_vencer.cpp src/directory/libro_foto.cpp src/directory/resolutor.cpp src/directory/comprobaciones.cpp src/directory/comprobaciones_avanzar.cpp src/directory/registro_directorio.cpp src/directory/anotar_ficha.cpp src/directory/mandar_lista.cpp src/directory/consultas_prueba.cpp src/directory/consultas_directorio.cpp src/directory/directorio.cpp src/directory/directorio_aceptar.cpp src/directory/directorio_vuelta.cpp src/directory/directorio_comprobar.cpp src/directory/directorio_tareas.cpp src/directory/directorio_correr.cpp src/directory/arranque_directorio.cpp src/directory/base_directorio_reportes.cpp src/directory/base_directorio_reportes_leer.cpp src/directory/buzon_topes.cpp src/directory/buzon.cpp src/directory/consola_ver.cpp src/directory/consola_hilo.cpp src/directory/consola_ordenes.cpp)
 target_link_libraries(ventrik_directorio_base PUBLIC ventrik_relay_comun sqlite)
 add_executable(ventrik_directorio src/directory/main.cpp)
 target_link_libraries(ventrik_directorio PRIVATE ventrik_directorio_base ventrik_carga_diferida)
@@ -365,6 +410,21 @@ add_executable(ventrik_pruebas
   tests/prueba_base.cpp
   tests/prueba_cab_base_directorio.cpp
   tests/prueba_base_directorio.cpp
+  tests/prueba_directorio_reporte_punta_a_punta.cpp
+  tests/prueba_directorio_consultas_reportes.cpp
+  tests/prueba_directorio_consola_ordenes.cpp
+  tests/prueba_directorio_consola_hilo.cpp
+  tests/prueba_directorio_consola_ver.cpp
+  tests/prueba_directorio_buzon_mandar.cpp
+  tests/prueba_directorio_buzon_topes.cpp
+  tests/prueba_directorio_reportes_leer.cpp
+  tests/prueba_directorio_reportes_guardar.cpp
+  tests/prueba_cab_buzon.cpp
+  tests/prueba_directorio_secure_delete.cpp
+  tests/prueba_directorio_reportes_tipos.cpp
+  tests/prueba_directorio_opciones_buzon.cpp
+  tests/prueba_buzon_marco_grande.cpp
+  tests/prueba_nombre_de_reporte.cpp
   tests/prueba_base_lista.cpp
   tests/prueba_cab_directorio_ficha.cpp
   tests/prueba_cab_ping_publico.cpp
@@ -377,6 +437,7 @@ add_executable(ventrik_pruebas
   tests/prueba_cab_directorio_mensajes.cpp
   tests/prueba_cab_directorio_lista.cpp
   tests/prueba_cab_directorio_reportes.cpp
+  tests/prueba_cab_envio_de_reportes.cpp
   tests/prueba_cab_lista_guardada.cpp
   tests/prueba_cab_explorar.cpp
   tests/prueba_cab_explorar_publicos.cpp
@@ -385,6 +446,12 @@ add_executable(ventrik_pruebas
   tests/prueba_cab_lista_del_directorio.cpp
   tests/prueba_cab_hola_envuelto.cpp
   tests/prueba_cab_reportes_guardados.cpp
+  tests/prueba_cab_reportar.cpp
+  tests/prueba_cab_reportes.cpp
+  tests/prueba_cab_cierre.cpp
+  tests/prueba_cierre_marca.cpp
+  tests/prueba_cierre.cpp
+  tests/prueba_cab_registro_del_programa.cpp
   tests/prueba_directorio_ficha.cpp
   tests/prueba_ping_publico.cpp
   tests/prueba_enlace_directorio.cpp
@@ -565,7 +632,26 @@ add_executable(ventrik_pruebas
   tests/prueba_lista_del_directorio.cpp
   tests/prueba_lista_del_directorio_respuesta.cpp
   tests/prueba_reportes_guardados.cpp
+  tests/prueba_reportar_inicio.cpp
+  tests/prueba_reportar_control_red.cpp
+  tests/prueba_reportar_control.cpp
+  tests/prueba_reportar_mios.cpp
+  tests/prueba_reportar_dibujo.cpp
+  tests/prueba_buzon_en_curso.cpp
+  tests/prueba_envio_de_reportes_red.cpp
+  tests/prueba_reportes_datos.cpp
+  tests/prueba_reportes_plan.cpp
+  tests/prueba_reportes_previa.cpp
+  tests/prueba_reportes_texto.cpp
+  tests/prueba_reportes_armar.cpp
+  tests/prueba_limpiar_registro_privadas.cpp
+  tests/prueba_limpiar_registro_red.cpp
+  tests/prueba_limpiar_registro_ipv6.cpp
+  tests/prueba_limpiar_registro.cpp
+  tests/prueba_registro_del_programa_linea.cpp
+  tests/prueba_registro_del_programa.cpp
   tests/prueba_codigo_por_relay.cpp
+  tests/prueba_envio_de_reportes.cpp
   tests/prueba_transferencias.cpp
   tests/prueba_tipos.cpp
   tests/prueba_velocidad.cpp

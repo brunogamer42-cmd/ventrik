@@ -1,0 +1,23 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "El directorio prende su consola al arrancar (salvo con sin_consola) y la cierra antes de apagarse.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=DirectorioDuermeSinTrabajo,DirectorioEscuchaEnUnPuerto' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/directory/arranque_directorio.cpp",
+      "viejo": "#include <atomic>\r\n#include <cstdint>",
+      "nuevo": "#include <atomic>\r\n#include <cstdint>\r\n#include <memory>"
+    },
+    {
+      "archivo": "src/directory/arranque_directorio.cpp",
+      "viejo": "  escribir(texto(Clave::directorio_salir));\r\n  el_directorio.correr(relay::sigue_andando());",
+      "nuevo": "  escribir(texto(Clave::directorio_salir));\r\n  std::shared_ptr<ColaDeConsola> consola;\r\n  if (!opciones.sin_consola) {\r\n    consola = empezar_consola(el_directorio.despertador(), idioma);\r\n  }\r\n  const auto soltar_consola = gsl::finally([&consola] {\r\n    if (consola) {\r\n      consola->cerrar();\r\n    }\r\n  });\r\n  if (consola) {\r\n    relay::escribir_linea(texto(Clave::directorio_consola_ayuda));\r\n    el_directorio.poner_consola(consola);\r\n  }\r\n  el_directorio.correr(relay::sigue_andando());"
+    }
+  ]
+}

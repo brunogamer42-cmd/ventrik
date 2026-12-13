@@ -1,0 +1,33 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Opciones de topes del buzón, tareas reporte y estado, puntero al buzón en el contexto y evento buzon_lleno.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=OpcionesDelBuzonPorOmision' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/directory/opciones_directorio.h",
+      "viejo": "  relay::OpcionesDePrueba pruebas;",
+      "nuevo": "  std::size_t reportes_por_ip = 5;\r\n  std::size_t reportes_en_total = 60;\r\n  std::size_t consultas_de_reportes_por_ip = 30;\r\n  std::size_t consultas_de_reportes_en_total = 600;\r\n  std::chrono::minutes ventana_de_reportes{60};\r\n  relay::OpcionesDePrueba pruebas;"
+    },
+    {
+      "archivo": "src/directory/consultas_directorio.h",
+      "viejo": "enum class Tarea : std::uint8_t { ninguna, anotar, baja, lista, prueba };",
+      "nuevo": "class Buzon;\r\n\r\nenum class Tarea : std::uint8_t { ninguna, anotar, baja, lista, prueba, reporte, estado };"
+    },
+    {
+      "archivo": "src/directory/consultas_directorio.h",
+      "viejo": "  std::uint64_t ms_de_pared = 0;\r\n  bool pedir_redes = false;\r\n};",
+      "nuevo": "  std::uint64_t ms_de_pared = 0;\r\n  bool pedir_redes = false;\r\n  Buzon* buzon = nullptr;\r\n};"
+    },
+    {
+      "archivo": "src/directory/registro_directorio.h",
+      "viejo": "  cerrando,",
+      "nuevo": "  cerrando,\r\n  buzon_lleno,"
+    }
+  ]
+}

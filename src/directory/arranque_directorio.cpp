@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <string>
 
 #include <gsl/gsl>
@@ -45,6 +46,19 @@ int arrancar(Directorio& el_directorio, const OpcionesDirectorio& opciones, cons
   }
   const auto soltar = gsl::finally([] { relay::soltar_cierre(); });
   escribir(texto(Clave::directorio_salir));
+  std::shared_ptr<ColaDeConsola> consola;
+  if (!opciones.sin_consola) {
+    consola = empezar_consola(el_directorio.despertador(), idioma);
+  }
+  const auto soltar_consola = gsl::finally([&consola] {
+    if (consola) {
+      consola->cerrar();
+    }
+  });
+  if (consola) {
+    relay::escribir_linea(texto(Clave::directorio_consola_ayuda));
+    el_directorio.poner_consola(consola);
+  }
   el_directorio.correr(relay::sigue_andando());
   return 0;
 }

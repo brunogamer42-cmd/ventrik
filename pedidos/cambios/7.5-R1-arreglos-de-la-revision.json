@@ -1,0 +1,38 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Revisión del 7.5: (1) atender mira si el buzón terminó antes de pedir el resultado, para que una respuesta que llega entre las dos llamadas no se borre al empezar otra; (2) al guardar un reporte con la lista llena, el que se está mandando se vuelve a buscar por su secreto, porque borrar el más viejo corre las posiciones; (3) la marca «sin despedirse» se fuerza al disco al arrancar, para que un apagón no deje cierre.dat vacío.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=NadaSeEnviaSinApretarEnviar,ReportarCuadroLiviano,OfertaTrasCierreSinDespedirse,SinOfertaTrasCierreBien,CerrarBienAntesDeParar,PendienteSaleSoloAlVolverElBuzon,ResueltoSeVeEnMisReportes,PrimeraVezSinMarca,CierreBienSeLee,SinDespedirseSiNoSeCerro,PorErrorConCodigoYEventos,MarcaDanadaCuentaComoPrimeraVez,CerrarBienDosVecesNoRompe,BotonReportarActivo,OfertaEnInicio,ReporteConBuzonLlegaPorAtender,DosTareasEnUnaConexionCorta,ReporteSinBuzonEsNoPermitido' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/reportar_atender.cpp",
+      "viejo": "  const std::optional<cliente::FinDelBuzon> fin = buzon_.resultado();\r\n",
+      "nuevo": "  const bool libre = !buzon_.hablando();\r\n  const std::optional<cliente::FinDelBuzon> fin = buzon_.resultado();\r\n"
+    },
+    {
+      "archivo": "src/client/ui/reportar_atender.cpp",
+      "viejo": "  if (!buzon_.hablando()) {\r\n",
+      "nuevo": "  if (libre) {\r\n"
+    },
+    {
+      "archivo": "src/client/ui/reportar_enviar.cpp",
+      "viejo": "  const bool lleno = reportes_.size() >= cliente::kMaximoReportesGuardados;\r\n",
+      "nuevo": "  std::optional<std::array<std::uint8_t, protocolo::kBytesSecretoDeReporte>> mandando;\r\n  if (enviando_ && *enviando_ < reportes_.size()) mandando = reportes_[*enviando_].secreto;\r\n  const bool lleno = reportes_.size() >= cliente::kMaximoReportesGuardados;\r\n"
+    },
+    {
+      "archivo": "src/client/ui/reportar_enviar.cpp",
+      "viejo": "    return;\r\n  }\r\n  std::ptrdiff_t pendientes",
+      "nuevo": "    return;\r\n  }\r\n  if (mandando) {\r\n    const auto it = std::find_if(reportes_.begin(), reportes_.end(),\r\n        [&](const cliente::ReporteGuardado& r) { return r.secreto == *mandando; });\r\n    enviando_.reset();\r\n    if (it != reportes_.end()) enviando_ = static_cast<std::size_t>(it - reportes_.begin());\r\n  }\r\n  std::ptrdiff_t pendientes"
+    },
+    {
+      "archivo": "src/client/cierre.cpp",
+      "viejo": "  DWORD escritos = 0;\r\n  WriteFile(archivo_, bytes.data(), static_cast<DWORD>(bytes.size()), &escritos, nullptr);\r\n\r\n  g_archivo",
+      "nuevo": "  DWORD escritos = 0;\r\n  WriteFile(archivo_, bytes.data(), static_cast<DWORD>(bytes.size()), &escritos, nullptr);\r\n  FlushFileBuffers(archivo_);\r\n\r\n  g_archivo"
+    }
+  ]
+}

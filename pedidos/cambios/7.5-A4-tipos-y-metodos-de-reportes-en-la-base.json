@@ -1,0 +1,28 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "BaseDirectorio declara los tipos de reporte y los siete métodos del buzón; las definiciones las traen A6 y A7.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=TiposDeReportesDeLaBase' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/directory/base_directorio.h",
+      "viejo": "#include \"common/cifrado/huella.h\"",
+      "nuevo": "#include \"common/cifrado/huella.h\"\r\n#include \"common/protocol/directorio_reportes.h\""
+    },
+    {
+      "archivo": "src/directory/base_directorio.h",
+      "viejo": "class BaseDirectorio {",
+      "nuevo": "using SecretoDeReporte = std::array<std::uint8_t, protocolo::kBytesSecretoDeReporte>;\r\n\r\nstruct ReporteDelBuzon {\r\n  SecretoDeReporte secreto{};\r\n  std::uint8_t tipo = 0;\r\n  std::string version;\r\n  std::uint8_t compilacion = 0;\r\n  bool cierre = false;\r\n  std::uint64_t recibido = 0;\r\n  std::string texto;\r\n  std::string tecnicos;\r\n  std::string contacto;\r\n  std::uint64_t tamano = 0;\r\n};\r\n\r\nstruct FilaDeReporte {\r\n  std::uint32_t numero = 0;\r\n  std::uint8_t estado = 0;\r\n  std::uint64_t cambiado = 0;\r\n  bool danada = false;\r\n  ReporteDelBuzon reporte;\r\n};\r\n\r\nenum class AlGuardar : std::uint8_t { guardado, ya_estaba, lleno, fallo };\r\n\r\nstruct ResultadoDeGuardar {\r\n  AlGuardar como = AlGuardar::fallo;\r\n  std::uint32_t numero = 0;\r\n};\r\n\r\nclass BaseDirectorio {"
+    },
+    {
+      "archivo": "src/directory/base_directorio.h",
+      "viejo": "  std::size_t borrar_nombres_viejos(std::uint64_t ahora_ms);",
+      "nuevo": "  std::size_t borrar_nombres_viejos(std::uint64_t ahora_ms);\r\n  std::optional<std::uint32_t> buscar_reporte(const SecretoDeReporte& secreto);\r\n  ResultadoDeGuardar guardar_reporte(const ReporteDelBuzon& reporte);\r\n  std::vector<protocolo::EstadoDeUnReporte> estados_de_reportes(gsl::span<const SecretoDeReporte> secretos);\r\n  std::size_t reportes_abiertos();\r\n  std::vector<FilaDeReporte> ultimos_abiertos(std::size_t tope);\r\n  std::optional<FilaDeReporte> reporte(std::uint32_t numero);\r\n  std::size_t marcar_reportes(std::uint32_t desde, std::uint32_t hasta, protocolo::EstadoDeReporte estado,\r\n                              std::uint64_t ahora_ms);"
+    }
+  ]
+}

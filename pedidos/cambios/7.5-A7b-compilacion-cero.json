@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Un reporte sin datos técnicos se guarda con compilación 0 y no es una fila dañada.",
+  "cambios": [
+    {
+      "archivo": "src/directory/base_directorio_reportes_leer.cpp",
+      "viejo": "(compilacion != 1 && compilacion != 2)",
+      "nuevo": "(compilacion < 0 || compilacion > 2)"
+    }
+  ],
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=UltimosAbiertosDelMasNuevo,ResolverBorraElContacto,MarcarNoVuelveAtras,MarcarRango,FilaDanadaNoTiraNada,VerNoReabreUnResuelto,ResueltoEsTodoONada' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ]
+}

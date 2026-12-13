@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Si el registro pasa de 32 KB se sacan las lineas mas viejas (no las mas nuevas) y nunca queda un salto de linea al final.",
+ "cambios": [
+  {
+   "viejo": "  if (lineas.size() > protocolo::kMaximoLineasRegistro) {\r\n    lineas.erase(lineas.begin(), lineas.begin() + (lineas.size() - protocolo::kMaximoLineasRegistro));\r\n  }\r\n\r\n  std::string joined;\r\n  joined.reserve(std::min(static_cast<std::size_t>(32768), lineas.size() * 40));\r\n  for (std::size_t i = 0; i < lineas.size(); ++i) {\r\n    if (joined.size() + lineas[i].size() + 1 > protocolo::kMaximoBytesRegistro) {\r\n      lineas.erase(lineas.begin(), lineas.begin() + i);\r\n      break;\r\n    }\r\n    joined += lineas[i];\r\n    if (i + 1 < lineas.size()) {\r\n      joined.push_back('\\n');\r\n    }\r\n  }\r\n  return joined;",
+   "nuevo": "  std::size_t inicio = lineas.size() > protocolo::kMaximoLineasRegistro ? lineas.size() - protocolo::kMaximoLineasRegistro : 0;\r\n  std::size_t total = 0;\r\n  for (std::size_t i = inicio; i < lineas.size(); ++i) {\r\n    total += lineas[i].size() + (i > inicio ? 1 : 0);\r\n  }\r\n  while (inicio < lineas.size() && total > protocolo::kMaximoBytesRegistro) {\r\n    total -= lineas[inicio].size() + (inicio + 1 < lineas.size() ? 1 : 0);\r\n    ++inicio;\r\n  }\r\n  std::string unido;\r\n  unido.reserve(total);\r\n  for (std::size_t i = inicio; i < lineas.size(); ++i) {\r\n    if (i > inicio) {\r\n      unido.push_back('\\n');\r\n    }\r\n    unido += lineas[i];\r\n  }\r\n  return unido;",
+   "archivo": "src/client/limpiar_registro_privadas.cpp"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=PrivadasSinRepetidasNiVacias,PrivadasEnMinusculas,RutaDelUsuarioSeTapa,RegistroConTopeDeDoscientasLineas,RegistroConTopeDeBytes,RegistroNoNombraOtrosReportes,PrivadasUsuarioPrimeroAunqueSobren' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

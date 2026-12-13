@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Paso 7.5: textos de Reportar, el registro del programa y la consola del directorio, parte 3 en ingles.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=*extos*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "lang/en.txt",
+      "viejo": "reportar_github_titulo = Ventrik report {1}",
+      "nuevo": "reportar_github_titulo = Ventrik report {1}\r\nregistro_evento_arranco = Ventrik started.\r\nregistro_evento_cierre_anterior = Last time it closed {1} (code {2}).\r\nregistro_evento_reporte_guardado = Report saved ({1} waiting).\r\nregistro_evento_reporte_enviado = Report sent.\r\nregistro_evento_reporte_sin_buzon = The mailbox did not answer; the report is still waiting.\r\nregistro_evento_reporte_negado = The mailbox did not accept it (reason {1}, wait {2} s).\r\nregistro_cierre_bien = normally\r\nregistro_cierre_sin_despedirse = without saying goodbye\r\nregistro_cierre_por_error = because of an error\r\ndirectorio_evento_buzon_lleno = The report mailbox is full: no more reports until some are marked as resolved.\r\ndirectorio_consola_ayuda = Reports: type \"list\", \"show 42\", \"resolved 42\" or \"resolved 40-45\" and press Enter. \"help\" shows this again.\r\ndirectorio_orden_lista = list\r\ndirectorio_orden_ver = show\r\ndirectorio_orden_resuelto = resolved\r\ndirectorio_orden_ayuda = help\r\ndirectorio_consola_no_entiendo = I did not understand. Type \"help\".\r\ndirectorio_consola_abiertos = Open reports: {1}. Showing the last {2}.\r\ndirectorio_consola_ninguno = There are no open reports.\r\ndirectorio_consola_no_esta = There is no report {1}.\r\ndirectorio_consola_marcados = Marked as resolved: {1}.\r\ndirectorio_consola_llegaron = {1} new reports arrived. Type \"list\" to see them.\r\ndirectorio_consola_danado = [damaged]\r\ndirectorio_reporte_texto = Text:\r\ndirectorio_reporte_tecnicos = Technical details:\r\ndirectorio_reporte_contacto = Contact:\r\ndirectorio_reporte_sin_contacto = No contact.\r\ndirectorio_reporte_cierre = after a crash"
+    }
+  ]
+}

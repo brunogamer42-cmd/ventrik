@@ -1,0 +1,53 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Programa abre la ventana de reportes, ofrece reportar tras un cierre que no fue normal, atiende los envios pendientes y escribe bien en cierre.dat antes de parar el envio.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=BotonReportarActivo,OfertaEnInicio,OfertaTrasCierreSinDespedirse,SinOfertaTrasCierreBien,CerrarBienAntesDeParar' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "#include \"client/probar_desde_internet.h\"",
+      "nuevo": "#include \"client/probar_desde_internet.h\"\r\n#include \"client/ui/reportar.h\""
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "  ~Programa() {\r\n    mbedtls_platform_zeroize(pantalla_.contrasena.data(), pantalla_.contrasena.size());",
+      "nuevo": "  ~Programa() {\r\n    reportar_.cerrar_bien();\r\n    reportar_.parar();\r\n    mbedtls_platform_zeroize(pantalla_.contrasena.data(), pantalla_.contrasena.size());"
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "  bool atender() {\r\n    avisado_ = false;\r\n    bool cambio = false;",
+      "nuevo": "  bool atender() {\r\n    avisado_ = false;\r\n    bool cambio = reportar_.atender(cliente::ajuste_o(guardados_, cliente::Ajuste::directorio_oficial_local, 0) != 0);"
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "    pantalla_.relay_del_codigo = guardados_.relays.empty() ? std::string() : guardados_.relays.front().nombre;\r\n    Pedido pedido = dibujar_inicio(pantalla_, guardados_);",
+      "nuevo": "    if (reportar_.abierta()) {\r\n      reportar_.dibujar();\r\n      return;\r\n    }\r\n    pantalla_.ofrecer_reporte = reportar_.ofrecer();\r\n    pantalla_.relay_del_codigo = guardados_.relays.empty() ? std::string() : guardados_.relays.front().nombre;\r\n    Pedido pedido = dibujar_inicio(pantalla_, guardados_);"
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "    if (pedido.ajustes || pedido.copia) {\r\n      abrir_ajustes();\r\n    }",
+      "nuevo": "    if (pedido.ajustes || pedido.copia) {\r\n      abrir_ajustes();\r\n    }\r\n    if (pedido.reportar || pedido.reportar_cierre) {\r\n      reportar_.abrir(pantalla_.idioma, pedido.reportar_cierre, cliente::palabras_privadas(guardados_));\r\n    }\r\n    if (pedido.olvidar_cierre) {\r\n      reportar_.olvidar_el_cierre();\r\n    }"
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "  cliente::PruebaEnCurso prueba_red_{[this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};",
+      "nuevo": "  cliente::PruebaEnCurso prueba_red_{[this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};\r\n  ui::Reportar reportar_{carpeta_, [this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};"
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "  void cerrar() {\r\n    prueba_red_.parar();",
+      "nuevo": "  void cerrar_bien() { reportar_.cerrar_bien(); }\r\n\r\n  void cerrar() {\r\n    prueba_red_.parar();"
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "  ventana.al_terminar_la_sesion([&programa] { programa.cerrar(); });",
+      "nuevo": "  ventana.al_terminar_la_sesion([&programa] {\r\n    programa.cerrar_bien();\r\n    programa.cerrar();\r\n  });"
+    }
+  ]
+}

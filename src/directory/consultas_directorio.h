@@ -26,7 +26,9 @@
 #include <gsl/gsl>
 
 namespace ventrik::directorio {
-enum class Tarea : std::uint8_t { ninguna, anotar, baja, lista, prueba };
+class Buzon;
+
+enum class Tarea : std::uint8_t { ninguna, anotar, baja, lista, prueba, reporte, estado };
 
 struct ConsultaDirectorio {
   ConsultaDirectorio(std::uint32_t numero, red::Socket socket, const red::Direccion& origen,
@@ -61,6 +63,7 @@ struct ContextoDirectorio {
   DondeEstoy donde;
   std::uint64_t ms_de_pared = 0;
   bool pedir_redes = false;
+  Buzon* buzon = nullptr;
 };
 
 void atender(ConsultaDirectorio& consulta, const protocolo::Marco& marco, ContextoDirectorio& contexto, Instante ahora);

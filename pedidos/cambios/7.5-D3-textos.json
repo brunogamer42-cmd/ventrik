@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Paso 7.5: textos de Reportar, el registro del programa y la consola del directorio, parte 3 en espanol.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=*extos*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "lang/es.txt",
+      "viejo": "reportar_github_titulo = Reporte de Ventrik {1}",
+      "nuevo": "reportar_github_titulo = Reporte de Ventrik {1}\r\nregistro_evento_arranco = Ventrik arrancó.\r\nregistro_evento_cierre_anterior = La vez anterior se cerró {1} (código {2}).\r\nregistro_evento_reporte_guardado = Reporte guardado ({1} esperando).\r\nregistro_evento_reporte_enviado = Reporte enviado.\r\nregistro_evento_reporte_sin_buzon = El buzón no contestó; el reporte sigue esperando.\r\nregistro_evento_reporte_negado = El buzón no lo aceptó (motivo {1}, esperar {2} s).\r\nregistro_cierre_bien = bien\r\nregistro_cierre_sin_despedirse = sin despedirse\r\nregistro_cierre_por_error = por un error\r\ndirectorio_evento_buzon_lleno = El buzón de reportes está lleno: no entran más hasta marcar algunos como resueltos.\r\ndirectorio_consola_ayuda = Reportes: escribí «lista», «ver 42», «resuelto 42» o «resuelto 40-45» y apretá Enter. «ayuda» muestra esto de nuevo.\r\ndirectorio_orden_lista = lista\r\ndirectorio_orden_ver = ver\r\ndirectorio_orden_resuelto = resuelto\r\ndirectorio_orden_ayuda = ayuda\r\ndirectorio_consola_no_entiendo = No entendí. Escribí «ayuda».\r\ndirectorio_consola_abiertos = Reportes abiertos: {1}. Se muestran los últimos {2}.\r\ndirectorio_consola_ninguno = No hay reportes abiertos.\r\ndirectorio_consola_no_esta = No hay ningún reporte {1}.\r\ndirectorio_consola_marcados = Marcados como resueltos: {1}.\r\ndirectorio_consola_llegaron = Llegaron {1} reportes nuevos. Escribí «lista» para verlos.\r\ndirectorio_consola_danado = [dañado]\r\ndirectorio_reporte_texto = Texto:\r\ndirectorio_reporte_tecnicos = Datos técnicos:\r\ndirectorio_reporte_contacto = Contacto:\r\ndirectorio_reporte_sin_contacto = Sin contacto.\r\ndirectorio_reporte_cierre = después de un cierre por error"
+    }
+  ]
+}

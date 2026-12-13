@@ -1,0 +1,23 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "La consulta del directorio puede subir el tope del marco tras el saludo (para el reporte de 40 960 B) y los reportes tienen nombre R-0042.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=NombreDeReporteConCuatroCifras,ReporteGrandeEntraTrasElSaludo' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/relay/consulta.h",
+      "viejo": "  void poner_limite(Instante limite) { limite_ = limite; }",
+      "nuevo": "  void poner_limite(Instante limite) { limite_ = limite; }\r\n  void cambiar_maximo(std::size_t maximo) { ensamblador_.cambiar_maximo(maximo); }"
+    },
+    {
+      "archivo": "src/common/protocol/directorio_reportes.h",
+      "viejo": "struct DirectorioEstadoDeReportes {",
+      "nuevo": "inline std::string nombre_de_reporte(std::uint32_t numero) {\r\n  const std::string cifras = std::to_string(numero);\r\n  return \"R-\" + std::string(cifras.size() < 4 ? 4 - cifras.size() : 0, '0') + cifras;\r\n}\r\n\r\nstruct DirectorioEstadoDeReportes {"
+    }
+  ]
+}

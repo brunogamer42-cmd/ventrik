@@ -1,0 +1,53 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "El directorio tiene su buzon y atiende la consola en el hilo de red, una vez por vuelta.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=ReporteDePuntaAPunta,VueltaSinTrabajoNoVuelveEnseguida,DirectorioDuermeSinTrabajo' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/directory/directorio.h",
+      "viejo": "#include \"directory/base_directorio.h\"",
+      "nuevo": "#include \"directory/base_directorio.h\"\r\n#include \"directory/buzon.h\""
+    },
+    {
+      "archivo": "src/directory/directorio.h",
+      "viejo": "  const red::Despertador& despertador() const { return despertador_; }",
+      "nuevo": "  const red::Despertador& despertador() const { return despertador_; }\r\n  void poner_consola(std::shared_ptr<ColaDeConsola> consola) { consola_ = consola; }"
+    },
+    {
+      "archivo": "src/directory/directorio.h",
+      "viejo": "  TopesDeConsultas topes_de_consultas_;",
+      "nuevo": "  TopesDeConsultas topes_de_consultas_;\r\n  Buzon buzon_;"
+    },
+    {
+      "archivo": "src/directory/directorio.h",
+      "viejo": "  Resolutor resolutor_;\r\n};",
+      "nuevo": "  Resolutor resolutor_;\r\n  std::shared_ptr<ColaDeConsola> consola_;\r\n};"
+    },
+    {
+      "archivo": "src/directory/directorio.cpp",
+      "viejo": "      topes_de_consultas_(opciones_),",
+      "nuevo": "      topes_de_consultas_(opciones_),\r\n      buzon_(opciones_),"
+    },
+    {
+      "archivo": "src/directory/directorio.cpp",
+      "viejo": "      ahora_pared_ms(),\r\n      false\r\n  };",
+      "nuevo": "      ahora_pared_ms(),\r\n      false,\r\n      &buzon_\r\n  };"
+    },
+    {
+      "archivo": "src/directory/directorio_correr.cpp",
+      "viejo": "#include \"directory/directorio.h\"",
+      "nuevo": "#include \"directory/directorio.h\"\r\n#include \"relay/consola.h\""
+    },
+    {
+      "archivo": "src/directory/directorio_correr.cpp",
+      "viejo": "  guardar_nombres(ahora);\r\n}",
+      "nuevo": "  guardar_nombres(ahora);\r\n  if (consola_) {\r\n    atender_consola(*consola_, buzon_, base_, relay::escribir_linea);\r\n  }\r\n}"
+    }
+  ]
+}

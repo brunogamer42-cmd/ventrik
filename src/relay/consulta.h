@@ -67,6 +67,7 @@ class ConexionDeConsulta {
   bool huella_confirmada() const { return tls_ && tls_->huella_confirmada(); }
   Instante limite() const { return limite_; }
   void poner_limite(Instante limite) { limite_ = limite; }
+  void cambiar_maximo(std::size_t maximo) { ensamblador_.cambiar_maximo(maximo); }
   Instante ultimo_dato() const { return ultimo_dato_; }
   const red::Socket& socket() const { return socket_; }
   const red::Direccion& origen() const { return origen_; }

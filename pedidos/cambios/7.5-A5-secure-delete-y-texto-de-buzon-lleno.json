@@ -1,0 +1,23 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "La base borra de verdad lo que borra (secure_delete) y el registro del directorio nombra el evento buzon_lleno.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=SecureDeleteActivo,BaseDirectorioFuturaNoAbre' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/directory/base_directorio.cpp",
+      "viejo": "      !servidor::ejecutar(abierta, \"PRAGMA user_version=1\")) {",
+      "nuevo": "      !servidor::ejecutar(abierta, \"PRAGMA user_version=1\") ||\r\n      !servidor::ejecutar(abierta, \"PRAGMA secure_delete=ON\")) {"
+    },
+    {
+      "archivo": "src/directory/registro_directorio.cpp",
+      "viejo": "    case EventoDirectorio::cerrando: return Clave::directorio_evento_cerrando;",
+      "nuevo": "    case EventoDirectorio::cerrando: return Clave::directorio_evento_cerrando;\r\n    case EventoDirectorio::buzon_lleno: return Clave::directorio_evento_buzon_lleno;"
+    }
+  ]
+}

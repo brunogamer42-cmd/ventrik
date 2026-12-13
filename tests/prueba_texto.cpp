@@ -78,3 +78,8 @@ TEST_CASE("con_datos completa {1} a {9} y deja lo demás como está") {
   CHECK(con_datos("{1}", {"{2}", "b"}) == "{2}");
   CHECK(con_datos("", {}) == "");
 }
+
+TEST_CASE("Caracter cortado al final no se lee de mas") {
+  CHECK_FALSE(ventrik::solo_caracteres_visibles(std::string_view("a\xE2\x82", 3)));
+  CHECK_FALSE(ventrik::solo_caracteres_visibles(std::string_view("\xF0\x9F", 2)));
+}

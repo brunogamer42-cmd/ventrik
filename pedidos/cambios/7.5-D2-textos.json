@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Paso 7.5: textos de Reportar, el registro del programa y la consola del directorio, parte 2 en espanol.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=*extos*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "lang/es.txt",
+      "viejo": "reportar_despues_de_cierre = Ventrik no se cerró bien la última vez. Si contás qué estabas haciendo, ayuda mucho a arreglarlo.",
+      "nuevo": "reportar_despues_de_cierre = Ventrik no se cerró bien la última vez. Si contás qué estabas haciendo, ayuda mucho a arreglarlo.\r\nreportar_aviso_enviando = Enviando...\r\nreportar_aviso_enviado = Enviado. Tu reporte es el {1}.\r\nreportar_aviso_guardado = Quedó guardado en esta PC y se manda solo cuando el buzón ande.\r\nreportar_aviso_copiado = Copiado. Pegalo en un «issue» nuevo del repositorio de Ventrik en GitHub.\r\nreportar_aviso_vacio = Escribí algo antes de enviar.\r\nreportar_aviso_lleno = Había 20 reportes esperando: se descartó el más viejo.\r\nreportar_aviso_no_se_guardo = No se pudo guardar el reporte en esta PC. Probá con «Copiar para GitHub».\r\nreportar_previa_tipo = Tipo:\r\nreportar_previa_version = Versión:\r\nreportar_previa_moderna = moderna\r\nreportar_previa_clasica = clásica\r\nreportar_previa_windows = Windows:\r\nreportar_previa_procesador = Procesador:\r\nreportar_previa_memoria = Memoria: {1} MB\r\nreportar_previa_registro = Registro:\r\nreportar_previa_contacto = Contacto:\r\nreportar_previa_cierre = Después de un cierre inesperado.\r\nreportar_previa_sin_datos = Sin datos técnicos.\r\nreportar_mios_vacio = Todavía no mandaste ningún reporte.\r\nreportar_mios_consultando = Preguntando al buzón...\r\nreportar_mios_sin_respuesta = El buzón no contestó. Se muestra lo último que se supo.\r\nreportar_mios_esperando = Esperando envío\r\nreportar_estado_nuevo = Nuevo\r\nreportar_estado_visto = Visto\r\nreportar_estado_resuelto = Resuelto\r\nreportar_estado_desconocido = Sin novedades\r\nreportar_estado_rechazado = No se pudo enviar\r\nreportar_texto_haciendo = Qué estaba haciendo:\r\nreportar_texto_frecuencia = Cuántas veces pasa:\r\nreportar_github_titulo = Reporte de Ventrik {1}"
+    }
+  ]
+}

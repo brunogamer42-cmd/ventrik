@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Paso 7.5: textos de Reportar, el registro del programa y la consola del directorio, parte 1 en espanol.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=*extos*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "lang/es.txt",
+      "viejo": "inicio_reportar = Reportar",
+      "nuevo": "inicio_reportar = Reportar\r\ninicio_reporte_cierre = Ventrik no se cerró bien la última vez.\r\ninicio_reporte_reportarlo = Reportarlo\r\ninicio_reporte_ahora_no = Ahora no\r\nreportar_titulo = Ayudá a mejorar Ventrik\r\nreportar_mis_reportes = Mis reportes\r\nreportar_algo_anda_mal = Algo anda mal\r\nreportar_tengo_una_idea = Tengo una idea\r\nreportar_que_paso = ¿Qué pasó?\r\nreportar_que_paso_pista = Contalo con tus palabras: qué esperabas y qué hizo Ventrik.\r\nreportar_idea = ¿Qué se te ocurre?\r\nreportar_idea_pista = Contá la idea y para qué te serviría.\r\nreportar_haciendo = ¿Qué estabas haciendo?\r\nreportar_haciendo_pista = Por ejemplo: hablando en un canal o mandando un archivo\r\nreportar_frecuencia = ¿Cuántas veces pasa?\r\nreportar_frecuencia_siempre = Siempre\r\nreportar_frecuencia_a_veces = A veces\r\nreportar_frecuencia_una_vez = Una sola vez\r\nreportar_datos_tecnicos = Incluir datos técnicos\r\nreportar_datos_ayuda = Versión, Windows, procesador, memoria y lo último que anotó Ventrik. Sin nombres, IP, mensajes ni contraseñas.\r\nreportar_ver_que_se_envia = Ver exactamente qué se envía\r\nreportar_ocultar_que_se_envia = Ocultar lo que se envía\r\nreportar_contacto = Cómo responderte (opcional)\r\nreportar_contacto_pista = Un correo o un usuario de Discord\r\nreportar_contacto_ayuda = Solo lo ve quien hace Ventrik y se borra cuando el reporte se resuelve.\r\nreportar_copiar_github = Copiar para GitHub\r\nreportar_enviar = Enviar\r\nreportar_despues_de_cierre = Ventrik no se cerró bien la última vez. Si contás qué estabas haciendo, ayuda mucho a arreglarlo."
+    }
+  ]
+}

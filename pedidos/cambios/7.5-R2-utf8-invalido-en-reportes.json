@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "fuzz_reportes_programa: sacar_invisibles solo miraba que los bytes de continuación fueran 10xxxxxx y dejaba pasar UTF-8 inválido (mitades de pares UTF-16, códigos por encima de U+10FFFF, formas largas) al reporte que se manda; ahora cada carácter pasa por es_utf8_valido.",
+  "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=InvisiblesYDireccionSeSacan,CorteSinPartirLetras,TextoDelReporteLlevaHaciendoYFrecuencia,Utf8InvalidoSeSaca,ContactoConInvisiblesSeLimpia' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+  "cambios": [
+    {
+      "archivo": "src/client/reportes_texto.cpp",
+      "viejo": "#include \"common/textos.h\"\r\n",
+      "nuevo": "#include \"common/textos.h\"\r\n#include \"common/utf.h\"\r\n"
+    },
+    {
+      "archivo": "src/client/reportes_texto.cpp",
+      "viejo": "    if (!valido) {\r\n",
+      "nuevo": "    if (!valido || !es_utf8_valido(std::string_view(entrada.data() + i, longitud))) {\r\n"
+    }
+  ]
+}

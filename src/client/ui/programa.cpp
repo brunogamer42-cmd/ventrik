@@ -49,6 +49,7 @@ struct IUnknown;
 #include "client/mis_servidores.h"
 #include "client/lista_de_directorios.h"
 #include "client/probar_desde_internet.h"
+#include "client/ui/reportar.h"
 #include "common/protocol/lista_del_servidor.h"
 #include "client/motor_voz.h"
 #include "client/arranque.h"
@@ -223,6 +224,8 @@ class Programa {
   }
 
   ~Programa() {
+    reportar_.cerrar_bien();
+    reportar_.parar();
     mbedtls_platform_zeroize(pantalla_.contrasena.data(), pantalla_.contrasena.size());
     mbedtls_platform_zeroize(pantalla_.enlace.data(), pantalla_.enlace.size());
     mbedtls_platform_zeroize(&pantalla_.otro_enlace[0], pantalla_.otro_enlace.size());
@@ -277,6 +280,8 @@ class Programa {
                  "reinicios_fallidos,error_direct3d,aviso_de_sesion"
               << std::endl;
   }
+
+  void cerrar_bien() { reportar_.cerrar_bien(); }
 
   void cerrar() {
     prueba_red_.parar();
@@ -1955,7 +1960,7 @@ class Programa {
 
   bool atender() {
     avisado_ = false;
-    bool cambio = false;
+    bool cambio = reportar_.atender(cliente::ajuste_o(guardados_, cliente::Ajuste::directorio_oficial_local, 0) != 0);
     sonidos_.atender(Reloj::now());
     if (despues_del_cuadro_) {
       std::exchange(despues_del_cuadro_, nullptr)();
@@ -2230,6 +2235,11 @@ class Programa {
       }
       return;
     }
+    if (reportar_.abierta()) {
+      reportar_.dibujar();
+      return;
+    }
+    pantalla_.ofrecer_reporte = reportar_.ofrecer();
     pantalla_.relay_del_codigo = guardados_.relays.empty() ? std::string() : guardados_.relays.front().nombre;
     Pedido pedido = dibujar_inicio(pantalla_, guardados_);
     if (pedido.avisos) {
@@ -2241,6 +2251,12 @@ class Programa {
     }
     if (pedido.ajustes || pedido.copia) {
       abrir_ajustes();
+    }
+    if (pedido.reportar || pedido.reportar_cierre) {
+      reportar_.abrir(pantalla_.idioma, pedido.reportar_cierre, cliente::palabras_privadas(guardados_));
+    }
+    if (pedido.olvidar_cierre) {
+      reportar_.olvidar_el_cierre();
     }
     if (pedido.copia) {
       ajustes_.seccion = Seccion::seguridad;
@@ -3432,6 +3448,7 @@ class Programa {
   cliente::ExplorarPublicos publicos_{[this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};
   std::vector<protocolo::RelayConocido> directorios_;
   cliente::PruebaEnCurso prueba_red_{[this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};
+  ui::Reportar reportar_{carpeta_, [this] { PostMessageW(ventana_.hwnd(), kMensajeNovedades, 0, 0); }};
 };
 
 }
@@ -3463,7 +3480,10 @@ int abrir_programa(Idioma idioma, const std::wstring& titulo, int como_mostrar, 
   }
   ventana.al_recibir_enlace([&programa](std::string recibido) { programa.recibir_enlace(std::move(recibido)); });
   programa.recibir_enlace(std::move(enlace));
-  ventana.al_terminar_la_sesion([&programa] { programa.cerrar(); });
+  ventana.al_terminar_la_sesion([&programa] {
+    programa.cerrar_bien();
+    programa.cerrar();
+  });
   ventana.antes_de_salir([&programa] { return programa.puede_salir(); });
   const int salida = ventana.correr([&programa] { return programa.atender(); }, [&programa] { programa.cuadro(); });
   ventana.al_recibir_enlace({});

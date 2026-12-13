@@ -4,6 +4,7 @@
 #include "common/cifrado/tls.h"
 #include "common/red/red.h"
 #include "directory/base_directorio.h"
+#include "directory/buzon.h"
 #include "directory/comprobaciones.h"
 #include "directory/consultas_directorio.h"
 #include "directory/libro.h"
@@ -41,6 +42,7 @@ class Directorio {
   std::uint16_t puerto() const;
   const cifrado::Huella& huella() const { return identidad_.huella(); }
   const red::Despertador& despertador() const { return despertador_; }
+  void poner_consola(std::shared_ptr<ColaDeConsola> consola) { consola_ = consola; }
   const Libro& libro() const { return libro_; }
   std::size_t consultas() const { return consultas_.size(); }
   void correr(const std::atomic<bool>& seguir);
@@ -76,6 +78,7 @@ class Directorio {
   Libro libro_;
   TopesDeLista listas_;
   TopesDeConsultas topes_de_consultas_;
+  Buzon buzon_;
   relay::PruebasDePuerto pruebas_;
   Comprobaciones comprobaciones_;
   Redes buscar_redes_;
@@ -89,5 +92,6 @@ class Directorio {
   Instante guardar_desde_{};
   Instante limpiar_nombres_{};
   Resolutor resolutor_;
+  std::shared_ptr<ColaDeConsola> consola_;
 };
 }

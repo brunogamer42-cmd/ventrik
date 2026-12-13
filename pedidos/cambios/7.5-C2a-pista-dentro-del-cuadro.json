@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "La pista de «¿Qué pasó?» va dentro del cuadro, en letra chica, como pide el pedido C2: arriba del cuadro lo corría 8 puntos y el cuadro saltaba al escribir la primera letra.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=ReportarDibujaSinVentana,CambiarCampoCierraLaVistaPrevia,FormularioDeCopiaLosCampos' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/reportar.cpp",
+      "viejo": "  if (pantalla.que_paso[0] == '\\0') {\r\n    Clave pista = pantalla.tipo == protocolo::TipoDeReporte::tengo_una_idea ? Clave::reportar_idea_pista : Clave::reportar_que_paso_pista;\r\n    escribir(ImVec2(x, y), t(pista), color::apagado);\r\n    y += px(8);\r\n  }\r\n  ImGui::SetCursorScreenPos(ImVec2(x, y));\r\n  if (ImGui::InputTextMultiline(\"##que_paso\", pantalla.que_paso.data(), pantalla.que_paso.size(), ImVec2(ancho, px(120)))) pedido.cambio = true;\r\n",
+      "nuevo": "  ImGui::SetCursorScreenPos(ImVec2(x, y));\r\n  if (ImGui::InputTextMultiline(\"##que_paso\", pantalla.que_paso.data(), pantalla.que_paso.size(), ImVec2(ancho, px(120)))) pedido.cambio = true;\r\n  if (pantalla.que_paso[0] == '\\0') {\r\n    Clave pista = pantalla.tipo == protocolo::TipoDeReporte::tengo_una_idea ? Clave::reportar_idea_pista : Clave::reportar_que_paso_pista;\r\n    escribir(ImVec2(x + px(6), y + px(6)), t(pista), color::apagado, Letra::normal, medida::letra_chica);\r\n  }\r\n"
+    }
+  ]
+}

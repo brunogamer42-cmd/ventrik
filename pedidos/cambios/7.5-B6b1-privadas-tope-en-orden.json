@@ -1,0 +1,33 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Con mas de 256 palabras privadas se dejan de sumar en el orden del pedido (usuario y perfil primero) en vez de recortar despues de ordenar por largo.",
+ "cambios": [
+  {
+   "viejo": "namespace {\r\n\r\nstd::string a_minusculas_utf8",
+   "nuevo": "namespace {\r\n\r\nstruct Juntadas {\r\n  std::set<std::string> vistas;\r\n  std::vector<std::string> orden;\r\n  void insert(const std::string& palabra) {\r\n    if (orden.size() < kMaximoPalabrasPrivadas && vistas.insert(palabra).second) {\r\n      orden.push_back(palabra);\r\n    }\r\n  }\r\n};\r\n\r\nstd::string a_minusculas_utf8",
+   "archivo": "src/client/limpiar_registro_privadas.cpp"
+  },
+  {
+   "viejo": "  std::set<std::string> sin_repetir;",
+   "nuevo": "  Juntadas sin_repetir;",
+   "archivo": "src/client/limpiar_registro_privadas.cpp"
+  },
+  {
+   "viejo": "  result.assign(sin_repetir.begin(), sin_repetir.end());",
+   "nuevo": "  result = sin_repetir.orden;",
+   "archivo": "src/client/limpiar_registro_privadas.cpp"
+  },
+  {
+   "viejo": "  if (result.size() > kMaximoPalabrasPrivadas) {\r\n    result.resize(kMaximoPalabrasPrivadas);\r\n  }\r\n",
+   "nuevo": "",
+   "archivo": "src/client/limpiar_registro_privadas.cpp"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=PrivadasSinRepetidasNiVacias,PrivadasEnMinusculas,RutaDelUsuarioSeTapa,RegistroConTopeDeDoscientasLineas,RegistroConTopeDeBytes,RegistroNoNombraOtrosReportes,PrivadasUsuarioPrimeroAunqueSobren' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

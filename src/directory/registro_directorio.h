@@ -38,6 +38,7 @@ enum class EventoDirectorio {
   prueba_de_puerto,
   error_base,
   cerrando,
+  buzon_lleno,
   cantidad
 };
 

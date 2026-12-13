@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Partir limpiar_linea en tres archivos (no entraba en 150 lineas): se declaran las tres partes que la arman.",
+ "cambios": [
+  {
+   "archivo": "src/client/reportes.h",
+   "viejo": "std::string limpiar_linea(std::string_view linea, const std::vector<std::string>& privadas);",
+   "nuevo": "std::string limpiar_linea(std::string_view linea, const std::vector<std::string>& privadas);\r\nstd::string tapar_enlaces_y_correos(std::string_view texto);\r\nstd::string tapar_ipv6(std::string_view texto);\r\nstd::string tapar_ipv4(std::string_view texto);"
+  }
+ ],
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=CabeceraReportes' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ]
+}

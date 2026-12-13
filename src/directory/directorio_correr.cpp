@@ -1,4 +1,5 @@
 #include "directory/directorio.h"
+#include "relay/consola.h"
 
 #include <windows.h>
 
@@ -24,6 +25,9 @@ void Directorio::una_vuelta(std::chrono::milliseconds espera_maxima) {
   vencer(ahora);
   empezar_comprobaciones(ahora);
   guardar_nombres(ahora);
+  if (consola_) {
+    atender_consola(*consola_, buzon_, base_, relay::escribir_linea);
+  }
 }
 
 void Directorio::correr(const std::atomic<bool>& seguir) {

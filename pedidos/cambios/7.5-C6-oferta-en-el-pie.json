@@ -1,0 +1,28 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Inicio muestra, en el pie, la oferta de reportar después de un cierre que no fue normal; los botones no mandan nada, solo piden abrir la ventana o olvidar la oferta.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=OfertaEnInicio' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/inicio.cpp",
+      "viejo": "    pie();\r\n    avisos();",
+      "nuevo": "    pie();\r\n    oferta();\r\n    avisos();"
+    },
+    {
+      "archivo": "src/client/ui/inicio.cpp",
+      "viejo": "    if (!pantalla_.aviso.empty()) {\r\n      escribir_en(ancho_ - px(kMargen) - medir(pantalla_.aviso, Letra::normal, medida::letra_chica).x, medio,",
+      "nuevo": "    if (!pantalla_.aviso.empty() && !pantalla_.ofrecer_reporte) {\r\n      escribir_en(ancho_ - px(kMargen) - medir(pantalla_.aviso, Letra::normal, medida::letra_chica).x, medio,"
+    },
+    {
+      "archivo": "src/client/ui/inicio.cpp",
+      "viejo": "  void otro_enlace() {",
+      "nuevo": "  void oferta() {\r\n    if (!pantalla_.ofrecer_reporte) {\r\n      return;\r\n    }\r\n    const float alto_boton = px(26);\r\n    const float medio = alto_ - px(kAltoPie) / 2;\r\n    const float y = medio - alto_boton / 2;\r\n    const std::string_view reportarlo = t(Clave::inicio_reporte_reportarlo);\r\n    const std::string_view ahora_no = t(Clave::inicio_reporte_ahora_no);\r\n    const float ancho_si = ancho_boton(reportarlo, Estilo::biselado);\r\n    const float ancho_no = ancho_boton(ahora_no, Estilo::contorneado);\r\n    float x = ancho_ - px(kMargen) - ancho_si;\r\n    ImGui::SetCursorScreenPos(ImVec2(x, y));\r\n    pedido_.reportar_cierre = boton(\"##reportarlo\", reportarlo, Estilo::biselado, ImVec2(ancho_si, alto_boton));\r\n    x -= px(8) + ancho_no;\r\n    ImGui::SetCursorScreenPos(ImVec2(x, y));\r\n    pedido_.olvidar_cierre = boton(\"##ahora_no\", ahora_no, Estilo::contorneado, ImVec2(ancho_no, alto_boton));\r\n    const std::string_view cartel = t(Clave::inicio_reporte_cierre);\r\n    escribir_en(x - px(12) - medir(cartel, Letra::normal, medida::letra_chica).x, medio, cartel, color::amarillo,\r\n                Letra::normal, medida::letra_chica);\r\n  }\r\n\r\n  void otro_enlace() {"
+    }
+  ]
+}

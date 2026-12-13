@@ -3,6 +3,7 @@
 #include "common/cifrado/clave.h"
 #include "common/cifrado/inicio.h"
 #include "common/protocol/relay.h"
+#include "directory/buzon.h"
 
 namespace ventrik::directorio {
 namespace {
@@ -43,6 +44,7 @@ void atender(ConsultaDirectorio& consulta, const protocolo::Marco& marco, Contex
     desafio.dificultad = consulta.dificultad;
     consulta.conexion.mandar(desafio);
     consulta.conexion.poner_limite(ahora + contexto.opciones.plazo_de_tarea);
+    consulta.conexion.cambiar_maximo(protocolo::kMaximoBytesReporte);
     return;
   }
 
@@ -105,8 +107,16 @@ void atender(ConsultaDirectorio& consulta, const protocolo::Marco& marco, Contex
       }
       break;
     case protocolo::TipoMensaje::directorio_mandar_reporte:
+      if (!tomar_tarea(consulta, Tarea::reporte)) {
+        return;
+      }
+      mandar_reporte(consulta, marco, contexto, ahora);
+      break;
     case protocolo::TipoMensaje::directorio_consultar_reportes:
-      negar(consulta, tipo, Negativa{protocolo::MotivoDirectorio::no_permitido, 0});
+      if (!tomar_tarea(consulta, Tarea::estado)) {
+        return;
+      }
+      consultar_reportes(consulta, marco, contexto, ahora);
       break;
     default:
       consulta.conexion.cortar();

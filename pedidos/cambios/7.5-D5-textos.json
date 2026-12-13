@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Paso 7.5: textos de Reportar, el registro del programa y la consola del directorio, parte 2 en ingles.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=*extos*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "lang/en.txt",
+      "viejo": "reportar_despues_de_cierre = Ventrik did not close properly last time. Telling what you were doing helps a lot to fix it.",
+      "nuevo": "reportar_despues_de_cierre = Ventrik did not close properly last time. Telling what you were doing helps a lot to fix it.\r\nreportar_aviso_enviando = Sending...\r\nreportar_aviso_enviado = Sent. Your report is {1}.\r\nreportar_aviso_guardado = Saved on this PC. It will be sent on its own when the mailbox is back.\r\nreportar_aviso_copiado = Copied. Paste it into a new issue in the Ventrik repository on GitHub.\r\nreportar_aviso_vacio = Write something before sending.\r\nreportar_aviso_lleno = There were 20 reports waiting: the oldest one was discarded.\r\nreportar_aviso_no_se_guardo = The report could not be saved on this PC. Try \"Copy for GitHub\".\r\nreportar_previa_tipo = Type:\r\nreportar_previa_version = Version:\r\nreportar_previa_moderna = modern\r\nreportar_previa_clasica = classic\r\nreportar_previa_windows = Windows:\r\nreportar_previa_procesador = Processor:\r\nreportar_previa_memoria = Memory: {1} MB\r\nreportar_previa_registro = Log:\r\nreportar_previa_contacto = Contact:\r\nreportar_previa_cierre = After an unexpected close.\r\nreportar_previa_sin_datos = No technical details.\r\nreportar_mios_vacio = You have not sent any reports yet.\r\nreportar_mios_consultando = Asking the mailbox...\r\nreportar_mios_sin_respuesta = The mailbox did not answer. Showing the last known status.\r\nreportar_mios_esperando = Waiting to be sent\r\nreportar_estado_nuevo = New\r\nreportar_estado_visto = Seen\r\nreportar_estado_resuelto = Resolved\r\nreportar_estado_desconocido = No news\r\nreportar_estado_rechazado = Could not be sent\r\nreportar_texto_haciendo = What I was doing:\r\nreportar_texto_frecuencia = How often it happens:\r\nreportar_github_titulo = Ventrik report {1}"
+    }
+  ]
+}

@@ -29,6 +29,7 @@ Clave clave_de(EventoDirectorio evento) {
     case EventoDirectorio::prueba_de_puerto: return Clave::directorio_evento_prueba_de_puerto;
     case EventoDirectorio::error_base: return Clave::directorio_evento_error_base;
     case EventoDirectorio::cerrando: return Clave::directorio_evento_cerrando;
+    case EventoDirectorio::buzon_lleno: return Clave::directorio_evento_buzon_lleno;
     default: break;
   }
   return Clave::directorio_evento_cerrando;

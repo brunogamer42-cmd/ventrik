@@ -48,6 +48,11 @@ struct EstadoDeUnReporte {
   EstadoDeReporte estado = EstadoDeReporte::desconocido;
 };
 
+inline std::string nombre_de_reporte(std::uint32_t numero) {
+  const std::string cifras = std::to_string(numero);
+  return "R-" + std::string(cifras.size() < 4 ? 4 - cifras.size() : 0, '0') + cifras;
+}
+
 struct DirectorioEstadoDeReportes {
   static constexpr TipoMensaje kTipo = TipoMensaje::directorio_estado_de_reportes;
   std::vector<EstadoDeUnReporte> reportes;

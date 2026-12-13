@@ -1,0 +1,33 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Mis reportes como pide el pedido C3: la lista va centrada (x = origen.x + (ancho de pantalla - ancho) / 2) y cada fila baja px(32) una sola vez (bajaba dos).",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=MisReportesDibuja,MisReportesVolverYEscape' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/reportar_mios.cpp",
+      "viejo": "  ImGui::SetCursorScreenPos(origen);\r\n\r\n  float y = origen.y + px(20);\r\n",
+      "nuevo": "  const float x = origen.x + (pantalla_entera.x - ancho) / 2;\r\n  float y = origen.y + px(20);\r\n  ImGui::SetCursorScreenPos(ImVec2(x, y));\r\n"
+    },
+    {
+      "archivo": "src/client/ui/reportar_mios.cpp",
+      "viejo": "    ImGui::SetCursorScreenPos(ImVec2(origen.x, y));\r\n",
+      "nuevo": "    ImGui::SetCursorScreenPos(ImVec2(x, y));\r\n"
+    },
+    {
+      "archivo": "src/client/ui/reportar_mios.cpp",
+      "viejo": "      y += px(32);\r\n      const float x = origen.x;\r\n",
+      "nuevo": "      y += px(32);\r\n"
+    },
+    {
+      "archivo": "src/client/ui/reportar_mios.cpp",
+      "viejo": "      }\r\n\r\n      y += px(32);\r\n    }\r\n",
+      "nuevo": "      }\r\n    }\r\n"
+    }
+  ]
+}

@@ -26,6 +26,9 @@ bool cada_caracter(std::string_view texto, Revisar&& revisar) {
       largo = 2;
       valor = primero & 0x1Fu;
     }
+    if (largo > texto.size() - i) {
+      return false;
+    }
     for (std::size_t k = 1; k < largo; ++k) {
       valor = (valor << 6) | (static_cast<unsigned char>(texto[i + k]) & 0x3Fu);
     }

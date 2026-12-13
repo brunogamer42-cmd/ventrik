@@ -1,0 +1,28 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "El directorio manda los pedidos 118 y 120 al buzon, sube el tope del marco a 40960 bytes despues del saludo y corta si llega un reporte mas grande.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=ReporteSinBuzonEsNoPermitido,DosTareasEnUnaConexionCorta,ReporteMasGrandeQueElTopeCorta' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/directory/consultas_directorio.cpp",
+      "viejo": "#include \"common/protocol/relay.h\"",
+      "nuevo": "#include \"common/protocol/relay.h\"\r\n#include \"directory/buzon.h\""
+    },
+    {
+      "archivo": "src/directory/consultas_directorio.cpp",
+      "viejo": "    consulta.conexion.poner_limite(ahora + contexto.opciones.plazo_de_tarea);",
+      "nuevo": "    consulta.conexion.poner_limite(ahora + contexto.opciones.plazo_de_tarea);\r\n    consulta.conexion.cambiar_maximo(protocolo::kMaximoBytesReporte);"
+    },
+    {
+      "archivo": "src/directory/consultas_directorio.cpp",
+      "viejo": "    case protocolo::TipoMensaje::directorio_mandar_reporte:\r\n    case protocolo::TipoMensaje::directorio_consultar_reportes:\r\n      negar(consulta, tipo, Negativa{protocolo::MotivoDirectorio::no_permitido, 0});\r\n      break;",
+      "nuevo": "    case protocolo::TipoMensaje::directorio_mandar_reporte:\r\n      if (!tomar_tarea(consulta, Tarea::reporte)) {\r\n        return;\r\n      }\r\n      mandar_reporte(consulta, marco, contexto, ahora);\r\n      break;\r\n    case protocolo::TipoMensaje::directorio_consultar_reportes:\r\n      if (!tomar_tarea(consulta, Tarea::estado)) {\r\n        return;\r\n      }\r\n      consultar_reportes(consulta, marco, contexto, ahora);\r\n      break;"
+    }
+  ]
+}

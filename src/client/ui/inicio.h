@@ -66,6 +66,7 @@ struct PantallaInicio {
   std::vector<MiServidor> mis_servidores;
   DialogoDeServidor dialogo;
   std::optional<Contrasenas> contrasenas;
+  bool ofrecer_reporte = false;
 };
 
 enum class Accion {
@@ -90,6 +91,9 @@ struct Pedido {
   bool guardar = false;
   bool ajustes = false;
   bool copia = false;
+  bool reportar = false;
+  bool reportar_cierre = false;
+  bool olvidar_cierre = false;
 };
 
 Pedido dibujar_inicio(PantallaInicio& pantalla, const cliente::Guardados& guardados);

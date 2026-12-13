@@ -49,6 +49,7 @@ class Dibujo {
     ImGui::Dummy(ImVec2(1, 1));
     ImGui::EndChild();
     pie();
+    oferta();
     avisos();
     segundo_paso();
     otro_enlace();
@@ -90,16 +91,17 @@ class Dibujo {
       escribir_en(x + px(54), y + px(medida::alto_biselado) / 2, guardados_.nombre, color::texto, Letra::fuerte);
       x -= px(8);
     }
-    for (const auto& [clave, icono, etapa, id] :
-         {std::make_tuple(Clave::inicio_ajustes, Icono::ajustes, "", "##ajustes"),
-          std::make_tuple(Clave::inicio_reportar, Icono::reportar, "7", "##reportar")}) {
+    for (const auto& [clave, icono, id] :
+         {std::make_tuple(Clave::inicio_ajustes, Icono::ajustes, "##ajustes"),
+          std::make_tuple(Clave::inicio_reportar, Icono::reportar, "##reportar")}) {
       const float ancho = ancho_boton(t(clave), Estilo::biselado, icono);
       x -= ancho;
       ImGui::SetCursorScreenPos(ImVec2(x, y));
-      if (std::string_view(etapa).empty()) {
-        pedido_.ajustes = boton(id, t(clave), Estilo::biselado, ImVec2(ancho, px(medida::alto_biselado)), icono);
+      const bool apretado = boton(id, t(clave), Estilo::biselado, ImVec2(ancho, px(medida::alto_biselado)), icono);
+      if (clave == Clave::inicio_ajustes) {
+        pedido_.ajustes = apretado;
       } else {
-        boton_apagado(id, t(clave), Estilo::biselado, ImVec2(ancho, px(medida::alto_biselado)), icono, etapa);
+        pedido_.reportar = apretado;
       }
       x -= px(8);
     }
@@ -552,10 +554,32 @@ class Dibujo {
     const float medio = arriba + px(kAltoPie) / 2;
     const float x = escribir_en(px(kMargen), medio, version, color::apagado, Letra::normal, medida::letra_chica);
     escribir_en(x + px(20), medio, t(Clave::inicio_pie_modo), color::apagado, Letra::normal, medida::letra_chica);
-    if (!pantalla_.aviso.empty()) {
+    if (!pantalla_.aviso.empty() && !pantalla_.ofrecer_reporte) {
       escribir_en(ancho_ - px(kMargen) - medir(pantalla_.aviso, Letra::normal, medida::letra_chica).x, medio,
                   pantalla_.aviso, color::amarillo, Letra::normal, medida::letra_chica);
     }
+  }
+
+  void oferta() {
+    if (!pantalla_.ofrecer_reporte) {
+      return;
+    }
+    const float alto_boton = px(26);
+    const float medio = alto_ - px(kAltoPie) / 2;
+    const float y = medio - alto_boton / 2;
+    const std::string_view reportarlo = t(Clave::inicio_reporte_reportarlo);
+    const std::string_view ahora_no = t(Clave::inicio_reporte_ahora_no);
+    const float ancho_si = ancho_boton(reportarlo, Estilo::biselado);
+    const float ancho_no = ancho_boton(ahora_no, Estilo::contorneado);
+    float x = ancho_ - px(kMargen) - ancho_si;
+    ImGui::SetCursorScreenPos(ImVec2(x, y));
+    pedido_.reportar_cierre = boton("##reportarlo", reportarlo, Estilo::biselado, ImVec2(ancho_si, alto_boton));
+    x -= px(8) + ancho_no;
+    ImGui::SetCursorScreenPos(ImVec2(x, y));
+    pedido_.olvidar_cierre = boton("##ahora_no", ahora_no, Estilo::contorneado, ImVec2(ancho_no, alto_boton));
+    const std::string_view cartel = t(Clave::inicio_reporte_cierre);
+    escribir_en(x - px(12) - medir(cartel, Letra::normal, medida::letra_chica).x, medio, cartel, color::amarillo,
+                Letra::normal, medida::letra_chica);
   }
 
   void otro_enlace() {

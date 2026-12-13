@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Paso 7.5: textos de Reportar, el registro del programa y la consola del directorio, parte 1 en ingles.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=*extos*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "lang/en.txt",
+      "viejo": "inicio_reportar = Report",
+      "nuevo": "inicio_reportar = Report\r\ninicio_reporte_cierre = Ventrik did not close properly last time.\r\ninicio_reporte_reportarlo = Report it\r\ninicio_reporte_ahora_no = Not now\r\nreportar_titulo = Help improve Ventrik\r\nreportar_mis_reportes = My reports\r\nreportar_algo_anda_mal = Something is wrong\r\nreportar_tengo_una_idea = I have an idea\r\nreportar_que_paso = What happened?\r\nreportar_que_paso_pista = In your own words: what you expected and what Ventrik did.\r\nreportar_idea = What's your idea?\r\nreportar_idea_pista = Describe the idea and how it would help you.\r\nreportar_haciendo = What were you doing?\r\nreportar_haciendo_pista = For example: talking in a channel or sending a file\r\nreportar_frecuencia = How often does it happen?\r\nreportar_frecuencia_siempre = Always\r\nreportar_frecuencia_a_veces = Sometimes\r\nreportar_frecuencia_una_vez = Only once\r\nreportar_datos_tecnicos = Include technical details\r\nreportar_datos_ayuda = Version, Windows, processor, memory and the last things Ventrik noted. No names, IPs, messages or passwords.\r\nreportar_ver_que_se_envia = See exactly what is sent\r\nreportar_ocultar_que_se_envia = Hide what is sent\r\nreportar_contacto = How to reply to you (optional)\r\nreportar_contacto_pista = An email or a Discord username\r\nreportar_contacto_ayuda = Only the Ventrik maker sees it, and it is deleted when the report is resolved.\r\nreportar_copiar_github = Copy for GitHub\r\nreportar_enviar = Send\r\nreportar_despues_de_cierre = Ventrik did not close properly last time. Telling what you were doing helps a lot to fix it."
+    }
+  ]
+}

@@ -48,7 +48,8 @@ std::unique_ptr<BaseDirectorio> BaseDirectorio::abrir(const std::wstring& archiv
       sqlite3_db_config(abierta, SQLITE_DBCONFIG_ENABLE_TRIGGER, 0, static_cast<int*>(nullptr)) != SQLITE_OK ||
       sqlite3_db_config(abierta, SQLITE_DBCONFIG_ENABLE_VIEW, 0, static_cast<int*>(nullptr)) != SQLITE_OK ||
       guardada < 0 || guardada > kVersionBaseDirectorio || !servidor::ejecutar(abierta, kEsquema) ||
-      !servidor::ejecutar(abierta, "PRAGMA user_version=1")) {
+      !servidor::ejecutar(abierta, "PRAGMA user_version=1") ||
+      !servidor::ejecutar(abierta, "PRAGMA secure_delete=ON")) {
     return nullptr;
   }
   return base;

@@ -1,0 +1,13 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "fuzz_reportes_programa (AddressSanitizer, container-overflow): cada_caracter de common/texto.cpp suponía UTF-8 válido y con un carácter cortado al final leía más allá del texto; armar_reporte lo llama sobre los datos técnicos antes de validarlos. Ahora un carácter que no entra cuenta como no válido. Del lado del directorio no pasaba: el lector valida el UTF-8 antes.",
+  "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=Nombres que se aceptan,Nombres con trampas no se aceptan,Mensajes de chat,Caracter cortado al final no se lee de mas,Utf8InvalidoSeSaca,InvisiblesYDireccionSeSacan,ContactoConInvisiblesSeLimpia' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+  "cambios": [
+    {
+      "archivo": "src/common/texto.cpp",
+      "viejo": "    for (std::size_t k = 1; k < largo; ++k) {\r\n",
+      "nuevo": "    if (largo > texto.size() - i) {\r\n      return false;\r\n    }\r\n    for (std::size_t k = 1; k < largo; ++k) {\r\n"
+    }
+  ]
+}

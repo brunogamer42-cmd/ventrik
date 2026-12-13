@@ -25,6 +25,7 @@ Directorio::Directorio(cifrado::IdentidadServidor& identidad, OpcionesDirectorio
       libro_(opciones_, Reloj::now()),
       listas_(opciones_, Reloj::now()),
       topes_de_consultas_(opciones_),
+      buzon_(opciones_),
       pruebas_(opciones_.pruebas, Reloj::now()),
       comprobaciones_(identidad_.huella().bytes(), opciones_),
       buscar_redes_(std::move(redes)),
@@ -89,7 +90,8 @@ ContextoDirectorio Directorio::contexto(Instante ahora) {
       proteccion_,
       donde(ahora),
       ahora_pared_ms(),
-      false
+      false,
+      &buzon_
   };
 }
 

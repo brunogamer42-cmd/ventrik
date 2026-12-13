@@ -71,6 +71,11 @@ struct OpcionesDirectorio {
   std::size_t consultas_por_bloque = 16;
   std::size_t consultas_en_total = 256;
   std::size_t consultas_reservadas = 64;
+  std::size_t reportes_por_ip = 5;
+  std::size_t reportes_en_total = 60;
+  std::size_t consultas_de_reportes_por_ip = 30;
+  std::size_t consultas_de_reportes_en_total = 600;
+  std::chrono::minutes ventana_de_reportes{60};
   relay::OpcionesDePrueba pruebas;
   servidor::OpcionesProteccion proteccion = relay::proteccion_del_relay();
 };
