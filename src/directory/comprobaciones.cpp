@@ -17,6 +17,15 @@ constexpr std::chrono::seconds kVentanaDeCortes{60};
 Comprobaciones::Comprobaciones(const Huella& huella_del_directorio, const OpcionesDirectorio& opciones)
     : huella_(huella_del_directorio), opciones_(opciones) {}
 
+red::ClaveDeIp Comprobaciones::clave_de_destino(const red::Direccion& destino) {
+  red::ClaveDeIp clave = servidor::clave_de_tope(destino);
+  if (clave[10] == 0xFF && clave[11] == 0xFF && clave[12] == 127) {
+    clave[0] = static_cast<std::uint8_t>(destino.puerto >> 8);
+    clave[1] = static_cast<std::uint8_t>(destino.puerto & 0xFF);
+  }
+  return clave;
+}
+
 std::optional<Instante> Comprobaciones::espera_para(const red::Direccion& destino, const PorComprobar& pedido, Instante ahora) const {
   std::optional<Instante> resultado;
   auto proponer = [&resultado](Instante cuando) {
@@ -25,7 +34,7 @@ std::optional<Instante> Comprobaciones::espera_para(const red::Direccion& destin
     }
   };
 
-  const auto clave = servidor::clave_de_tope(destino);
+  const auto clave = clave_de_destino(destino);
   const auto it = destinos_.find(clave);
   if (it == destinos_.end()) {
     return std::nullopt;
@@ -34,7 +43,7 @@ std::optional<Instante> Comprobaciones::espera_para(const red::Direccion& destin
   std::size_t contador_abiertas = 0;
   std::optional<Instante> vence_minimo;
   for (const auto& e : en_curso_) {
-    if (servidor::clave_de_tope(e.destino) == clave) {
+    if (clave_de_destino(e.destino) == clave) {
       ++contador_abiertas;
       if (!vence_minimo.has_value() || e.vence < *vence_minimo) {
         vence_minimo = e.vence;
@@ -66,7 +75,7 @@ std::optional<Instante> Comprobaciones::espera_para(const red::Direccion& destin
       }
       std::optional<Instante> vence_minimo_relay;
       for (const auto& e : en_curso_) {
-        if (servidor::clave_de_tope(e.destino) == clave && e.pedido.por_relay && clase(e.pedido) == c) {
+        if (clave_de_destino(e.destino) == clave && e.pedido.por_relay && clase(e.pedido) == c) {
           if (!vence_minimo_relay.has_value() || e.vence < *vence_minimo_relay) {
             vence_minimo_relay = e.vence;
           }
@@ -102,7 +111,7 @@ bool Comprobaciones::empezar(const red::Direccion& destino, const PorComprobar& 
 
   nuevo.vence = ahora + opciones_.plazo_de_comprobacion;
 
-  auto& d = destinos_[servidor::clave_de_tope(destino)];
+  auto& d = destinos_[clave_de_destino(destino)];
   if (pedido.por_relay) {
     ++d.abiertas[clase(pedido)];
   }

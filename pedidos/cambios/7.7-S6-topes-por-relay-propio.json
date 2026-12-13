@@ -1,0 +1,48 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Prueba de estres del 7.7, fila 3: todos los relays propios se comprueban en 127.0.0.1 con otro puerto y los topes por destino de Comprobaciones se contaban por IP, asi que un relay propio mudo gastaba el cupo de los otros (0 comprobaciones de los sanos en 27 s). Para destinos 127.x la clave del tope lleva tambien el puerto: cada relay propio tiene su tope, como dice la invariante (por relay). Para cualquier otra IP no cambia nada.",
+  "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" --no-skip '-tc=RelaysPropiosEnOtroPuertoNoCompartenTope,UnaAbiertaPorClasePorRelay,UnaConexionPorSegundoPorDestino,CuatroALaVezPorDestino,ProximoPlazoEsElVenceMasCercano,PonerEnPideEscrituraAntesDeConectar,Comprobacion*,CorteDelRelaySeCuenta,PlazoDeDiezSegundos,RespuestaDeMasDe75Corta,TopeDeCortesPorRelay,CortesDeFalsasNoFrenanALasListadas,RelayPropioUnCortePorMinuto,estres: directorio varios relays y uno mudo no frenan las comprobaciones' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+  "cambios": [
+    {
+      "archivo": "src/directory/comprobaciones.h",
+      "viejo": "  static std::size_t clase(const PorComprobar& pedido)",
+      "nuevo": "  static red::ClaveDeIp clave_de_destino(const red::Direccion& destino);\r\n  static std::size_t clase(const PorComprobar& pedido)"
+    },
+    {
+      "archivo": "src/directory/comprobaciones.cpp",
+      "viejo": "    : huella_(huella_del_directorio), opciones_(opciones) {}\r\n",
+      "nuevo": "    : huella_(huella_del_directorio), opciones_(opciones) {}\r\n\r\nred::ClaveDeIp Comprobaciones::clave_de_destino(const red::Direccion& destino) {\r\n  red::ClaveDeIp clave = servidor::clave_de_tope(destino);\r\n  if (clave[10] == 0xFF && clave[11] == 0xFF && clave[12] == 127) {\r\n    clave[0] = static_cast<std::uint8_t>(destino.puerto >> 8);\r\n    clave[1] = static_cast<std::uint8_t>(destino.puerto & 0xFF);\r\n  }\r\n  return clave;\r\n}\r\n"
+    },
+    {
+      "archivo": "src/directory/comprobaciones.cpp",
+      "viejo": "  const auto clave = servidor::clave_de_tope(destino);",
+      "nuevo": "  const auto clave = clave_de_destino(destino);"
+    },
+    {
+      "archivo": "src/directory/comprobaciones.cpp",
+      "viejo": "    if (servidor::clave_de_tope(e.destino) == clave) {",
+      "nuevo": "    if (clave_de_destino(e.destino) == clave) {"
+    },
+    {
+      "archivo": "src/directory/comprobaciones.cpp",
+      "viejo": "        if (servidor::clave_de_tope(e.destino) == clave && e.pedido.por_relay",
+      "nuevo": "        if (clave_de_destino(e.destino) == clave && e.pedido.por_relay"
+    },
+    {
+      "archivo": "src/directory/comprobaciones.cpp",
+      "viejo": "  auto& d = destinos_[servidor::clave_de_tope(destino)];",
+      "nuevo": "  auto& d = destinos_[clave_de_destino(destino)];"
+    },
+    {
+      "archivo": "src/directory/comprobaciones_avanzar.cpp",
+      "viejo": "      if (servidor::clave_de_tope(cual.destino) == it->first) {",
+      "nuevo": "      if (clave_de_destino(cual.destino) == it->first) {"
+    },
+    {
+      "archivo": "src/directory/comprobaciones_avanzar.cpp",
+      "viejo": "  auto& destino = destinos_[servidor::clave_de_tope(cual.destino)];",
+      "nuevo": "  auto& destino = destinos_[clave_de_destino(cual.destino)];"
+    }
+  ]
+}

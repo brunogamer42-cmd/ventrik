@@ -114,14 +114,15 @@ Plegado plegar(std::string_view texto) {
           es_mitad(resultado.base[i + 1], 0xDC00u, 0xDFFFu)) {
         const wchar_t letra = matematica(punto(resultado.base[i], resultado.base[i + 1]));
         if (letra != L'\0') {
-          resultado.forma_de_letras.push_back(letra);
+          resultado.forma_de_letras.push_back(letra == L'0' ? L'O' : (letra == L'L' ? L'I' : letra));
         } else {
           resultado.forma_de_letras.push_back(resultado.base[i]);
           resultado.forma_de_letras.push_back(resultado.base[i + 1]);
         }
         i += 2;
       } else {
-        resultado.forma_de_letras.push_back(parecida(kLetrasParecidas, resultado.base[i]));
+        const wchar_t parecida_a = parecida(kLetrasParecidas, resultado.base[i]);
+        resultado.forma_de_letras.push_back(parecida_a == L'0' ? L'O' : (parecida_a == L'L' ? L'I' : parecida_a));
         ++i;
       }
     }
@@ -145,6 +146,17 @@ Parecido parecido(const Plegado& uno, const Plegado& otro) {
   if (uno.base == otro.base) return Parecido::iguales;
   if (uno.forma_de_letras == otro.forma_de_letras) return Parecido::imitacion;
   return Parecido::se_parece;
+}
+
+bool cero_disfrazado(std::wstring_view base) {
+  const auto es_numero = [](wchar_t letra) { return letra >= L'0' && letra <= L'9'; };
+  bool hay_cero = false;
+  for (std::size_t i = 0; i < base.size(); ++i) {
+    if (base[i] != L'0') continue;
+    if ((i > 0 && es_numero(base[i - 1])) || (i + 1 < base.size() && es_numero(base[i + 1]))) return false;
+    hay_cero = true;
+  }
+  return hay_cero;
 }
 
 bool mezcla_alfabetos(std::wstring_view texto) {

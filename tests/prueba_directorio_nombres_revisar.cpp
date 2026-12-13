@@ -69,9 +69,9 @@ TEST_CASE("NombreCirilicoNoLoDesplazaUnoLatino") {
 }
 
 TEST_CASE("NombreDeOtraHuellaSoloPorNumerosPasa") {
-  REQUIRE_FALSE(plegar("Sala de Brun0").forma_de_letras == plegar("Sala de Bruno").forma_de_letras);
-  auto base = base_con("Sala de Bruno", 1, kAhora);
-  CHECK(base->revisar_nombre("Sala de Brun0", huella(2), kAhora + 1000) == VeredictoDeNombre::libre);
+  REQUIRE_FALSE(plegar("Sala de Brun8").forma_de_letras == plegar("Sala de BrunB").forma_de_letras);
+  auto base = base_con("Sala de BrunB", 1, kAhora);
+  CHECK(base->revisar_nombre("Sala de Brun8", huella(2), kAhora + 1000) == VeredictoDeNombre::libre);
 }
 
 TEST_CASE("FormaVaciaEsLibre") {

@@ -564,6 +564,7 @@ add_executable(ventrik_pruebas
   tests/prueba_firewall_sin_udp.cpp
   tests/prueba_cab_opciones_directorio.cpp
   tests/prueba_cab_topes_directorio.cpp
+  tests/prueba_topes_directorio_falta.cpp
   tests/prueba_directorio_base_indice.cpp
   tests/prueba_plegado_alfabetos.cpp
   tests/prueba_directorio_opciones.cpp
@@ -573,10 +574,12 @@ add_executable(ventrik_pruebas
   tests/prueba_directorio_topes_lista.cpp
   tests/prueba_directorio_nombres_guardar.cpp
   tests/prueba_directorio_nombres_revisar.cpp
+  tests/prueba_directorio_nombres_cero.cpp
   tests/prueba_directorio_libro_caminos.cpp
   tests/prueba_cab_libro.cpp
   tests/prueba_directorio_libro.cpp
   tests/prueba_directorio_libro_anotar.cpp
+  tests/prueba_directorio_libro_reemplazo.cpp
   tests/prueba_directorio_libro_comprobar.cpp
   tests/prueba_directorio_libro_vencer.cpp
   tests/prueba_directorio_libro_foto.cpp
@@ -594,6 +597,8 @@ add_executable(ventrik_pruebas
   tests/prueba_cab_directorio_programa.cpp
   tests/prueba_directorio_programa.cpp
   tests/prueba_directorio_aceptar.cpp
+  tests/prueba_directorio_aceptar_ceder.cpp
+  tests/prueba_estres_directorio.cpp
   tests/prueba_directorio_vuelta.cpp
   tests/prueba_directorio_vuelta_comprobar.cpp
   tests/prueba_directorio_tareas.cpp

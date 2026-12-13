@@ -97,6 +97,13 @@ void Libro::sacar(std::map<Huella, Anotada>::iterator cual) {
     const auto it = propias_.find(clave);
     if (it != propias_.end() && it->second == cual->first) {
       propias_.erase(it);
+      for (const auto& [otra, ficha] : fichas_) {
+        if (otra != cual->first && ficha.propia && !ficha.por_relay && ficha.publica.directo &&
+            std::make_pair(red::clave_de_ip(*ficha.publica.directo), ficha.publica.directo->puerto) == clave) {
+          propias_[clave] = otra;
+          break;
+        }
+      }
     }
   }
   fichas_.erase(cual);

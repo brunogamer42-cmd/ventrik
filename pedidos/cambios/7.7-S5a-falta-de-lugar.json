@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.7 S5a: TopesDeConsultas::falta() dice que tope le falta a una conexion nueva sin cambiar nada.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_topes_directorio_falta.cpp,*prueba_cab_topes_directorio.cpp,*prueba_directorio_topes_lista.cpp,*prueba_directorio_aceptar.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/directory/topes_directorio.h",
+   "viejo": "class TopesDeConsultas {\r\n public:\r\n",
+   "nuevo": "enum class FaltaDeLugar : std::uint8_t { nada, ip, bloque, comunes, todas };\r\n\r\nclass TopesDeConsultas {\r\n public:\r\n"
+  },
+  {
+   "archivo": "src/directory/topes_directorio.h",
+   "viejo": "  std::optional<LugarDeConsulta> entrar(const red::Direccion& origen, bool tiene_ficha);\r\n",
+   "nuevo": "  std::optional<LugarDeConsulta> entrar(const red::Direccion& origen, bool tiene_ficha);\r\n  FaltaDeLugar falta(const red::Direccion& origen, bool tiene_ficha) const;\r\n"
+  },
+  {
+   "archivo": "src/directory/topes_lista.cpp",
+   "viejo": "void TopesDeConsultas::salir(const LugarDeConsulta& lugar) {\r\n",
+   "nuevo": "FaltaDeLugar TopesDeConsultas::falta(const red::Direccion& origen, bool tiene_ficha) const {\r\n  const auto it_ip = por_ip_.find(servidor::clave_de_tope(origen));\r\n  if (it_ip != por_ip_.end() && it_ip->second >= opciones_.consultas_por_ip) return FaltaDeLugar::ip;\r\n  const std::uint8_t bits = static_cast<std::uint8_t>(origen.familia == red::Familia::ipv4 ? 24 : 48);\r\n  const auto it_bloque = por_bloque_.find(relay::bloque_de(origen, bits));\r\n  if (it_bloque != por_bloque_.end() && it_bloque->second >= opciones_.consultas_por_bloque) return FaltaDeLugar::bloque;\r\n  const std::size_t reservadas_efectivas = std::min(opciones_.consultas_reservadas, opciones_.consultas_en_total);\r\n  if (comunes_ < opciones_.consultas_en_total - reservadas_efectivas) return FaltaDeLugar::nada;\r\n  if (!tiene_ficha) return FaltaDeLugar::comunes;\r\n  return reservadas_ < reservadas_efectivas ? FaltaDeLugar::nada : FaltaDeLugar::todas;\r\n}\r\n\r\nvoid TopesDeConsultas::salir(const LugarDeConsulta& lugar) {\r\n"
+  }
+ ]
+}

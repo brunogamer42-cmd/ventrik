@@ -96,10 +96,13 @@ struct LugarDeConsulta {
   bool reservada = false;
 };
 
+enum class FaltaDeLugar : std::uint8_t { nada, ip, bloque, comunes, todas };
+
 class TopesDeConsultas {
  public:
   explicit TopesDeConsultas(const OpcionesDirectorio& opciones);
   std::optional<LugarDeConsulta> entrar(const red::Direccion& origen, bool tiene_ficha);
+  FaltaDeLugar falta(const red::Direccion& origen, bool tiene_ficha) const;
   void salir(const LugarDeConsulta& lugar);
   bool empezar_lista();
   void terminar_lista();

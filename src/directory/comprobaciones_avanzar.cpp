@@ -98,7 +98,7 @@ std::vector<Comprobada> Comprobaciones::avanzar(const relay::Listos& listos, Ins
     const bool sin_proxima = !(ahora < destino.proxima_conexion);
     bool alguna_en_curso = false;
     for (const auto& cual : en_curso_) {
-      if (servidor::clave_de_tope(cual.destino) == it->first) {
+      if (clave_de_destino(cual.destino) == it->first) {
         alguna_en_curso = true;
         break;
       }
@@ -117,7 +117,7 @@ std::vector<Comprobada> Comprobaciones::avanzar(const relay::Listos& listos, Ins
 void Comprobaciones::terminar(EnCurso& cual, bool bien, Instante ahora, std::vector<Comprobada>& salida) {
   salida.push_back(Comprobada{cual.pedido.huella, bien, cual.pedido.vuelta});
 
-  auto& destino = destinos_[servidor::clave_de_tope(cual.destino)];
+  auto& destino = destinos_[clave_de_destino(cual.destino)];
 
   if (cual.pedido.por_relay) {
     const auto clase_actual = clase(cual.pedido);

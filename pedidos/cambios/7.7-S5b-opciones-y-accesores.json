@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.7 S5b: la opcion cede_sin_saludo (2 s), el accesor bytes_recibidos() de la conexion y la declaracion de Directorio::ceder_lugar.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_cab_opciones_directorio.cpp,*prueba_directorio_opciones.cpp,*prueba_cab_directorio_programa.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/directory/opciones_directorio.h",
+   "viejo": "  std::chrono::milliseconds tiempo_para_saludar{10000};\r\n",
+   "nuevo": "  std::chrono::milliseconds tiempo_para_saludar{10000};\r\n  std::chrono::milliseconds cede_sin_saludo{2000};\r\n"
+  },
+  {
+   "archivo": "src/relay/consulta.h",
+   "viejo": "  bool cortada() const { return cortar_; }\r\n",
+   "nuevo": "  bool cortada() const { return cortar_; }\r\n  std::size_t bytes_recibidos() const { return tls_ ? tls_->bytes_recibidos() : 0; }\r\n"
+  },
+  {
+   "archivo": "src/directory/directorio.h",
+   "viejo": "  void cerrar_consulta(std::size_t indice);\r\n",
+   "nuevo": "  void cerrar_consulta(std::size_t indice);\r\n  bool ceder_lugar(FaltaDeLugar falta, Instante ahora);\r\n"
+  }
+ ]
+}

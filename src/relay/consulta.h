@@ -75,6 +75,7 @@ class ConexionDeConsulta {
   void despedir() { despedir_ = true; }
   bool despedida() const { return despedir_; }
   bool cortada() const { return cortar_; }
+  std::size_t bytes_recibidos() const { return tls_ ? tls_->bytes_recibidos() : 0; }
   gsl::span<const std::uint8_t> por_enviar() const;
 
  private:

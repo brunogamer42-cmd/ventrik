@@ -1,0 +1,33 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.7 S4: el cero (U+0030 o matematico) se pliega como la letra O y cero_disfrazado dice si un nombre tiene ceros sueltos entre letras.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_plegado.cpp,*prueba_plegado_alfabetos.cpp,*prueba_cab_plegado*.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/common/plegado.h",
+   "viejo": "bool mezcla_alfabetos(std::wstring_view texto);\r\n}",
+   "nuevo": "bool mezcla_alfabetos(std::wstring_view texto);\r\nbool cero_disfrazado(std::wstring_view base);\r\n}"
+  },
+  {
+   "archivo": "src/common/plegado.cpp",
+   "viejo": "          resultado.forma_de_letras.push_back(letra);\r\n",
+   "nuevo": "          resultado.forma_de_letras.push_back(letra == L'0' ? L'O' : letra);\r\n"
+  },
+  {
+   "archivo": "src/common/plegado.cpp",
+   "viejo": "        resultado.forma_de_letras.push_back(parecida(kLetrasParecidas, resultado.base[i]));\r\n",
+   "nuevo": "        const wchar_t parecida_a = parecida(kLetrasParecidas, resultado.base[i]);\r\n        resultado.forma_de_letras.push_back(parecida_a == L'0' ? L'O' : parecida_a);\r\n"
+  },
+  {
+   "archivo": "src/common/plegado.cpp",
+   "viejo": "bool mezcla_alfabetos(std::wstring_view texto) {\r\n",
+   "nuevo": "bool cero_disfrazado(std::wstring_view base) {\r\n  const auto es_numero = [](wchar_t letra) { return letra >= L'0' && letra <= L'9'; };\r\n  bool hay_cero = false;\r\n  for (std::size_t i = 0; i < base.size(); ++i) {\r\n    if (base[i] != L'0') continue;\r\n    if ((i > 0 && es_numero(base[i - 1])) || (i + 1 < base.size() && es_numero(base[i + 1]))) return false;\r\n    hay_cero = true;\r\n  }\r\n  return hay_cero;\r\n}\r\n\r\nbool mezcla_alfabetos(std::wstring_view texto) {\r\n"
+  }
+ ]
+}

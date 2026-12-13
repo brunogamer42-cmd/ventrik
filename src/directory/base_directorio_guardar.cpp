@@ -52,9 +52,10 @@ bool BaseDirectorio::anotar_nombres(gsl::span<const NombreConocido> nombres, std
 
         bool es_viejo = (ahora_ms > static_cast<std::uint64_t>(visto)) &&
                         (ahora_ms - static_cast<std::uint64_t>(visto) > kMsNombreConocido);
-        bool guardado_mezcla = mezcla_alfabetos(plegar(nombre_guardado).base);
-        bool nuevo_mezcla = mezcla_alfabetos(plegar(nombre_info.nombre).base);
-        bool nuevo_gana = guardado_mezcla && !nuevo_mezcla;
+        const std::wstring base_guardada = plegar(nombre_guardado).base;
+        const std::wstring base_nueva = plegar(nombre_info.nombre).base;
+        bool nuevo_gana = (mezcla_alfabetos(base_guardada) && !mezcla_alfabetos(base_nueva)) ||
+                          (cero_disfrazado(base_guardada) && !cero_disfrazado(base_nueva));
 
         if (!misma_huella(huella_guardada, nombre_info.huella) && !es_viejo && !nuevo_gana) {
           ignorar = true;

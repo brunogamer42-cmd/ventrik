@@ -66,6 +66,7 @@ struct OpcionesDirectorio {
   std::size_t nombres_por_guardar = 2000;
   std::chrono::seconds entre_redes{60};
   std::chrono::milliseconds tiempo_para_saludar{10000};
+  std::chrono::milliseconds cede_sin_saludo{2000};
   std::chrono::seconds plazo_de_tarea{60};
   std::size_t consultas_por_ip = 4;
   std::size_t consultas_por_bloque = 16;

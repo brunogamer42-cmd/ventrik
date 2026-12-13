@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Prueba de estres del 7.7, fila 4: el diseno pide que ele por i sea imitacion, pero el cambio de L por I se hacia solo en forma y la base busca la imitacion por forma_de_letras, asi que «Sala Oflcial» pasaba como nombre libre. Ahora la L va a I tambien en forma_de_letras (letra comun y letra matematica). El testigo «Sala Oficia1» sigue dando se_parece.",
+  "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" --no-skip '-tc=Plegado*,*Nombre*,*Cero*,*Imita*,LaOLetra*,OtrosNumeros*,estres: directorio nombres imitados no tapan al original' '-tce=estres: relay*,estres: directorio nombres nuevos*,estres: directorio pruebas de puerto*' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+  "cambios": [
+    {
+      "archivo": "src/common/plegado.cpp",
+      "viejo": "resultado.forma_de_letras.push_back(letra == L'0' ? L'O' : letra);",
+      "nuevo": "resultado.forma_de_letras.push_back(letra == L'0' ? L'O' : (letra == L'L' ? L'I' : letra));"
+    },
+    {
+      "archivo": "src/common/plegado.cpp",
+      "viejo": "resultado.forma_de_letras.push_back(parecida_a == L'0' ? L'O' : parecida_a);",
+      "nuevo": "resultado.forma_de_letras.push_back(parecida_a == L'0' ? L'O' : (parecida_a == L'L' ? L'I' : parecida_a));"
+    }
+  ]
+}

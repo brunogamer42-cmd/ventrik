@@ -189,10 +189,13 @@ TEST_CASE("MismaPcMismoPuertoReemplaza") {
   const auto* ok = anotado(segunda);
   REQUIRE(ok != nullptr);
   CHECK(ok->estado == EstadoDeAnotacion::pendiente);
-  CHECK(banco.libro.cuantas() == 1);
-  CHECK(banco.libro.llenado().pendientes == 1);
-  CHECK(banco.libro.buscar(huella(1)) == nullptr);
+  CHECK(banco.libro.cuantas() == 2);
+  CHECK(banco.libro.llenado().pendientes == 2);
+  CHECK(banco.libro.buscar(huella(1)) != nullptr);
   CHECK(banco.libro.buscar(huella(2)) != nullptr);
+  banco.libro.comprobada(huella(2), true, en(6));
+  CHECK(banco.libro.buscar(huella(1)) == nullptr);
+  CHECK(banco.libro.cuantas() == 1);
 }
 
 TEST_CASE("NegativaDeLaEleccionSeContesta") {

@@ -40,10 +40,6 @@ Respuesta Libro::anotar(const protocolo::DirectorioAnotar& pedido, const Huella&
         if (servidor::clave_de_tope(origen) != servidor::clave_de_tope(existente->origen)) {
           return negar(protocolo::MotivoDirectorio::no_permitido, 600);
         }
-        auto it_ficha = fichas_.find(it->second);
-        if (it_ficha != fichas_.end()) {
-          sacar(it_ficha);
-        }
       }
     }
   }
@@ -124,7 +120,18 @@ Respuesta Libro::anotar(const protocolo::DirectorioAnotar& pedido, const Huella&
     sacar(it_existente);
   }
 
-  if (auto neg = topes_.admitir(lugar, llenado_, bytes, ahora)) {
+  auto para_admitir = llenado_;
+  if (eleccion.propia && eleccion.directo) {
+    const auto previa = propias_.find({red::clave_de_ip(*eleccion.directo), eleccion.directo->puerto});
+    if (previa != propias_.end() && previa->second != huella) {
+      const Anotada* otra = buscar(previa->second);
+      if (otra != nullptr && otra->ya_paso) {
+        --para_admitir.fichas;
+        para_admitir.bytes -= otra->bytes;
+      }
+    }
+  }
+  if (auto neg = topes_.admitir(lugar, para_admitir, bytes, ahora)) {
     return negar(neg->motivo, neg->segundos);
   }
 
@@ -150,7 +157,11 @@ Respuesta Libro::anotar(const protocolo::DirectorioAnotar& pedido, const Huella&
   poner_plazos(huella, nueva);
 
   if (eleccion.propia && eleccion.directo) {
-    propias_[{red::clave_de_ip(*eleccion.directo), eleccion.directo->puerto}] = huella;
+    const auto clave_nueva = std::make_pair(red::clave_de_ip(*eleccion.directo), eleccion.directo->puerto);
+    const auto previa = propias_.find(clave_nueva);
+    if (previa == propias_.end() || fichas_.find(previa->second) == fichas_.end()) {
+      propias_[clave_nueva] = huella;
+    }
   }
 
   return protocolo::DirectorioAnotado{

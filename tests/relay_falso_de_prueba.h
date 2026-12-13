@@ -32,7 +32,10 @@ using ventrik::cifrado::Huella;
 
 class RelayFalsoDeComprobacion {
  public:
-  RelayFalsoDeComprobacion() : escucha_(ventrik::red::escuchar(ventrik::red::Direccion{0x7F000001, 0})) {
+  explicit RelayFalsoDeComprobacion(int numero_de_huella = 77, bool mudo = false)
+      : numero_de_huella_(numero_de_huella),
+        mudo_(mudo),
+        escucha_(ventrik::red::escuchar(ventrik::red::Direccion{0x7F000001, 0})) {
     REQUIRE(escucha_.valido());
     const auto local = ventrik::red::direccion_local(escucha_);
     REQUIRE(local.has_value());
@@ -47,7 +50,7 @@ class RelayFalsoDeComprobacion {
   RelayFalsoDeComprobacion& operator=(const RelayFalsoDeComprobacion&) = delete;
 
   std::uint16_t puerto() const { return puerto_; }
-  Huella::Bytes huella() const { return caminos_de_prueba::huella_de(77); }
+  Huella::Bytes huella() const { return caminos_de_prueba::huella_de(static_cast<std::uint8_t>(numero_de_huella_)); }
   std::size_t comprobaciones() const { return comprobaciones_; }
 
   void conocer(const Huella::Bytes& huella_del_servidor, std::shared_ptr<const Clave> clave) {
@@ -136,12 +139,17 @@ class RelayFalsoDeComprobacion {
       ventrik::red::esperar(escucha_, true, false, std::chrono::milliseconds(20));
       bool fallo = false;
       auto llegada = ventrik::red::aceptar(escucha_, fallo);
-      if (llegada) {
+      if (llegada && mudo_) {
+        callados_.push_back(std::move(llegada->first));
+      } else if (llegada) {
         atender(llegada->first);
       }
     }
   }
 
+  int numero_de_huella_;
+  bool mudo_;
+  std::vector<ventrik::red::Socket> callados_;
   ventrik::red::Socket escucha_;
   std::uint16_t puerto_ = 0;
   std::mutex candado_;

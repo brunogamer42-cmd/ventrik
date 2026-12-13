@@ -96,6 +96,18 @@ std::optional<LugarDeConsulta> TopesDeConsultas::entrar(const red::Direccion& or
   return LugarDeConsulta{ip, bloque, reservada};
 }
 
+FaltaDeLugar TopesDeConsultas::falta(const red::Direccion& origen, bool tiene_ficha) const {
+  const auto it_ip = por_ip_.find(servidor::clave_de_tope(origen));
+  if (it_ip != por_ip_.end() && it_ip->second >= opciones_.consultas_por_ip) return FaltaDeLugar::ip;
+  const std::uint8_t bits = static_cast<std::uint8_t>(origen.familia == red::Familia::ipv4 ? 24 : 48);
+  const auto it_bloque = por_bloque_.find(relay::bloque_de(origen, bits));
+  if (it_bloque != por_bloque_.end() && it_bloque->second >= opciones_.consultas_por_bloque) return FaltaDeLugar::bloque;
+  const std::size_t reservadas_efectivas = std::min(opciones_.consultas_reservadas, opciones_.consultas_en_total);
+  if (comunes_ < opciones_.consultas_en_total - reservadas_efectivas) return FaltaDeLugar::nada;
+  if (!tiene_ficha) return FaltaDeLugar::comunes;
+  return reservadas_ < reservadas_efectivas ? FaltaDeLugar::nada : FaltaDeLugar::todas;
+}
+
 void TopesDeConsultas::salir(const LugarDeConsulta& lugar) {
   auto it_ip = por_ip_.find(lugar.ip);
   if (it_ip != por_ip_.end()) {

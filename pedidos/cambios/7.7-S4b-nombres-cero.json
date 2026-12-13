@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.7 S4: revisar_nombre y guardar_nombres dejan que la O letra le gane al cero disfrazado, y nada mas.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_directorio_nombres_cero.cpp,*prueba_directorio_nombres_revisar.cpp,*prueba_directorio_nombres_guardar.cpp,*prueba_plegado*.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/directory/base_directorio_nombres.cpp",
+   "viejo": "  if (mezcla_alfabetos(plegado_guardado.base) && !mezcla_alfabetos(plegado_entrante.base)) {\r\n",
+   "nuevo": "  if ((mezcla_alfabetos(plegado_guardado.base) && !mezcla_alfabetos(plegado_entrante.base)) ||\r\n      (cero_disfrazado(plegado_guardado.base) && !cero_disfrazado(plegado_entrante.base))) {\r\n"
+  },
+  {
+   "archivo": "src/directory/base_directorio_guardar.cpp",
+   "viejo": "        bool guardado_mezcla = mezcla_alfabetos(plegar(nombre_guardado).base);\r\n        bool nuevo_mezcla = mezcla_alfabetos(plegar(nombre_info.nombre).base);\r\n        bool nuevo_gana = guardado_mezcla && !nuevo_mezcla;\r\n",
+   "nuevo": "        const std::wstring base_guardada = plegar(nombre_guardado).base;\r\n        const std::wstring base_nueva = plegar(nombre_info.nombre).base;\r\n        bool nuevo_gana = (mezcla_alfabetos(base_guardada) && !mezcla_alfabetos(base_nueva)) ||\r\n                          (cero_disfrazado(base_guardada) && !cero_disfrazado(base_nueva));\r\n"
+  }
+ ]
+}

@@ -41,7 +41,8 @@ VeredictoDeNombre BaseDirectorio::revisar_nombre(std::string_view nombre, const 
   }
 
   const Plegado plegado_guardado = plegar(nombre_guardado);
-  if (mezcla_alfabetos(plegado_guardado.base) && !mezcla_alfabetos(plegado_entrante.base)) {
+  if ((mezcla_alfabetos(plegado_guardado.base) && !mezcla_alfabetos(plegado_entrante.base)) ||
+      (cero_disfrazado(plegado_guardado.base) && !cero_disfrazado(plegado_entrante.base))) {
     return VeredictoDeNombre::gana_al_imitador;
   }
 

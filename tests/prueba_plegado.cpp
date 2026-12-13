@@ -56,7 +56,8 @@ TEST_CASE("PlegadoLetrasMatematicasSonImitacion") {
 }
 
 TEST_CASE("PlegadoNumerosPorLetrasSeParecen") {
-  CHECK(entre("Sala de Brun0", "Sala de Bruno") == Parecido::se_parece);
+  CHECK(entre("Sala de Brun0", "Sala de Bruno") == Parecido::imitacion);
+  CHECK(entre("Sala de Brun8", "Sala de BrunB") == Parecido::se_parece);
   CHECK(entre("B4SE", "Base") == Parecido::se_parece);
   CHECK(entre("T3AM", "Team") == Parecido::se_parece);
 }
@@ -67,9 +68,9 @@ TEST_CASE("PlegadoTeam5YTeamsSeParecenSinSerImitacion") {
   CHECK(entre("Team 5", "Teams") != Parecido::imitacion);
 }
 
-TEST_CASE("PlegadoClanYCianSeParecen") {
-  CHECK(entre("Clan", "Cian") == Parecido::se_parece);
-  CHECK(entre("CIAN", "clan") == Parecido::se_parece);
+TEST_CASE("PlegadoClanYCianSonImitacion") {
+  CHECK(entre("Clan", "Cian") == Parecido::imitacion);
+  CHECK(entre("CIAN", "clan") == Parecido::imitacion);
 }
 
 TEST_CASE("PlegadoAnchoCompletoSonIguales") {
@@ -136,4 +137,9 @@ TEST_CASE("PlegadoMinusculasParecidas") {
   CHECK(plegar("Bru\xCE\xB7" "o").forma == L"BRUNO");
   CHECK(entre("Bruno", "Bruna") == Parecido::distintos);
   CHECK(entre("\xCE\x97" "ola", "Hola") == Parecido::imitacion);
+}
+
+TEST_CASE("PlegadoElePorIEsImitacion") {
+  CHECK(entre("Sala Oflcial", "Sala Oficial") == Parecido::imitacion);
+  CHECK(entre("Sala Oficia1", "Sala Oficial") == Parecido::se_parece);
 }

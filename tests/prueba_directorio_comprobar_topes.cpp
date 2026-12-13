@@ -119,3 +119,17 @@ TEST_CASE("PonerEnPideEscrituraAntesDeConectar") {
   CHECK(listos.lectura.fd_count == 1);
   CHECK(listos.escritura.fd_count == 1);
 }
+
+TEST_CASE("RelaysPropiosEnOtroPuertoNoCompartenTope") {
+  Escucha mudo;
+  Escucha sano;
+  OpcionesDirectorio opciones;
+  Comprobaciones comprobaciones(huella_de(1), opciones);
+  const Instante ahora = Reloj::now();
+  REQUIRE(comprobaciones.empezar(mudo.destino, pedido_de(10, mudo.destino, true, false), ahora));
+  CHECK(comprobaciones.espera_para(mudo.destino, pedido_de(11, mudo.destino, true, false), ahora).has_value());
+  const auto del_sano = pedido_de(12, sano.destino, true, false);
+  CHECK_FALSE(comprobaciones.espera_para(sano.destino, del_sano, ahora).has_value());
+  REQUIRE(comprobaciones.empezar(sano.destino, del_sano, ahora));
+  CHECK(comprobaciones.cuantas() == 2);
+}

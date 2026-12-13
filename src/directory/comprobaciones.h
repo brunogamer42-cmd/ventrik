@@ -48,6 +48,7 @@ class Comprobaciones {
     std::array<std::vector<Instante>, 2> cortes;
     Instante proxima_conexion{};
   };
+  static red::ClaveDeIp clave_de_destino(const red::Direccion& destino);
   static std::size_t clase(const PorComprobar& pedido) { return pedido.ya_paso ? std::size_t{1} : std::size_t{0}; }
   void terminar(EnCurso& cual, bool bien, Instante ahora, std::vector<Comprobada>& salida);
 

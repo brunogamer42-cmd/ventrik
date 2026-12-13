@@ -64,6 +64,22 @@ TrasComprobar Libro::comprobada_de(const Huella& huella, bool bien, Instante aho
   if (bien) {
     a.fallas = 0;
     if (!a.ya_paso) {
+      if (a.propia && a.publica.directo && !a.por_relay) {
+        const auto clave = std::make_pair(red::clave_de_ip(*a.publica.directo), a.publica.directo->puerto);
+        const auto previa = propias_.find(clave);
+        if (previa != propias_.end() && previa->second != huella) {
+          const auto otra = fichas_.find(previa->second);
+          if (otra != fichas_.end()) {
+            if (servidor::clave_de_tope(otra->second.origen) != servidor::clave_de_tope(a.origen)) {
+              sacar(ficha);
+              resultado.estado = TrasComprobar::Estado::sacada;
+              return resultado;
+            }
+            sacar(otra);
+          }
+        }
+        propias_[clave] = huella;
+      }
       sumar_llenado(a, false);
       a.ya_paso = true;
       sumar_llenado(a, true);

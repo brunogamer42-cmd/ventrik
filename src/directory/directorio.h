@@ -64,6 +64,7 @@ class Directorio {
   DondeEstoy donde(Instante ahora);
   ContextoDirectorio contexto(Instante ahora);
   void cerrar_consulta(std::size_t indice);
+  bool ceder_lugar(FaltaDeLugar falta, Instante ahora);
 
   cifrado::IdentidadServidor& identidad_;
   OpcionesDirectorio opciones_;

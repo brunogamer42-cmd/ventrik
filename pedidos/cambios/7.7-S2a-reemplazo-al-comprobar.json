@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.7 S2a: al pasar la comprobacion una ficha propia reemplaza a la anterior de la misma casa y sacar() reapunta propias_.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_directorio_libro_comprobar.cpp,*prueba_directorio_libro_caminos.cpp,*prueba_directorio_libro_vencer.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/directory/libro_comprobar.cpp",
+   "viejo": "    if (!a.ya_paso) {\r\n      sumar_llenado(a, false);\r\n",
+   "nuevo": "    if (!a.ya_paso) {\r\n      if (a.propia && a.publica.directo && !a.por_relay) {\r\n        const auto clave = std::make_pair(red::clave_de_ip(*a.publica.directo), a.publica.directo->puerto);\r\n        const auto previa = propias_.find(clave);\r\n        if (previa != propias_.end() && previa->second != huella) {\r\n          const auto otra = fichas_.find(previa->second);\r\n          if (otra != fichas_.end()) {\r\n            if (servidor::clave_de_tope(otra->second.origen) != servidor::clave_de_tope(a.origen)) {\r\n              sacar(ficha);\r\n              resultado.estado = TrasComprobar::Estado::sacada;\r\n              return resultado;\r\n            }\r\n            sacar(otra);\r\n          }\r\n        }\r\n        propias_[clave] = huella;\r\n      }\r\n      sumar_llenado(a, false);\r\n"
+  },
+  {
+   "archivo": "src/directory/libro.cpp",
+   "viejo": "    if (it != propias_.end() && it->second == cual->first) {\r\n      propias_.erase(it);\r\n    }\r\n",
+   "nuevo": "    if (it != propias_.end() && it->second == cual->first) {\r\n      propias_.erase(it);\r\n      for (const auto& [otra, ficha] : fichas_) {\r\n        if (otra != cual->first && ficha.propia && !ficha.por_relay && ficha.publica.directo &&\r\n            std::make_pair(red::clave_de_ip(*ficha.publica.directo), ficha.publica.directo->puerto) == clave) {\r\n          propias_[clave] = otra;\r\n          break;\r\n        }\r\n      }\r\n    }\r\n"
+  }
+ ]
+}

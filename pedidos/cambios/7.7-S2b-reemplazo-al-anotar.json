@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.7 S2b: anotar ya no saca la ficha listada antes de comprobar la nueva; el reemplazo cabe con el directorio lleno.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_directorio_libro*.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/directory/libro_anotar.cpp",
+   "viejo": "        if (servidor::clave_de_tope(origen) != servidor::clave_de_tope(existente->origen)) {\r\n          return negar(protocolo::MotivoDirectorio::no_permitido, 600);\r\n        }\r\n        auto it_ficha = fichas_.find(it->second);\r\n        if (it_ficha != fichas_.end()) {\r\n          sacar(it_ficha);\r\n        }\r\n",
+   "nuevo": "        if (servidor::clave_de_tope(origen) != servidor::clave_de_tope(existente->origen)) {\r\n          return negar(protocolo::MotivoDirectorio::no_permitido, 600);\r\n        }\r\n"
+  },
+  {
+   "archivo": "src/directory/libro_anotar.cpp",
+   "viejo": "  if (auto neg = topes_.admitir(lugar, llenado_, bytes, ahora)) {\r\n",
+   "nuevo": "  auto para_admitir = llenado_;\r\n  if (eleccion.propia && eleccion.directo) {\r\n    const auto previa = propias_.find({red::clave_de_ip(*eleccion.directo), eleccion.directo->puerto});\r\n    if (previa != propias_.end() && previa->second != huella) {\r\n      const Anotada* otra = buscar(previa->second);\r\n      if (otra != nullptr && otra->ya_paso) {\r\n        --para_admitir.fichas;\r\n        para_admitir.bytes -= otra->bytes;\r\n      }\r\n    }\r\n  }\r\n  if (auto neg = topes_.admitir(lugar, para_admitir, bytes, ahora)) {\r\n"
+  },
+  {
+   "archivo": "src/directory/libro_anotar.cpp",
+   "viejo": "    propias_[{red::clave_de_ip(*eleccion.directo), eleccion.directo->puerto}] = huella;\r\n",
+   "nuevo": "    const auto clave_nueva = std::make_pair(red::clave_de_ip(*eleccion.directo), eleccion.directo->puerto);\r\n    const auto previa = propias_.find(clave_nueva);\r\n    if (previa == propias_.end() || fichas_.find(previa->second) == fichas_.end()) {\r\n      propias_[clave_nueva] = huella;\r\n    }\r\n"
+  }
+ ]
+}
