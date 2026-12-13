@@ -1,0 +1,38 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.4: Ajustes -> Red dibuja la seccion Directorios en lugar del chip PRONTO.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_pantallas_ajustes_directorios.cpp,*prueba_pantallas_red.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/client/ui/ajustes.cpp",
+   "viejo": "    const bool confirmando = pantalla_.relay_por_confirmar.has_value();",
+   "nuevo": "    const bool confirmando = pantalla_.relay_por_confirmar.has_value() || pantalla_.directorios.por_confirmar.has_value();"
+  },
+  {
+   "archivo": "src/client/ui/ajustes.cpp",
+   "viejo": "    if (confirmando && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {\r\n      pantalla_.relay_por_confirmar.reset();\r\n    }\r\n    if (pedido_.volver) {\r\n      pantalla_.relay_por_confirmar.reset();",
+   "nuevo": "    if (confirmando && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {\r\n      pantalla_.relay_por_confirmar.reset();\r\n      pantalla_.directorios.por_confirmar.reset();\r\n    }\r\n    if (pedido_.volver) {\r\n      pantalla_.relay_por_confirmar.reset();\r\n      reiniciar_directorios(pantalla_.directorios);"
+  },
+  {
+   "archivo": "src/client/ui/ajustes.cpp",
+   "viejo": "    etiqueta(ImVec2(x, y), Clave::ajustes_red_directorios);\r\n    const std::string_view directorios = t(Clave::ajustes_red_directorios);\r\n    const float ancho_directorios = medir(directorios, Letra::normal, medida::letra_chica).x;\r\n    chip(ImVec2(x + ancho_directorios + px(10), y - px(2)), t(Clave::servidor_chip_pronto));\r\n    y += px(24);\r\n    escribir(ImVec2(x, y), con_datos(t(Clave::ajustes_llega_en), {\"7\"}), color::texto2, Letra::normal, medida::letra_chica);\r\n    y += px(30);",
+   "nuevo": "    etiqueta(ImVec2(x, y), Clave::ajustes_red_directorios);\r\n    y += px(24);\r\n    y = dibujar_directorios_de_ajustes(pantalla_.idioma, pantalla_.directorios, actuales(),\r\n                                       [this]() -> cliente::Guardados& { return cambiar(); }, x, y, interior) + px(30);"
+  },
+  {
+   "archivo": "src/client/ui/ajustes.cpp",
+   "viejo": "constexpr std::array<std::pair<Seccion, Clave>, 45> kBuscables = {{",
+   "nuevo": "constexpr std::array<std::pair<Seccion, Clave>, 46> kBuscables = {{"
+  },
+  {
+   "archivo": "src/client/ui/ajustes.cpp",
+   "viejo": "    {Seccion::red, Clave::ajustes_red_relays},",
+   "nuevo": "    {Seccion::red, Clave::ajustes_red_relays},\r\n    {Seccion::red, Clave::ajustes_red_directorios},"
+  }
+ ]
+}

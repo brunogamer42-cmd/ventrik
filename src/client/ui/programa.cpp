@@ -47,7 +47,9 @@ struct IUnknown;
 #include "client/horas.h"
 #include "client/mi_identidad.h"
 #include "client/mis_servidores.h"
+#include "client/lista_de_directorios.h"
 #include "client/probar_desde_internet.h"
+#include "common/protocol/lista_del_servidor.h"
 #include "client/motor_voz.h"
 #include "client/arranque.h"
 #include "client/prueba_de_audio.h"
@@ -580,6 +582,8 @@ class Programa {
 
   void red_inicial(PantallaHostear& pantalla, protocolo::ConfigDeRed config) {
     pantalla.red.sin_upnp = !desde_windows(6, 2);
+    pantalla.red.hay_directorio =
+        cliente::destino_de_prueba({}, guardados_, protocolo::directorio_oficial()).destino.has_value();
     if (config.relays.empty()) {
       config.relays = guardados_.relays;
     }
@@ -1100,26 +1104,31 @@ class Programa {
 
   void probar_red(std::uint16_t puerto) {
     RedDelPaso& paso = hostear_.red;
-    if (paso.config.relays.empty() || (hostear_.configurando && carpeta_config_.empty())) {
+    auto armado = pedido_de_prueba(paso, guardados_, protocolo::directorio_oficial(), puerto);
+    if (!armado) {
+      if (puerto != 0) paso.hay_directorio = false;
       return;
     }
-    cliente::PedidoDePrueba pedido;
-    pedido.relay = paso.config.relays.front();
-    pedido.puerto = puerto;
-    pedido.upnp = upnp_en_la_prueba(paso.config, paso.sin_upnp);
-    pedido.publicas = paso.config.abrir_en_redes_publicas;
+    if (hostear_.configurando && carpeta_config_.empty()) {
+      return;
+    }
+    cliente::PedidoDePrueba pedido = std::move(*armado);
     pedido.pedir_firewall = puerto != 0 && paso.firewall == servidor::EstadoDelFirewall::faltan;
     pedido.carpeta = carpeta_config_.empty() ? raiz_servidores_ : carpeta_config_;
     if (puerto != 0 && hostear_.configurando && sala_ && sesion_ && cliente::esta_andando(carpeta_config_)) {
       pedido.puerto = puerto_en_vivo_ != 0 ? puerto_en_vivo_ : puerto;
       pedido.abrir = [sesion = sesion_.get(), upnp = upnp_del_servidor_](
                          const protocolo::NumeroDePrueba& numero,
-                         const red::Direccion&) -> std::optional<protocolo::EstadoUpnp> {
-        sesion->ordenar(cliente::Orden{protocolo::EsperarPruebaDePuerto{numero}});
+                         const red::Direccion& destino) -> std::optional<protocolo::EstadoUpnp> {
+        sesion->ordenar(cliente::Orden{protocolo::EsperarPruebaDePuerto{numero, destino}});
         return upnp;
       };
     }
-    paso.probando = prueba_red_.empezar(std::move(pedido)) || paso.probando;
+    const bool por_directorio = pedido.por_directorio;
+    if (prueba_red_.empezar(std::move(pedido))) {
+      paso.probando = true;
+      paso.por_directorio = por_directorio;
+    }
   }
 
   void atender_hostear(PedidoHostear pedido) {

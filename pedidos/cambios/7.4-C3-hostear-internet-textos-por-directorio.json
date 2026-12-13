@@ -1,0 +1,43 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.4 (F3, F11, F13): el boton Probar desde internet se habilita con relay o con directorio y la fila usa los textos por directorio.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_pantallas_prueba_directorio.cpp,*prueba_pantallas_red.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/client/ui/hostear_internet.cpp",
+   "viejo": "  const cliente::Alcance alcance = red.prueba ? red.prueba->alcance : cliente::Alcance::sin_probar;",
+   "nuevo": "  constexpr std::array<Clave, 7> kPorDirectorio = {{Clave::hostear_red_sin_probar, Clave::hostear_red_responde_dir,\r\n                                                    Clave::hostear_red_no_responde_dir,\r\n                                                    Clave::hostear_red_misma_casa_directorio,\r\n                                                    Clave::hostear_red_demasiadas_dir, Clave::hostear_red_sin_relay_dir,\r\n                                                    Clave::hostear_red_no_se_abrio}};\r\n  const cliente::Alcance alcance = red.prueba ? red.prueba->alcance : cliente::Alcance::sin_probar;\r\n  const Clave clave_alcance = red.por_directorio ? kPorDirectorio[static_cast<std::size_t>(alcance)]\r\n                                                 : kAlcance[static_cast<std::size_t>(alcance)].first;"
+  },
+  {
+   "archivo": "src/client/ui/hostear_internet.cpp",
+   "viejo": "                               {con_datos(t(kAlcance[static_cast<std::size_t>(alcance)].first), {publica})}),",
+   "nuevo": "                               {con_datos(t(clave_alcance), {publica})}),"
+  },
+  {
+   "archivo": "src/client/ui/hostear_internet.cpp",
+   "viejo": "  if (alcance == cliente::Alcance::no_responde && red.config.usar_relay) {",
+   "nuevo": "  if (alcance == cliente::Alcance::no_responde && (red.config.usar_relay || (red.por_directorio && red.config.upnp))) {"
+  },
+  {
+   "archivo": "src/client/ui/hostear_internet.cpp",
+   "viejo": "  const bool hay_relay = !red.config.relays.empty();\r\n  y += px(4);",
+   "nuevo": "  const bool hay_relay = !red.config.relays.empty();\r\n  const bool hay_destino = hay_relay || red.hay_directorio;\r\n  y += px(4);"
+  },
+  {
+   "archivo": "src/client/ui/hostear_internet.cpp",
+   "viejo": "  if (!hay_relay) {\r\n    apagado(t(Clave::hostear_red_sin_relays), [&] {",
+   "nuevo": "  if (!hay_destino) {\r\n    apagado(t(Clave::hostear_red_sin_relay_ni_dir), [&] {"
+  },
+  {
+   "archivo": "src/client/ui/hostear_internet.cpp",
+   "viejo": "  y += px(36);\r\n  if (!hay_relay) {\r\n    y += px(8);\r\n    escribir_envuelto(ImVec2(x, y), t(Clave::hostear_red_sin_relays), color::amarillo, ancho,\r\n                      medida::letra_chica);\r\n    y += alto_envuelto(t(Clave::hostear_red_sin_relays), ancho, medida::letra_chica);",
+   "nuevo": "  y += px(36);\r\n  if (!hay_relay) {\r\n    const Clave nota = hay_destino ? Clave::hostear_red_prueba_por_directorio : Clave::hostear_red_sin_relay_ni_dir;\r\n    y += px(8);\r\n    escribir_envuelto(ImVec2(x, y), t(nota), color::amarillo, ancho,\r\n                      medida::letra_chica);\r\n    y += alto_envuelto(t(nota), ancho, medida::letra_chica);"
+  }
+ ]
+}

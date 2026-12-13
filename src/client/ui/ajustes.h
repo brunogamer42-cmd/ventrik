@@ -10,6 +10,7 @@
 
 #include "client/audio.h"
 #include "client/guardados.h"
+#include "client/ui/ajustes_directorios.h"
 #include "client/ui/piezas.h"
 #include "common/protocol/caminos.h"
 #include "common/red/red.h"
@@ -90,6 +91,7 @@ struct PantallaAjustes {
   std::string aviso_identidad;
   bool aviso_identidad_es_error = false;
   std::string carpeta_descargas;
+  EstadoDeDirectorios directorios;
   Campo enlace_relay{};
   std::optional<protocolo::RelayConocido> relay_por_confirmar;
   std::string error_relay;

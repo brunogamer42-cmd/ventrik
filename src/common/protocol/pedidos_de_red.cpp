@@ -275,9 +275,35 @@ void leer(Lector& lector, ConfigDeRedDelServidor& mensaje) {
 
 void escribir(Escritor& escritor, const EsperarPruebaDePuerto& mensaje) {
   escribir_fijos(escritor, mensaje.numero);
+  const auto& origen = mensaje.origen;
+  const bool v4 = origen && origen->familia == red::Familia::ipv4;
+  const bool v6 = origen && origen->familia == red::Familia::ipv6;
+  escritor.escribir_u8(static_cast<std::uint8_t>(v4 ? 4 : (v6 ? 6 : 0)));
+  escritor.escribir_u32(v4 ? origen->ipv4 : 0);
+  escribir_fijos(escritor, v6 ? origen->ipv6 : std::array<std::uint8_t, 16>{});
 }
 
 void leer(Lector& lector, EsperarPruebaDePuerto& mensaje) {
   leer_fijos(lector, mensaje.numero);
+  const std::uint8_t familia = lector.leer_u8();
+  const std::uint32_t ipv4 = lector.leer_u32();
+  std::array<std::uint8_t, 16> ipv6{};
+  leer_fijos(lector, ipv6);
+  mensaje.origen.reset();
+  if (!lector.ok()) return;
+  const bool sin_ipv6 = std::all_of(ipv6.begin(), ipv6.end(), [](std::uint8_t byte) { return byte == 0; });
+  red::Direccion direccion;
+  direccion.puerto = 0;
+  if (familia == 0 && ipv4 == 0 && sin_ipv6) return;
+  if (familia == 4 && sin_ipv6) {
+    direccion.ipv4 = ipv4;
+  } else if (familia == 6 && ipv4 == 0) {
+    direccion.familia = red::Familia::ipv6;
+    direccion.ipv6 = ipv6;
+  } else {
+    lector.marcar_error();
+    return;
+  }
+  mensaje.origen = direccion;
 }
 }

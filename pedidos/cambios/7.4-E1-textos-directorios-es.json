@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.4: textos en espanol de Ajustes -> Directorios y de la prueba por el directorio.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=*extos*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "lang/es.txt",
+   "viejo": "hostear_red_misma_casa_directorio = no se puede probar desde acá (el directorio está en tu misma casa)",
+   "nuevo": "hostear_red_misma_casa_directorio = Esta PC está en la misma casa que el directorio: desde acá no se puede probar. Probá desde otra conexión.\r\najustes_dir_nota = Un directorio es una lista de servidores públicos. El oficial viene incluido: podés apagarlo, no borrarlo. Para sumar otro, pegá el enlace que te pasó quien lo maneja.\r\najustes_dir_sin_agregados = No agregaste ningún otro directorio.\r\nhostear_red_prueba_por_directorio = No hay un relay guardado: la prueba la hace un directorio, que va a ver la IP de tu PC. Solo prueba lo que ya esté abierto: no abre UPnP.\r\nhostear_red_responde_dir = responde\r\nhostear_red_no_responde_dir = no responde\r\nhostear_red_demasiadas_dir = el directorio está ocupado; probá en un rato\r\nhostear_red_sin_relay_dir = no se pudo usar el directorio para probar; el servidor anda igual\r\nhostear_red_sin_relay_ni_dir = Para probar hace falta un relay guardado o un directorio: agregá un relay en Ajustes → Red o prendé el directorio oficial en Ajustes → Red."
+  }
+ ]
+}

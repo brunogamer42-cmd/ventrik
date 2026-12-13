@@ -432,7 +432,9 @@ TEST_CASE("La configuración de red del servidor lleva la config y el estado, co
 TEST_CASE("Esperar la prueba de puerto lleva los 32 bytes del número") {
   EsperarPruebaDePuerto esperar;
   esperar.numero.fill(9);
-  CHECK(ida_y_vuelta(esperar) == Bytes(32, 9));
+  Bytes esperado(32, 9);
+  esperado.resize(53, 0);
+  CHECK(ida_y_vuelta(esperar) == esperado);
   std::vector<std::uint8_t> marco;
   REQUIRE(armar_mensaje(esperar, marco));
   CHECK(marco.size() > 32);

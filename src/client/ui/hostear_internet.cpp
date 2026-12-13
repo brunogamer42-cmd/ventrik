@@ -95,16 +95,23 @@ float caja_y_filas(Idioma idioma, RedDelPaso& red, CambioDeRed& cambio,
       {Clave::hostear_red_demasiadas, Senal::cuidado},
       {Clave::hostear_red_sin_relay, Senal::cuidado},
       {Clave::hostear_red_no_se_abrio, Senal::mal}}};
+  constexpr std::array<Clave, 7> kPorDirectorio = {{Clave::hostear_red_sin_probar, Clave::hostear_red_responde_dir,
+                                                    Clave::hostear_red_no_responde_dir,
+                                                    Clave::hostear_red_misma_casa_directorio,
+                                                    Clave::hostear_red_demasiadas_dir, Clave::hostear_red_sin_relay_dir,
+                                                    Clave::hostear_red_no_se_abrio}};
   const cliente::Alcance alcance = red.prueba ? red.prueba->alcance : cliente::Alcance::sin_probar;
+  const Clave clave_alcance = red.por_directorio ? kPorDirectorio[static_cast<std::size_t>(alcance)]
+                                                 : kAlcance[static_cast<std::size_t>(alcance)].first;
   const std::string publica =
       red.prueba && red.prueba->ip_publica ? con_puerto(*red.prueba->ip_publica, red.config.puerto)
                                            : std::string(t(Clave::hostear_red_no_se_sabe));
   Senal senal = kAlcance[static_cast<std::size_t>(alcance)].second;
-  if (alcance == cliente::Alcance::no_responde && red.config.usar_relay) {
+  if (alcance == cliente::Alcance::no_responde && (red.config.usar_relay || (red.por_directorio && red.config.upnp))) {
     senal = Senal::cuidado;
   }
   return fila(senal, con_datos(t(Clave::hostear_red_desde),
-                               {con_datos(t(kAlcance[static_cast<std::size_t>(alcance)].first), {publica})}),
+                               {con_datos(t(clave_alcance), {publica})}),
               x, yy, ancho);
 }
 
@@ -115,11 +122,12 @@ float dibujar_desde_internet(Idioma idioma, RedDelPaso& red, CambioDeRed& cambio
   y = caja_y_filas(idioma, red, cambio, caja, x, y, ancho);
   const auto t = [&](Clave clave) { return texto(idioma, clave); };
   const bool hay_relay = !red.config.relays.empty();
+  const bool hay_destino = hay_relay || red.hay_directorio;
   y += px(4);
   const std::string probar_texto(t(Clave::hostear_red_probar));
   const float ancho_boton_probar = ancho_boton(probar_texto, Estilo::biselado);
-  if (!hay_relay) {
-    apagado(t(Clave::hostear_red_sin_relays), [&] {
+  if (!hay_destino) {
+    apagado(t(Clave::hostear_red_sin_relay_ni_dir), [&] {
       ImGui::SetCursorScreenPos(ImVec2(x, y));
       boton("##probar_internet", probar_texto, Estilo::biselado, ImVec2(ancho_boton_probar, px(36)));
     });
@@ -137,10 +145,11 @@ float dibujar_desde_internet(Idioma idioma, RedDelPaso& red, CambioDeRed& cambio
   }
   y += px(36);
   if (!hay_relay) {
+    const Clave nota = hay_destino ? Clave::hostear_red_prueba_por_directorio : Clave::hostear_red_sin_relay_ni_dir;
     y += px(8);
-    escribir_envuelto(ImVec2(x, y), t(Clave::hostear_red_sin_relays), color::amarillo, ancho,
+    escribir_envuelto(ImVec2(x, y), t(nota), color::amarillo, ancho,
                       medida::letra_chica);
-    y += alto_envuelto(t(Clave::hostear_red_sin_relays), ancho, medida::letra_chica);
+    y += alto_envuelto(t(nota), ancho, medida::letra_chica);
   }
   y += px(12);
   escribir_envuelto(ImVec2(x, y), t(Clave::hostear_red_cgnat), color::apagado, ancho, medida::letra_chica);

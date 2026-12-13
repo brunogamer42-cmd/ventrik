@@ -84,7 +84,7 @@ void PruebaEnCurso::trabajar(const PedidoDePrueba& pedido) {
 
   PruebaDesdeInternet hecho =
       cortar_ ? PruebaDesdeInternet{Alcance::sin_relay, std::nullopt, protocolo::EstadoUpnp::apagado}
-              : probar_desde_internet(pedido.relay, pedido.puerto, abrir, kPlazoDeLaPrueba, &cancelar_.socket());
+              : probar_desde_internet(pedido.relay, pedido.puerto, abrir, kPlazoDeLaPrueba, &cancelar_.socket(), pedido.por_directorio);
 
   if (servidor) servidor->terminar();
 

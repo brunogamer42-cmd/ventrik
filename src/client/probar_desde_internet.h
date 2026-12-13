@@ -30,7 +30,7 @@ using AbrirPuerto =
 
 PruebaDesdeInternet probar_desde_internet(const protocolo::RelayConocido& relay, std::uint16_t puerto,
                                           const AbrirPuerto& abrir, std::chrono::milliseconds plazo,
-                                          const red::Socket* cancelar = nullptr);
+                                          const red::Socket* cancelar = nullptr, bool por_directorio = false);
 
 struct PedidoDePrueba {
   protocolo::RelayConocido relay;
@@ -40,6 +40,7 @@ struct PedidoDePrueba {
   bool pedir_firewall = false;
   std::wstring carpeta;
   AbrirPuerto abrir;
+  bool por_directorio = false;
 };
 
 class PruebaEnCurso {

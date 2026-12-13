@@ -725,6 +725,7 @@ struct EsperarPruebaDePuerto {
   static constexpr TipoMensaje kTipo = TipoMensaje::esperar_prueba_de_puerto;
   ~EsperarPruebaDePuerto() { cifrado::borrar(numero); }
   NumeroDePrueba numero{};
+  std::optional<red::Direccion> origen;
 };
 
 enum class TipoFlujo : std::uint8_t { voz = 1 };

@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.4: RedDelPaso gana hay_directorio y por_directorio, y pedido_de_prueba arma el pedido sin abrir UPnP por el directorio.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_pedido_por_directorio.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/client/ui/hostear.h",
+   "viejo": "#include \"client/probar_desde_internet.h\"",
+   "nuevo": "#include \"client/lista_de_directorios.h\"\r\n#include \"client/probar_desde_internet.h\""
+  },
+  {
+   "archivo": "src/client/ui/hostear.h",
+   "viejo": "  bool probando = false;\r\n  std::optional<cliente::PruebaDesdeInternet> prueba;\r\n};",
+   "nuevo": "  bool probando = false;\r\n  std::optional<cliente::PruebaDesdeInternet> prueba;\r\n  bool hay_directorio = false;\r\n  bool por_directorio = false;\r\n};"
+  },
+  {
+   "archivo": "src/client/ui/hostear.h",
+   "viejo": "inline bool upnp_en_la_prueba(const protocolo::ConfigDeRed& config, bool sin_upnp) { return config.upnp && !config.usar_relay && !sin_upnp; }",
+   "nuevo": "inline bool upnp_en_la_prueba(const protocolo::ConfigDeRed& config, bool sin_upnp) { return config.upnp && !config.usar_relay && !sin_upnp; }\r\ninline std::optional<cliente::PedidoDePrueba> pedido_de_prueba(const RedDelPaso& paso, const cliente::Guardados& guardados,\r\n                                                               const std::optional<protocolo::RelayConocido>& oficial,\r\n                                                               std::uint16_t puerto) {\r\n  const auto destino = cliente::destino_de_prueba(paso.config.relays, guardados, oficial);\r\n  if (!destino.destino || (destino.por_directorio && puerto == 0)) return std::nullopt;\r\n  cliente::PedidoDePrueba pedido;\r\n  pedido.relay = *destino.destino;\r\n  pedido.por_directorio = destino.por_directorio;\r\n  pedido.puerto = puerto;\r\n  pedido.upnp = !destino.por_directorio && upnp_en_la_prueba(paso.config, paso.sin_upnp);\r\n  pedido.publicas = paso.config.abrir_en_redes_publicas;\r\n  return pedido;\r\n}"
+  }
+ ]
+}

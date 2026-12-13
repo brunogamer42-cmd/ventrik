@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.4 (F3, F4, F6): la prueba por el directorio entiende DirectorioNegado (no_permitido = misma casa) e ignora un RelayIp.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_probar_por_directorio.cpp,*prueba_hostear_red.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/client/probar_desde_internet.cpp",
+   "viejo": "      if (tipo == protocolo::TipoMensaje::relay_ip) {",
+   "nuevo": "      if (tipo == protocolo::TipoMensaje::relay_ip) {\r\n        if (por_directorio) return con(Alcance::sin_relay);"
+  },
+  {
+   "archivo": "src/client/probar_desde_internet.cpp",
+   "viejo": "      } else if (tipo == protocolo::TipoMensaje::relay_negado) {\r\n        return con(Alcance::sin_relay);\r\n      }",
+   "nuevo": "      } else if (tipo == protocolo::TipoMensaje::directorio_negado) {\r\n        const auto negado = protocolo::leer_mensaje<protocolo::DirectorioNegado>(gsl::span<const std::uint8_t>(marco.cuerpo));\r\n        if (!negado) return con(Alcance::sin_relay);\r\n        const auto motivo = negado->motivo;\r\n        if (negado->pedido == protocolo::TipoMensaje::relay_pedir_prueba &&\r\n            motivo == protocolo::MotivoDirectorio::no_permitido) {\r\n          return con(Alcance::misma_red);\r\n        }\r\n        const bool ocupado = motivo == protocolo::MotivoDirectorio::demasiado_rapido ||\r\n                             motivo == protocolo::MotivoDirectorio::demasiados_desde_tu_red ||\r\n                             motivo == protocolo::MotivoDirectorio::bloqueada;\r\n        return con(ocupado ? Alcance::demasiadas : Alcance::sin_relay);\r\n      } else if (tipo == protocolo::TipoMensaje::relay_negado) {\r\n        return con(Alcance::sin_relay);\r\n      }"
+  }
+ ]
+}

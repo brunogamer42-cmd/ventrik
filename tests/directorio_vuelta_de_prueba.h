@@ -195,6 +195,7 @@ void una_ronda(dir::Directorio& directorio, ventrik::relay::Listos& listos) {
   directorio.aceptar(listos, ahora);
   directorio.avanzar_consultas(listos, ahora);
   directorio.atender_udp(listos, ahora);
+  directorio.avanzar_pruebas(ahora);
   if constexpr (ConComprobaciones) {
     directorio.avanzar_comprobaciones(listos, ahora);
     directorio.empezar_comprobaciones(ahora);

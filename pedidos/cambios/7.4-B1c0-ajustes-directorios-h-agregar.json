@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.4 (B1c partido en dos por el tope de 150 lineas): ajustes_directorios.h declara dibujar_agregar_directorio (campo, boton Agregar con sus errores y la confirmacion), que define ajustes_directorios_agregar.cpp y llama ajustes_directorios.cpp.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=AjustesDirectoriosCabeceraDeclara' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/client/ui/ajustes_directorios.h",
+   "viejo": "                                     float ancho);\r\n",
+   "nuevo": "                                     float ancho);\r\n\r\nfloat dibujar_agregar_directorio(Idioma idioma, EstadoDeDirectorios& estado, const cliente::Guardados& actuales,\r\n                                 const std::function<cliente::Guardados&()>& cambiar, float x, float y, float ancho);\r\n"
+  }
+ ]
+}

@@ -53,7 +53,7 @@ constexpr std::array<Item, kSecciones> kMenu = {{{Seccion::general, Clave::ajust
                                                  {Seccion::copias, Clave::ajustes_copias, kSinGrupo, 14},
                                                  {Seccion::acerca, Clave::ajustes_acerca, kSinGrupo, 11}}};
 
-constexpr std::array<std::pair<Seccion, Clave>, 45> kBuscables = {{
+constexpr std::array<std::pair<Seccion, Clave>, 46> kBuscables = {{
     {Seccion::general, Clave::ajustes_iniciar_con_windows},
     {Seccion::general, Clave::ajustes_entrar_al_ultimo},
     {Seccion::general, Clave::ajustes_al_cerrar},
@@ -98,6 +98,7 @@ constexpr std::array<std::pair<Seccion, Clave>, 45> kBuscables = {{
     {Seccion::descargas, Clave::descargas_velocidad_subida},
     {Seccion::red, Clave::ajustes_red_usar_relay},
     {Seccion::red, Clave::ajustes_red_relays},
+    {Seccion::red, Clave::ajustes_red_directorios},
     {Seccion::red, Clave::ajustes_red_buscar_local}}};
 
 struct Grupo {
@@ -279,16 +280,18 @@ class Dibujo {
   void fijar(Ajuste ajuste, std::uint8_t nuevo) { cliente::poner_ajuste(cambiar(), ajuste, nuevo); }
 
   void barra() {
-    const bool confirmando = pantalla_.relay_por_confirmar.has_value();
+    const bool confirmando = pantalla_.relay_por_confirmar.has_value() || pantalla_.directorios.por_confirmar.has_value();
     pedido_.volver =
         barra_con_volver(t(Clave::ajustes_volver), t(Clave::ajustes_titulo), t(Clave::ajustes_se_guardan), {}) ||
         (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !pantalla_.ocupado && !pantalla_.eligiendo_tecla &&
          !confirmando && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
     if (confirmando && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
       pantalla_.relay_por_confirmar.reset();
+      pantalla_.directorios.por_confirmar.reset();
     }
     if (pedido_.volver) {
       pantalla_.relay_por_confirmar.reset();
+      reiniciar_directorios(pantalla_.directorios);
       pantalla_.error_relay.clear();
       poner(pantalla_.enlace_relay, "");
     }
@@ -597,12 +600,9 @@ class Dibujo {
     }
     y += px(46);
     etiqueta(ImVec2(x, y), Clave::ajustes_red_directorios);
-    const std::string_view directorios = t(Clave::ajustes_red_directorios);
-    const float ancho_directorios = medir(directorios, Letra::normal, medida::letra_chica).x;
-    chip(ImVec2(x + ancho_directorios + px(10), y - px(2)), t(Clave::servidor_chip_pronto));
     y += px(24);
-    escribir(ImVec2(x, y), con_datos(t(Clave::ajustes_llega_en), {"7"}), color::texto2, Letra::normal, medida::letra_chica);
-    y += px(30);
+    y = dibujar_directorios_de_ajustes(pantalla_.idioma, pantalla_.directorios, actuales(),
+                                       [this]() -> cliente::Guardados& { return cambiar(); }, x, y, interior) + px(30);
     const float alto = y - desde.y;
     dibujo.ChannelsSetCurrent(0);
     panel(desde, ImVec2(desde.x + ancho, desde.y + alto));

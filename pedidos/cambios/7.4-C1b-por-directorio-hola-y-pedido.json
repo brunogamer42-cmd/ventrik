@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.4 (F1): con el directorio, apenas cifra la prueba manda el Hola y enseguida RelayPedirPrueba, en lugar de RelayPedirIp.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=PorDirectorioMandaElHolaAntesDelPedido,PorDirectorioNoPideLaIp,PorDirectorioConPuertoCeroNoContacta,SinPorDirectorioNoCambia' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/client/probar_desde_internet.cpp",
+   "viejo": "#include \"common/protocol/relay.h\"\r\n#include \"relay/consulta.h\"\r\n",
+   "nuevo": "#include \"common/protocol/directorio.h\"\r\n#include \"common/protocol/directorio_mensajes.h\"\r\n#include \"common/protocol/hola_envuelto.h\"\r\n#include \"common/protocol/relay.h\"\r\n#include \"common/version.h\"\r\n#include \"relay/consulta.h\"\r\n"
+  },
+  {
+   "archivo": "src/client/probar_desde_internet.cpp",
+   "viejo": "      consulta.mandar(protocolo::RelayPedirIp{});\r\n      mando = true;",
+   "nuevo": "      if (por_directorio) {\r\n        protocolo::HolaEnvuelto hola;\r\n        hola.hola.protocolo_minimo = protocolo::kProtocoloMinimoDelDirectorio;\r\n        hola.hola.protocolo_maximo = protocolo::kProtocoloMinimoDelDirectorio;\r\n        hola.hola.programa = kVersionPrograma;\r\n        consulta.mandar(hola);\r\n        consulta.mandar(protocolo::RelayPedirPrueba{puerto, true, true});\r\n      } else {\r\n        consulta.mandar(protocolo::RelayPedirIp{});\r\n      }\r\n      mando = true;"
+  }
+ ]
+}

@@ -1,0 +1,38 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.4: la prueba de afuera gana el parametro por_directorio (firma, campo del pedido y guarda de puerto 0).",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_hostear_red.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/client/probar_desde_internet.h",
+   "viejo": "                                          const red::Socket* cancelar = nullptr);",
+   "nuevo": "                                          const red::Socket* cancelar = nullptr, bool por_directorio = false);"
+  },
+  {
+   "archivo": "src/client/probar_desde_internet.h",
+   "viejo": "  std::wstring carpeta;\r\n  AbrirPuerto abrir;\r\n};",
+   "nuevo": "  std::wstring carpeta;\r\n  AbrirPuerto abrir;\r\n  bool por_directorio = false;\r\n};"
+  },
+  {
+   "archivo": "src/client/prueba_en_curso.cpp",
+   "viejo": "probar_desde_internet(pedido.relay, pedido.puerto, abrir, kPlazoDeLaPrueba, &cancelar_.socket());",
+   "nuevo": "probar_desde_internet(pedido.relay, pedido.puerto, abrir, kPlazoDeLaPrueba, &cancelar_.socket(), pedido.por_directorio);"
+  },
+  {
+   "archivo": "src/client/probar_desde_internet.cpp",
+   "viejo": "                                          const red::Socket* cancelar) {\r\n  PruebaDesdeInternet resultado;",
+   "nuevo": "                                          const red::Socket* cancelar, bool por_directorio) {\r\n  PruebaDesdeInternet resultado;"
+  },
+  {
+   "archivo": "src/client/probar_desde_internet.cpp",
+   "viejo": "  if (cortado()) return con(Alcance::sin_relay);\r\n\r\n  std::vector<red::Direccion> destinos;",
+   "nuevo": "  if (cortado()) return con(Alcance::sin_relay);\r\n  if (por_directorio && puerto == 0) return con(Alcance::sin_probar);\r\n\r\n  std::vector<red::Direccion> destinos;"
+  }
+ ]
+}

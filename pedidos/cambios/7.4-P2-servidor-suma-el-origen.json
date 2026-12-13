@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.4 (F2): el servidor acepta la prueba tambien desde la IP que el dueno le indica, solo para ese numero.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=EsperarPruebaConDireccionAceptaEsaIp,EsperarPruebaSinOrigenNiRelaysNoAtiende,EsperarPruebaConOtraIpNoAtiendeDesdeLaLocal' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "  prueba_.esperar(pedido->numero, direcciones_de_relays(), Reloj::now());",
+   "nuevo": "  auto permitidas = direcciones_de_relays();\r\n  if (pedido->origen) permitidas.push_back(*pedido->origen);\r\n  prueba_.esperar(pedido->numero, permitidas, Reloj::now());"
+  }
+ ]
+}

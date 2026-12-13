@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.4: textos en ingles de Ajustes -> Directorios y de la prueba por el directorio.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=*extos*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "lang/en.txt",
+   "viejo": "hostear_red_misma_casa_directorio = it can't be tested from here (the directory is in your own home)",
+   "nuevo": "hostear_red_misma_casa_directorio = This PC is in the same home as the directory: it can't be tested from here. Try from another connection.\r\najustes_dir_nota = A directory is a list of public servers. The official one comes included: you can turn it off, not delete it. To add another, paste the link whoever runs it gave you.\r\najustes_dir_sin_agregados = You haven't added any other directory.\r\nhostear_red_prueba_por_directorio = There's no saved relay: a directory will run the test and it will see your PC's IP. It only tests what is already open: it doesn't open UPnP.\r\nhostear_red_responde_dir = answers\r\nhostear_red_no_responde_dir = doesn't answer\r\nhostear_red_demasiadas_dir = the directory is busy; try again in a while\r\nhostear_red_sin_relay_dir = couldn't use the directory to test; the server works anyway\r\nhostear_red_sin_relay_ni_dir = Testing needs a saved relay or a directory: add a relay in Settings → Network or turn on the official directory in Settings → Network."
+  }
+ ]
+}

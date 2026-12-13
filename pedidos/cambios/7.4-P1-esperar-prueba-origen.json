@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.4 (F2, cambio de protocolo): EsperarPruebaDePuerto lleva el origen desde el que llega la prueba (53 bytes fijos, lector de forma unica).",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=EsperarPruebaDePuertoLlevaElOrigen,EsperarPruebaConOrigenRaroNoSeLee,Esperar la prueba de puerto lleva*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/common/protocol/pedidos.h",
+   "viejo": "  ~EsperarPruebaDePuerto() { cifrado::borrar(numero); }\r\n  NumeroDePrueba numero{};\r\n};",
+   "nuevo": "  ~EsperarPruebaDePuerto() { cifrado::borrar(numero); }\r\n  NumeroDePrueba numero{};\r\n  std::optional<red::Direccion> origen;\r\n};"
+  },
+  {
+   "archivo": "src/common/protocol/pedidos_de_red.cpp",
+   "viejo": "void escribir(Escritor& escritor, const EsperarPruebaDePuerto& mensaje) {\r\n  escribir_fijos(escritor, mensaje.numero);\r\n}",
+   "nuevo": "void escribir(Escritor& escritor, const EsperarPruebaDePuerto& mensaje) {\r\n  escribir_fijos(escritor, mensaje.numero);\r\n  const auto& origen = mensaje.origen;\r\n  const bool v4 = origen && origen->familia == red::Familia::ipv4;\r\n  const bool v6 = origen && origen->familia == red::Familia::ipv6;\r\n  escritor.escribir_u8(static_cast<std::uint8_t>(v4 ? 4 : (v6 ? 6 : 0)));\r\n  escritor.escribir_u32(v4 ? origen->ipv4 : 0);\r\n  escribir_fijos(escritor, v6 ? origen->ipv6 : std::array<std::uint8_t, 16>{});\r\n}"
+  },
+  {
+   "archivo": "src/common/protocol/pedidos_de_red.cpp",
+   "viejo": "void leer(Lector& lector, EsperarPruebaDePuerto& mensaje) {\r\n  leer_fijos(lector, mensaje.numero);\r\n}",
+   "nuevo": "void leer(Lector& lector, EsperarPruebaDePuerto& mensaje) {\r\n  leer_fijos(lector, mensaje.numero);\r\n  const std::uint8_t familia = lector.leer_u8();\r\n  const std::uint32_t ipv4 = lector.leer_u32();\r\n  std::array<std::uint8_t, 16> ipv6{};\r\n  leer_fijos(lector, ipv6);\r\n  mensaje.origen.reset();\r\n  if (!lector.ok()) return;\r\n  const bool sin_ipv6 = std::all_of(ipv6.begin(), ipv6.end(), [](std::uint8_t byte) { return byte == 0; });\r\n  red::Direccion direccion;\r\n  direccion.puerto = 0;\r\n  if (familia == 0 && ipv4 == 0 && sin_ipv6) return;\r\n  if (familia == 4 && sin_ipv6) {\r\n    direccion.ipv4 = ipv4;\r\n  } else if (familia == 6 && ipv4 == 0) {\r\n    direccion.familia = red::Familia::ipv6;\r\n    direccion.ipv6 = ipv6;\r\n  } else {\r\n    lector.marcar_error();\r\n    return;\r\n  }\r\n  mensaje.origen = direccion;\r\n}"
+  }
+ ]
+}

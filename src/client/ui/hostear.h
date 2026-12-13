@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/lista_de_directorios.h"
 #include "client/probar_desde_internet.h"
 #include "client/ui/piezas.h"
 #include "client/ui/invitar.h"
@@ -68,6 +69,8 @@ struct RedDelPaso {
   bool puerto_ocupado = false;
   bool probando = false;
   std::optional<cliente::PruebaDesdeInternet> prueba;
+  bool hay_directorio = false;
+  bool por_directorio = false;
 };
 
 struct ListaDelPaso {
@@ -169,6 +172,19 @@ void borrar_contrasenas(PantallaHostear& pantalla);
 void borrar_contrasenas(DialogoDeServidor& dialogo);
 void pedir_contrasenas(DialogoDeServidor& dialogo, PideContrasena cual, bool con_arranque, bool andando = false);
 inline bool upnp_en_la_prueba(const protocolo::ConfigDeRed& config, bool sin_upnp) { return config.upnp && !config.usar_relay && !sin_upnp; }
+inline std::optional<cliente::PedidoDePrueba> pedido_de_prueba(const RedDelPaso& paso, const cliente::Guardados& guardados,
+                                                               const std::optional<protocolo::RelayConocido>& oficial,
+                                                               std::uint16_t puerto) {
+  const auto destino = cliente::destino_de_prueba(paso.config.relays, guardados, oficial);
+  if (!destino.destino || (destino.por_directorio && puerto == 0)) return std::nullopt;
+  cliente::PedidoDePrueba pedido;
+  pedido.relay = *destino.destino;
+  pedido.por_directorio = destino.por_directorio;
+  pedido.puerto = puerto;
+  pedido.upnp = !destino.por_directorio && upnp_en_la_prueba(paso.config, paso.sin_upnp);
+  pedido.publicas = paso.config.abrir_en_redes_publicas;
+  return pedido;
+}
 std::optional<Contrasenas> dibujar_dialogo(Idioma idioma, DialogoDeServidor& dialogo);
 PedidoHostear dibujar_hostear(PantallaHostear& pantalla);
 std::string resumen_de_archivos(Idioma idioma, const Seguridad& seguridad, const protocolo::ConfigDeArchivos& archivos,

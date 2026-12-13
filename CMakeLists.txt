@@ -308,6 +308,8 @@ target_link_libraries(ventrik_cliente_base PUBLIC ventrik_comun psapi opus minia
                       comdlg32)
 add_library(ventrik_interfaz STATIC
   src/client/ui/aviso_ventana.cpp src/client/ui/aviso_windows.cpp src/client/ui/dibujante.cpp src/client/ui/explorar.cpp src/client/ui/iconos.cpp src/client/ui/inicio.cpp src/client/ui/invitar.cpp
+  src/client/ui/ajustes_directorios.cpp
+  src/client/ui/ajustes_directorios_agregar.cpp
   src/client/ui/explorar_publicos.cpp
   src/client/ui/explorar_publicos_barra.cpp
   src/client/ui/explorar_guardados.cpp
@@ -453,6 +455,10 @@ add_executable(ventrik_pruebas
   tests/prueba_pantallas.cpp
   tests/prueba_pantallas_relay.cpp
   tests/prueba_pantallas_red.cpp
+  tests/prueba_pantallas_directorios.cpp
+  tests/prueba_pantallas_ajustes_directorios.cpp
+  tests/prueba_cab_ajustes_directorios.cpp
+  tests/prueba_pantallas_prueba_directorio.cpp
   tests/prueba_pantallas_lista.cpp
   tests/prueba_hostear_lista.cpp
   tests/prueba_hostear_lista_dibujo.cpp
@@ -460,6 +466,7 @@ add_executable(ventrik_pruebas
   tests/prueba_hostear_lista_directorios_filas.cpp
   tests/prueba_hostear_lista_directorios_dibujo.cpp
   tests/prueba_hostear_red.cpp
+  tests/prueba_pedido_por_directorio.cpp
   tests/prueba_invitar.cpp
   tests/prueba_explorar.cpp
   tests/prueba_pantallas_explorar_pestanas.cpp
@@ -474,6 +481,7 @@ add_executable(ventrik_pruebas
   tests/prueba_ventana_repintar.cpp
   tests/prueba_pedidos.cpp
   tests/prueba_pedidos_de_red.cpp
+  tests/prueba_esperar_prueba_origen.cpp
   tests/prueba_plegado.cpp
   tests/prueba_nombre_de_fabrica.cpp
   tests/prueba_permisos.cpp
@@ -543,6 +551,9 @@ add_executable(ventrik_pruebas
   tests/prueba_firmas_relay.cpp
   tests/prueba_relay_elegido.cpp
   tests/prueba_lista_de_relays.cpp
+  tests/prueba_probar_por_directorio.cpp
+  tests/prueba_lista_de_directorios.cpp
+  tests/prueba_cab_lista_de_directorios.cpp
   tests/prueba_lista_guardada.cpp
   tests/prueba_explorar_publicos_hilo.cpp
   tests/prueba_explorar_publicos_vuelta.cpp
@@ -570,6 +581,7 @@ add_executable(ventrik_pruebas
   tests/prueba_rnnoise.cpp
   tests/prueba_sala.cpp
   tests/prueba_servidor_red.cpp
+  tests/prueba_servidor_prueba_origen.cpp
   tests/prueba_sesion_lista.cpp
   tests/prueba_puente_ms_al_relay.cpp
   tests/prueba_servidor_comprobacion_plazo.cpp

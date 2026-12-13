@@ -1,0 +1,38 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Paso 7.4 (F2, F7, F8, F9): probar_red arma el pedido con pedido_de_prueba, manda el origen al servidor y solo marca por_directorio si la prueba empezo.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_pantallas_prueba_directorio.cpp,*prueba_programa_relay.cpp' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/client/ui/programa.cpp",
+   "viejo": "#include \"client/probar_desde_internet.h\"",
+   "nuevo": "#include \"client/lista_de_directorios.h\"\r\n#include \"client/probar_desde_internet.h\"\r\n#include \"common/protocol/lista_del_servidor.h\""
+  },
+  {
+   "archivo": "src/client/ui/programa.cpp",
+   "viejo": "    if (paso.config.relays.empty() || (hostear_.configurando && carpeta_config_.empty())) {\r\n      return;\r\n    }\r\n    cliente::PedidoDePrueba pedido;\r\n    pedido.relay = paso.config.relays.front();\r\n    pedido.puerto = puerto;\r\n    pedido.upnp = upnp_en_la_prueba(paso.config, paso.sin_upnp);\r\n    pedido.publicas = paso.config.abrir_en_redes_publicas;\r\n",
+   "nuevo": "    auto armado = pedido_de_prueba(paso, guardados_, protocolo::directorio_oficial(), puerto);\r\n    if (!armado) {\r\n      if (puerto != 0) paso.hay_directorio = false;\r\n      return;\r\n    }\r\n    if (hostear_.configurando && carpeta_config_.empty()) {\r\n      return;\r\n    }\r\n    cliente::PedidoDePrueba pedido = std::move(*armado);\r\n"
+  },
+  {
+   "archivo": "src/client/ui/programa.cpp",
+   "viejo": "                         const red::Direccion&) -> std::optional<protocolo::EstadoUpnp> {\r\n        sesion->ordenar(cliente::Orden{protocolo::EsperarPruebaDePuerto{numero}});",
+   "nuevo": "                         const red::Direccion& destino) -> std::optional<protocolo::EstadoUpnp> {\r\n        sesion->ordenar(cliente::Orden{protocolo::EsperarPruebaDePuerto{numero, destino}});"
+  },
+  {
+   "archivo": "src/client/ui/programa.cpp",
+   "viejo": "    paso.probando = prueba_red_.empezar(std::move(pedido)) || paso.probando;",
+   "nuevo": "    const bool por_directorio = pedido.por_directorio;\r\n    if (prueba_red_.empezar(std::move(pedido))) {\r\n      paso.probando = true;\r\n      paso.por_directorio = por_directorio;\r\n    }"
+  },
+  {
+   "archivo": "src/client/ui/programa.cpp",
+   "viejo": "    pantalla.red.sin_upnp = !desde_windows(6, 2);\r\n    if (config.relays.empty()) {",
+   "nuevo": "    pantalla.red.sin_upnp = !desde_windows(6, 2);\r\n    pantalla.red.hay_directorio =\r\n        cliente::destino_de_prueba({}, guardados_, protocolo::directorio_oficial()).destino.has_value();\r\n    if (config.relays.empty()) {"
+  }
+ ]
+}

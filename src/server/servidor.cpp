@@ -3555,7 +3555,9 @@ void Servidor::esperar_prueba_de_puerto(Conexion& conexion, const protocolo::Mar
     negar(conexion, TipoMensaje::esperar_prueba_de_puerto, MotivoNegado::sin_permiso);
     return;
   }
-  prueba_.esperar(pedido->numero, direcciones_de_relays(), Reloj::now());
+  auto permitidas = direcciones_de_relays();
+  if (pedido->origen) permitidas.push_back(*pedido->origen);
+  prueba_.esperar(pedido->numero, permitidas, Reloj::now());
 }
 
 }
