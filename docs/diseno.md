@@ -734,7 +734,7 @@ La huella es el SHA-256 de la clave pública del servidor, no de su certificado:
   - **Límites conocidos:**
     - quien intenta 5 veces en un minuto con una huella equivocada queda bloqueado 5 minutos, y con él su IP: por eso el programa nunca reintenta solo después de ese aviso;
     - detrás de una IP compartida por muchos (CGNAT de los celulares), un atacante puede bloquear también a los demás;
-    - por el relay, el servidor aplica estos topes a la IP real de cada persona, que le pasa su relay por la conexión cifrada (el servidor se la cree solo a sus relays); las pruebas del directorio (etapa 7) van a necesitar su propia regla, porque llegan desde una misma IP.
+    - por el relay, el servidor aplica estos topes a la IP real de cada persona, que le pasa su relay por la conexión cifrada (el servidor se la cree solo a sus relays); las pruebas del directorio (etapa 7) y las de los nodos de la lista pública van a necesitar su propia regla, porque llegan desde una misma IP.
   - **Topes de conexiones:** 4 a medio saludar y 16 en total por IP (detrás de un módem puede haber varias personas), 64 a medio saludar en total y 512 conexiones.
   - Durante un ataque, la consola avisa cada IP una vez cada tanto, y no en cada intento.
   - **Límite honesto:** si el ataque llena la conexión a internet del host, ningún programa en esa PC lo puede frenar, porque el tráfico no llega a pasar por el servidor. Para eso está el relay (ver "Conectarse desde internet").
@@ -1026,7 +1026,7 @@ Muchos proveedores de internet en Argentina comparten una misma IP pública entr
 | Red privada virtual (Tailscale, ZeroTier) | Instalarla en todas las PCs | Sí |
 | Relay | Alguien que hostee el relay | Sí |
 
-El **relay** es un intermediario que reenvía los datos cifrados hasta tu PC sin poder leerlos. Es la opción recomendada para servidores en Windows XP o 7. Falta decidir quién hostea el oficial (se decide antes de la etapa 11); hasta entonces se usa "agregar relay".
+El **relay** es un intermediario que reenvía los datos cifrados hasta tu PC sin poder leerlos. Es la opción recomendada para servidores en Windows XP o 7. No hay relay oficial en la PC del creador del proyecto (decisión del dueño, 2026-12-14): se usan relays propios o de la comunidad con "agregar relay". Quién hostea un relay oficial, si lo hay, se decide antes de la etapa 11.
 
 **Cómo funciona por dentro:**
 - **Tiene su propia clave y huella,** como un servidor. Su enlace (`ventrik://relay/...`) lleva dirección, puerto y huella. El programa lo reconoce por la huella: si ya lo tenés agregado con otra dirección, usa la tuya.
@@ -1058,9 +1058,9 @@ El panel de hosting muestra todo lo necesario para abrir el servidor a mano, y d
 - **IP pública:** el panel la muestra, igual que cualquier página de "cuál es mi IP".
 - **Abrir el puerto:** en el módem se reenvía el 7700 TCP y UDP a la IP local; el panel da la indicación exacta y, si el módem lo permite, lo intenta solo con UPnP. Conviene reservar la IP local en el módem para que no cambie. Con dos routers en cadena, hay que reenviarlo en los dos.
 - **Firewall de Windows:** el servidor crea la regla para su puerto; pide permiso de administrador una sola vez.
-- **Probar desde internet:** un servicio externo (el directorio o el relay) intenta conectarse a la IP pública y al puerto, y dice si responde. Es la única forma segura de saber que funciona, y anda antes de iniciar el servidor: el programa abre el puerto un momento para la prueba. Si el directorio y el relay están apagados, la prueba no está disponible, pero el servidor anda igual.
+- **Probar desde internet:** un servicio externo (un nodo, un directorio agregado o el relay) intenta conectarse a la IP pública y al puerto, y dice si responde. Es la única forma segura de saber que funciona, y anda antes de iniciar el servidor: el programa abre el puerto un momento para la prueba. Si no contesta ninguno, la prueba no está disponible, pero el servidor anda igual.
 - **Si la prueba falla con todo bien configurado:** probablemente el proveedor usa CGNAT. La IP que muestran las páginas está compartida con otros clientes y el reenvío del módem no llega. Ahí sirven IPv6, pedirle una IP propia al proveedor, una red privada virtual o el relay.
-- **Lista pública:** no necesita otro puerto abierto. El servidor se anota hacia afuera y el directorio comprueba el puerto del servidor.
+- **Lista pública:** no necesita otro puerto abierto. El servidor publica hacia afuera y los nodos comprueban el puerto del servidor; si es nodo, usa ese mismo puerto con un saludo propio.
 
 **Búsqueda por puerto:** encuentra servidores en tu red local. Primero pregunta en el puerto de descubrimiento (7701) y los servidores responden solos; si alguno no responde, busca por puerto o por rango, por ejemplo del 7700 al 7710. No busca en internet: sería lento, no encontraría servidores detrás de CGNAT y los proveedores lo tratan como abuso. Si alguien de la red se hace pasar por un servidor que ya tenés guardado (mismo nombre o misma dirección, otra huella), Explorar lo marca y no deja conectar. El nombre de fábrica ("Mi servidor", en cualquier idioma) no cuenta para esa marca, porque lo comparten muchos servidores; la misma dirección con otra huella sigue bloqueando, y una huella nueva igual pide "Confiar en esta huella". (Decidido por el dueño en la etapa 6, paso 6.4, 2026-11-11.)
 
@@ -1068,16 +1068,38 @@ El panel de hosting muestra todo lo necesario para abrir el servidor a mano, y d
 
 Además de la búsqueda en la red local, el programa muestra una lista de servidores públicos, como la de Mumble, y se busca sobre todo por nombre.
 
-- **Cómo funciona:** el dueño marca "Aparecer en la lista pública" y el servidor se anota en un directorio: un servicio que solo guarda la lista (nombre, descripción, etiquetas, región, personas, acceso, huella y cómo conectarse). No pasa voz, chat ni imágenes: en modo Visual, el fondo y el icono animados de un servidor los pide el programa a ese mismo servidor cuando lo elegís en la lista, y quedan guardados en la PC. Así la PC del directorio no carga con ese tráfico.
+- **Cómo funciona:** el dueño marca "Aparecer en la lista pública" y el servidor publica su ficha firmada en la red de servidores públicos (ver "Red repartida de la lista pública"). La ficha solo lleva nombre, descripción, etiquetas, región, personas, acceso, huella y cómo conectarse. La red no pasa voz, chat ni imágenes: en modo Visual, el fondo y el icono animados de un servidor los pide el programa a ese mismo servidor cuando lo elegís en la lista, y quedan guardados en la PC. Así los nodos no cargan con ese tráfico.
 - **Búsqueda:** por nombre primero, y también por IP o por región (país o ciudad). No distingue mayúsculas ni tildes. Lo que coincide por nombre aparece arriba, y cada resultado dice con qué coincidió.
 - **Filtros y orden:** categoría, región, con lugar libre y sin contraseña; orden por ping, personas o nombre; la estrella guarda el servidor en «Guardados» (con 32 guardados, se borra el que más tiempo lleva sin responder).
 - **Ping:** lo mide el programa solo del servidor elegido (en el detalle); en la lista se ve «—». Los que van por relay se miden siempre, contra el relay (decisión del dueño).
 - **Detalle:** al elegir un servidor se ven sus canales, reglas, acceso, nivel de seguridad y huella, antes de conectarse.
 - **También con CGNAT y contraseña:** Mumble solo lista servidores sin contraseña y accesibles desde todo internet. Acá un servidor detrás de CGNAT figura a través del relay, y uno con contraseña figura con su candado.
-- **Directorio oficial en una PC común:** lo hostea el creador del proyecto en su propia PC. Es un programa chico (`ventrik_directorio.exe`, en la misma carpeta que el servidor y el relay) que corre junto a lo demás, sin servidor alquilado. Necesita IP pública con un puerto abierto (7702 TCP por ahora) y un nombre de DNS dinámico gratuito, para que los programas lo sigan encontrando aunque cambie la IP.
-- **No es una dependencia:** si el directorio está apagado, se pausan la lista pública y el buzón de reportes (los reportes esperan en cada PC). Todo lo demás anda igual: los servidores guardados, la conexión por IP, la búsqueda en la red local, los códigos cortos (los traduce el relay) y las invitaciones con enlace completo. El programa muestra la última copia de la lista que descargó, marcada con su fecha, y cuando el directorio vuelve, los servidores se anotan solos de nuevo.
-- **Varios directorios:** cualquiera puede montar otro con el mismo programa, y el programa permite agregarlos. Nadie controla la lista entera.
-- **Seguridad del directorio:** el servidor se anota firmando con su clave, y el directorio comprueba que responde antes de listarlo, así nadie anota un servidor ajeno. Un servidor por relay no publica su IP. Hay límites contra servidores falsos en masa y contra nombres que imitan a otros. La huella la publica el directorio; si un conocido te pasó otra, vale la del conocido.
+- **Sin directorio central:** no hay directorio oficial ni PC del creador del proyecto de la que dependa la lista (decisión del dueño, 2026-12-14). Son nodos los servidores con "Aparecer en la lista pública" que se alcanzan directo, y quien corra `ventrik_directorio.exe`. Cada nodo guarda la lista entera. El programa entra a la red por el primer contacto: PCs ya conocidas, servidores donde entraste, Guardados, la red local, directorios agregados a mano y enlaces de entrada (ver "Red repartida de la lista pública").
+- **No es una dependencia:** sin red, el programa muestra la última copia de la lista que descargó, marcada con su fecha. Todo lo demás anda igual: los servidores guardados, la conexión por IP, la búsqueda en la red local, los códigos cortos (siguen en el relay) y las invitaciones con enlace completo.
+- **Directorios opcionales:** `ventrik_directorio.exe` queda como nodo fijo opcional que cualquiera puede correr, y el programa permite agregarlos a mano (Ajustes → Directorios). Nadie controla la lista entera.
+- **Seguridad de la lista:** la ficha va firmada con la clave del servidor y lleva su huella, así nadie anota un servidor ajeno ni la cambia por el camino; los nodos comprueban que el servidor responde antes de pasarla. Un servidor por relay no publica su IP. Hay límites contra servidores falsos en masa y contra nombres que imitan a otros. Si un conocido te pasó otra huella, vale la del conocido.
+
+### Red repartida de la lista pública
+
+Decisión del dueño (2026-12-14, plan en docs/plan_lista_p2p.md): la lista pública va de PC a PC, sin servidores centrales. Si la PC del creador del proyecto está apagada, la lista anda igual.
+
+- **Primer contacto,** en este orden, quedándose con los que contestan:
+  1. **PCs ya conocidas:** la libreta de nodos que contestaron antes (en programa.dat).
+  2. **Servidores donde entraste:** al conectarte por invitación (enlace, código corto o IP), el programa le pide unos pocos nodos por la misma conexión cifrada. Cualquier invitación sirve de puerta.
+  3. **Guardados:** los servidores de la estrella.
+  4. **Red local:** la búsqueda que ya existe.
+  5. **Directorios agregados a mano** y **enlaces de entrada** (`ventrik://red/...`) que cualquiera pega en un foro o chat.
+- **Recién instalado, sin nada de eso:** Explorar se ve vacío con «Para ver la lista pública, entrá una vez a cualquier servidor o pegá un enlace de entrada». Después recuerda los nodos. A futuro, opcional: un archivo firmado en GitHub con puertas de voluntarios.
+- **Nodos:** servidores con "Aparecer en la lista pública" que se alcanzan directo, y quien corra `ventrik_directorio.exe`. Cada nodo guarda la lista entera (tope de 2.000 fichas). Programas y servidores por relay solo preguntan y publican.
+- **Puerto:** el mismo del servidor, con un saludo propio; no hay que abrir otro.
+- **Encontrar nodos:** libreta estilo Kademlia, solo para encontrar nodos (la lista no se reparte por partes). Los contactos viejos que contestan no se cambian por nuevos.
+- **Publicar:** ficha firmada con la clave del servidor, con fecha y prueba de trabajo, a unos pocos nodos. Se renueva sola y vence si deja de renovarse.
+- **Pasarse la lista:** dos nodos comparan una huella por cajón y se mandan solo lo que cambió.
+- **Buscar:** el programa baja la lista de 2 o 3 nodos de redes distintas, las junta y busca en la PC; sin respuesta, usa la copia guardada con su fecha.
+- **Nombres parecidos:** se muestran los dos con el aviso «nombre parecido», salvo el que está en Guardados.
+- **Protección:** firma con la huella, prueba de trabajo, topes por IP, red y relay, comprobación de alcance, plegado de nombres, ficha por relay sin IP, juntar varios nodos y Guardados como contactos fijos.
+- **Que no se trabe:** topes por IP o red de pedidos, de conexiones a medio saludar y de subida; nada se contesta más grande que la pregunta; TCP con TLS; todo en la vuelta de red que ya existe; la voz nunca depende de la lista.
+- **IP:** quien abre un servidor público acepta mostrar su IP, igual que al compartir su enlace. No se esconde a nivel de red (nada de rebotes ni tipo Tor); el programa solo la oculta en pantallas y en la lista visible cuando no hace falta. Siguen: una ficha por relay nunca lleva IP, y con el relay prendido no se abre UPnP.
 
 ### Invitaciones
 
@@ -1087,7 +1109,7 @@ Las invitaciones funcionan como en Discord: un enlace con vencimiento y cantidad
 - **Opciones de cada invitación:** vence en 30 minutos, 1 hora, 6 horas, 12 horas, 1 día, 7 días o nunca; usos máximos sin límite, 1, 5, 10, 25, 50 o 100; entrar sin contraseña; miembro temporal, que sale al desconectarse si nadie le dio un rol.
 - **Un solo uso:** tiene su propio botón. Al usarse queda anulada, y la lista muestra quién la creó y quién la usó.
 - **Anular:** cualquier invitación se puede anular en cualquier momento.
-- **Código corto** (por ejemplo `K7Q2-WXPL`): 8 letras del alfabeto de la huella (sin 0, 1, 8 ni 9), para escribir a mano. No alcanza para llevar la dirección y la huella, así que el relay o el directorio lo traducen. Se le pregunta solo al relay que elegís (o al que nombra el enlace). El relay no recibe el código, sino una huella lenta (Argon2id) que no sirve para usarlo. La huella del servidor depende de ese relay, y "Entrar con invitación" lo dice. Si el relay está apagado, el código corto no funciona; el enlace completo sí.
+- **Código corto** (por ejemplo `K7Q2-WXPL`): 8 letras del alfabeto de la huella (sin 0, 1, 8 ni 9), para escribir a mano. No alcanza para llevar la dirección y la huella, así que el relay lo traduce. Se le pregunta solo al relay que elegís (o al que nombra el enlace). El relay no recibe el código, sino una huella lenta (Argon2id) que no sirve para usarlo. La huella del servidor depende de ese relay, y "Entrar con invitación" lo dice. Si el relay está apagado, el código corto no funciona; el enlace completo sí.
 - **Enlace completo** (`ventrik://invitar/...`): lleva un secreto largo (128 bits), la huella entera y los caminos (IPv4, IPv6 y el relay con su huella). Funciona sin ningún servicio intermedio y es el más seguro, porque el programa comprueba la huella por su cuenta. Con "Ocultar mi IP" lleva solo el relay. Nunca lleva una IPv6 temporal ni una armada con la dirección física de la placa.
 - **Abrir los enlaces `ventrik://`:** Ventrik se anota en Windows, en el usuario (sin permiso de administrador, también en XP), para abrirlos como `--enlace "%1"`. Con Ventrik ya abierto, el enlace le llega a ese. Abre "Entrar con invitación" ya lleno, y nunca se conecta solo: muestra la huella y espera que toques "Entrar". Si llega otro enlace mientras mirás uno, no lo pisa: aparece "Llegó otro enlace" para elegir.
 - **Seguridad:** el enlace y el código corto salen al azar y el servidor guarda solo un HMAC de cada uno. Los códigos cortos inválidos tienen espera creciente y un tope propio. Nunca van al registro.
@@ -1158,9 +1180,9 @@ Inicio suma arriba las pestañas "Servidores | Amigos", con la cantidad de solic
 - **Cómo entrar a la red,** en este orden:
   1. las PCs que ya conocía;
   2. la red local;
-  3. el directorio y el relay de Ventrik, que hacen de puerta de entrada.
+  3. los servidores donde entraste y el resto del primer contacto de la lista pública, que hacen de puerta de entrada (usa la misma red, ver "Red repartida de la lista pública").
 
-  Si el directorio está apagado, los que ya estaban adentro se siguen encontrando. La barra de abajo de Amigos dice por dónde entró.
+  Sin ninguna puerta, los que ya estaban adentro se siguen encontrando. La barra de abajo de Amigos dice por dónde entró.
 - **Solo los amigos saben si estás conectado y tu dirección:**
   - cada par de amigos busca al otro en un lugar de la red que solo ellos dos pueden calcular: sale de un secreto compartido y cambia cada día;
   - lo que se publica ahí va cifrado para ese amigo y firmado;
@@ -1575,10 +1597,10 @@ Reglas para que se entiendan:
 El botón "Reportar" está en Inicio y en Ajustes → Acerca de. Sirve para contar un error o proponer una mejora sin salir del programa y sin tener cuenta en ningún lado.
 
 - **Qué se envía:** si es un error o una idea, el texto y, si la persona lo deja marcado, datos técnicos: versión, compilación (moderna o clásica), Windows, procesador, memoria y las últimas 200 líneas del registro del programa. El registro se escribe sin nombres, direcciones IP, mensajes ni contraseñas, y se puede ver exactamente qué se envía antes de mandarlo. La captura de pantalla es opcional y se muestra antes de enviarla, porque puede tener chats o nombres.
-- **Adónde va:** al buzón de reportes, una parte del programa del directorio que corre en la PC del creador del proyecto. Viaja cifrado con TLS 1.3. No lleva la identidad de la persona ni sus servidores; el contacto es opcional y se borra al cerrar el reporte.
-- **Si el buzón está apagado:** el reporte queda guardado en la PC y se envía solo cuando vuelve. Mientras tanto, "Copiar para GitHub" deja el texto listo para pegarlo como issue en el repositorio público.
+- **Adónde va:** Reportar arma el texto y abre la página de reportes de GitHub del repositorio público, donde la persona lo pega y lo envía. No hay buzón en la PC del creador del proyecto (decisión del dueño, 2026-12-14). No lleva la identidad de la persona ni sus servidores.
+- **Directorio con buzón:** un directorio agregado a mano puede tener buzón; ahí el reporte viaja cifrado con TLS 1.3, el contacto es opcional y se borra al cerrar el reporte, y si el buzón está apagado el reporte queda guardado en la PC y se envía solo cuando vuelve.
 - **Contra el abuso:** límite de reportes por hora y por IP (la IP se usa solo para ese límite y no se guarda con el reporte), tamaño máximo de texto y de captura, y la captura se recodifica en un proceso aparte, como cualquier imagen.
-- **Cómo los ve el creador:** el directorio los guarda con un número (por ejemplo R-0142), el tipo, la versión y un estado: nuevo, visto o resuelto. Quien reportó ve ese estado en «Mis reportes», dentro de la misma ventana de Reportar: su programa guarda un código secreto por reporte y con él consulta el buzón.
+- **Cómo los ve quien lleva el buzón:** el directorio los guarda con un número (por ejemplo R-0142), el tipo, la versión y un estado: nuevo, visto o resuelto. Quien reportó ve ese estado en «Mis reportes», dentro de la misma ventana de Reportar: su programa guarda un código secreto por reporte y con él consulta el buzón.
 - **Nada se envía solo:** no hay reportes automáticos. Si el programa se cerró por un error, la próxima vez que abre ofrece reportarlo, con los datos a la vista.
 
 ## Viabilidad como programa gratuito
@@ -1600,8 +1622,8 @@ Para que Ventrik sea gratis y siga funcionando sin una empresa detrás, no puede
 | Descargas y actualizaciones | Instaladores y actualizaciones firmadas | Ninguno | Se publican en GitHub, gratis para proyectos públicos |
 | Firma de código | Que Windows no muestre el programa como peligroso | Ninguno | [SignPath Foundation](https://signpath.org/) firma gratis proyectos de código abierto y verifica que el .exe salga del código publicado |
 | Base de virus | Mantener ClamAV al día | Ninguno | Cada PC la baja de ClamAV; el servidor la comparte con sus usuarios si eso falla |
-| Directorio de la lista pública | Guardar la lista, la prueba desde internet y el buzón de reportes | Ninguno: corre en la PC del creador del proyecto | Si está apagado, nada deja de conectar; y cualquiera puede montar otro |
-| Relay oficial | Servidores detrás de CGNAT o en XP y 7, y los códigos cortos | El más caro: crece con el uso | Límites, donaciones y relays de la comunidad |
+| Lista pública | Guardar y pasar la lista, y la prueba desde internet | Ninguno: lo llevan los servidores públicos | Sin nodos a mano, nada deja de conectar; y cualquiera puede correr un directorio |
+| Relay oficial | Servidores detrás de CGNAT o en XP y 7, y los códigos cortos | El más caro: crece con el uso | No corre en la PC del creador del proyecto: relays propios o de la comunidad, límites y donaciones |
 
 **Relay oficial con límites:**
 
@@ -1649,7 +1671,7 @@ El desarrollo va en quince etapas, y la primera es una prueba chica de voz para 
 4. **Identidad y seguridad:** claves de identidad, contraseñas con Argon2id, DPAPI y contraseña maestra, niveles de seguridad, historial cifrado, bloqueo automático, aviso de equipo nuevo, avisos de acciones de administradores y respaldo, mudanza y cambio de clave del servidor.
 5. **Archivos y antivirus:** subida, descarga, reanudación, prioridad de la voz, ClamAV en el servidor, base de virus compartida por el servidor y envío de comprimidos con contraseña.
 6. **Red:** panel de red y puertos (placa, puertos, UPnP opcional y prueba desde internet), búsqueda en la red local, relay (el oficial y agregar otros) e invitaciones.
-7. **Lista pública:** directorio (y agregar otros directorios), búsqueda por nombre, IP o región, su seguridad, el buzón de reportes y el botón Reportar, sin captura todavía.
+7. **Lista pública:** directorio (y agregar otros directorios), búsqueda por nombre, IP o región, su seguridad, el buzón de reportes y el botón Reportar, sin captura todavía. Después la lista pasa a ir de PC a PC, sin directorio oficial (docs/plan_lista_p2p.md, decisión del dueño, 2026-12-14).
 8. **Servidores grandes:** tope de voces, calidad dinámica, capacidad estimada, canal escenario, modo canal grande, chat lento, reconexiones escalonadas y la subida del servidor repartida en un solo lugar, por prioridades.
 9. **Moderación:** roles, permisos por rol y canal (también para susurrar, y "Compartir pantalla" apagado hasta la etapa 12), baneos y barreras de entrada.
 10. **Modo Visual:** perfiles, tarjeta con fondo animado, efecto por fuera y animación al abrirse, Inicio en modo Visual, personalización del servidor (icono animado, fondo del chat y color del tema en los detalles), marcos de avatar, editor de efectos con su código para compartir, GIFs, stickers y la captura en los reportes, que usa el mismo proceso aparte para imágenes, armado como "proceso de medios".
@@ -1674,7 +1696,7 @@ Estas decisiones quedan abiertas; ninguna frena la primera etapa.
 - [ ] Búsqueda de marcas para el nombre Ventrik (INPI y otros países donde se vaya a usar).
 - [ ] Nombre propio para las funciones de personalización.
 - [ ] Puertos predeterminados (7700, 7701, 7702 y 7703 por ahora).
-- [ ] Quién opera el relay oficial y con qué cuenta de donaciones (el directorio oficial lo hostea el creador del proyecto) Sigue sin definir: se decide antes de la etapa 11; hasta entonces cada servidor usa "agregar relay" con el enlace de uno propio o de la comunidad.
+- [ ] Quién opera el relay oficial y con qué cuenta de donaciones. No va en la PC del creador del proyecto, y no hay directorio oficial (decisión del dueño, 2026-12-14). Se decide antes de la etapa 11; hasta entonces cada servidor usa "agregar relay" con el enlace de uno propio o de la comunidad.
 - [ ] Límites definitivos del modo servidor limitado y del relay oficial, después de probar.
 - [ ] Mensajes privados dentro de un servidor. Entre amigos ya están diseñados, sin servidor y cifrados de punta a punta (etapa 14, ver "Amigos y llamadas directas").
 - [ ] Qué implementación de MLS usar para la etapa 14: tiene que compilar para XP.

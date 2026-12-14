@@ -16,8 +16,8 @@ Ninguna biblioteca nueva hace falta si se aceptan las recomendaciones de abajo.
 ### Preguntas abiertas
 1. **¿El directorio es un programa aparte o parte del relay?** **Recomiendo** un programa aparte, `ventrik_directorio.exe`, con el código que ya comparten (cuentas por IP, prueba de trabajo, prueba de puerto, registro, consola) sacado del relay a una biblioteca común. Así coincide con el diseño («cualquiera puede montar otro con el mismo programa») y una falla de uno no tira al otro.
 2. **Puerto 7702.** **Recomiendo** dejarlo: TCP 7702 con TLS 1.3, sin UDP. Hay que reenviarlo a mano en el módem (UPnP pedido por Windows dura menos de 15 s en este módem), igual que el 7700 y el 7703.
-3. **DNS dinámico gratis.** **Recomiendo**, en este orden: (a) si el módem trae DNS dinámico propio (muchos traen No-IP o DynDNS), usarlo: cero código nuestro; (b) si no, DuckDNS (gratis, sin confirmar cada mes como No-IP), actualizado por una tarea programada de Windows con `curl` (viene con Windows 10): tampoco es código de Ventrik. Hace falta que el dueño cree la cuenta con sus manos y nos pase solo el nombre elegido (el token queda en su PC, fuera del repositorio).
-4. **¿La PC del dueño hostea el directorio oficial ya en esta etapa?** **Recomiendo** que sí, porque la prueba a mano necesita un directorio de verdad en internet. El programa trae como «Oficial» el nombre de DNS dinámico más la huella del directorio (la huella va escrita en el programa: aunque alguien engañe al DNS, no puede hacerse pasar por el directorio). La clave del directorio necesita copia de respaldo: si se pierde, todos los programas necesitan una versión nueva.
+3. **DNS dinámico gratis.** **Recomiendo**, en este orden: (a) si el módem trae DNS dinámico propio (muchos traen No-IP o DynDNS), usarlo: cero código nuestro; (b) si no, DuckDNS (gratis, sin confirmar cada mes como No-IP), actualizado por una tarea programada de Windows con `curl` (viene con Windows 10): tampoco es código de Ventrik. Hace falta que el dueño cree la cuenta con sus manos y nos pase solo el nombre elegido (el token queda en su PC, fuera del repositorio). (Reemplazado por docs/plan_lista_p2p.md, decisión del dueño, 2026-12-14: no hay directorio Oficial en la PC del dueño.)
+4. **¿La PC del dueño hostea el directorio oficial ya en esta etapa?** **Recomiendo** que sí, porque la prueba a mano necesita un directorio de verdad en internet. El programa trae como «Oficial» el nombre de DNS dinámico más la huella del directorio (la huella va escrita en el programa: aunque alguien engañe al DNS, no puede hacerse pasar por el directorio). La clave del directorio necesita copia de respaldo: si se pierde, todos los programas necesitan una versión nueva. (Reemplazado por docs/plan_lista_p2p.md, decisión del dueño, 2026-12-14: no hay directorio Oficial en la PC del dueño.)
 5. **¿Cómo se prueba sin otra PC?** Las pruebas automáticas corren todo en 127.0.0.1. Para la prueba a mano, la HP sale a internet por la zona Wi-Fi del celular. Este módem no deja que algo de la casa entre a la IP pública de la casa, así que **esta PC** se conecta a su propio directorio por una entrada local (127.0.0.1:7702 con la misma huella), y el directorio comprueba los servidores y relays de esta misma PC por 127.0.0.1 («direcciones propias» en su configuración). **Recomiendo** esta entrada local en vez de pedir otra PC.
 
 ### Cambios a docs/diseno.md (piden permiso; no se toca nada hasta que digas)
@@ -128,7 +128,7 @@ Cómo se ejecuta (orden del dueño, 2026-11-27): toda la etapa corre en una sola
 | docs/estado.md | 2 % | Haiku medium |
 
 ### 7.4 Ajustes → Red → Directorios y la prueba por el directorio (chico; no se parte)
-- **Qué trae:** «Directorios» deja de tener PRONTO: el Oficial (se puede apagar, no borrar), agregar otro con su enlace y quitarlo. «Probar desde internet» usa el directorio cuando no hay relay en la lista; con el relay marcado sigue sin abrir UPnP (invariante).
+- **Qué trae:** «Directorios» deja de tener PRONTO: el Oficial (se puede apagar, no borrar), agregar otro con su enlace y quitarlo (el Oficial se saca: docs/plan_lista_p2p.md, 2026-12-14). «Probar desde internet» usa el directorio cuando no hay relay en la lista; con el relay marcado sigue sin abrir UPnP (invariante).
 - **Partes:** src/client/ui/ajustes, src/client/probar_desde_internet.
 - **Datos de afuera:** el enlace pegado (lector de 7.0, ya con fuzzing).
 - **Pruebas:** agregar, quitar, enlace roto rechazado; la prueba de afuera por el directorio con el relay marcado no abre UPnP.
@@ -158,6 +158,7 @@ Cómo se ejecuta (orden del dueño, 2026-11-27): toda la etapa corre en una sola
 | docs/estado.md | 2 % | Haiku medium |
 
 ### 7.6 El directorio oficial en esta PC (chico; no se parte)
+- **Reemplazado por docs/plan_lista_p2p.md (decisión del dueño, 2026-12-14).** Lo que sigue queda como historia.
 - **Qué trae:** el directorio corriendo en esta PC con su clave respaldada, la regla del firewall, el DNS dinámico andando (pregunta 3), el enlace Oficial escrito en el programa, la entrada local (127.0.0.1) para esta PC y las «direcciones propias» del directorio. Casi todo es configuración; el código es un cambio masticado (el enlace Oficial).
 - **Necesita las manos del dueño:** crear la cuenta del DNS dinámico (o activarlo en el módem) y reenviar el 7702 TCP en el módem.
 - **Pruebas:** la HP por la zona Wi-Fi del celular ve el directorio por su nombre (se hace en la tanda final; antes se comprueba desde esta PC que el nombre apunta a la IP pública, sin escribirla en ningún documento).
@@ -196,7 +197,7 @@ tools\check.ps1 completo; fuzzing de 10 minutos (lo leído de afuera es mucho en
 | 7.3 Explorar | grande | sí |
 | 7.4 Ajustes → Directorios | chico | no |
 | 7.5 Reportes y buzón | grande | sí |
-| 7.6 Directorio oficial en esta PC | chico | no |
+| 7.6 Directorio oficial en esta PC (reemplazado por docs/plan_lista_p2p.md, 2026-12-14) | chico | no |
 | 7.7 Ataques y estrés | medio | sí |
 | 7.8 Cierre | medio | sí (revisión y arreglos aparte) |
 
