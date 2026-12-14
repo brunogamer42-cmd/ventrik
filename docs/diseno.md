@@ -1090,10 +1090,11 @@ Decisión del dueño (2026-12-14, plan en docs/plan_lista_p2p.md): la lista púb
   4. **Red local:** la búsqueda que ya existe.
   5. **Directorios agregados a mano** y **enlaces de entrada** (`ventrik://red/...`) que cualquiera pega en un foro o chat.
 - **Recién instalado, sin nada de eso:** Explorar se ve vacío con «Para ver la lista pública, entrá una vez a cualquier servidor o pegá un enlace de entrada». Después recuerda los nodos. A futuro, opcional: un archivo firmado en GitHub con puertas de voluntarios.
-- **Nodos:** servidores con "Aparecer en la lista pública" que se alcanzan directo, y quien corra `ventrik_directorio.exe`. Cada nodo guarda la lista entera (tope de 2.000 fichas). Programas y servidores por relay solo preguntan y publican.
+- **Nodos:** servidores con "Aparecer en la lista pública" que se alcanzan directo, y quien corra `ventrik_directorio.exe`. Cada nodo guarda la lista entera (tope de 2.000 fichas). Programas, servidores con el relay en uso y la versión clásica (XP) nunca son nodos: solo preguntan y publican (decisión del dueño, 2026-12-14). El relay marcado sin ningún relay en la lista cuenta como apagado, igual que para UPnP.
 - **Puerto:** el mismo del servidor, con un saludo propio; no hay que abrir otro.
 - **Encontrar nodos:** libreta estilo Kademlia, solo para encontrar nodos (la lista no se reparte por partes). Los contactos viejos que contestan no se cambian por nuevos.
-- **Publicar:** ficha firmada con la clave del servidor, con fecha y prueba de trabajo, a unos pocos nodos. Se renueva sola y vence si deja de renovarse.
+- **Publicar:** ficha firmada con la clave del servidor, con fecha y prueba de trabajo, a unos pocos nodos. Se renueva sola y vence si deja de renovarse. Con el relay en uso, la ficha la entrega el relay: el servidor nunca se conecta directo a un nodo para publicar, así los nodos no ven su IP.
+- **Explorar:** contacta como mucho 3 nodos, y solo mientras Explorar está abierto; primero los directorios agregados y los Guardados. Nunca contacta a un servidor por estar en la lista: el ping sigue yendo solo al servidor que la persona eligió (decisión del dueño, 2026-12-14).
 - **Pasarse la lista:** dos nodos comparan una huella por cajón y se mandan solo lo que cambió.
 - **Buscar:** el programa baja la lista de 2 o 3 nodos de redes distintas, las junta y busca en la PC; sin respuesta, usa la copia guardada con su fecha.
 - **Nombres parecidos:** se muestran los dos con el aviso «nombre parecido», salvo el que está en Guardados.
@@ -1597,10 +1598,12 @@ Reglas para que se entiendan:
 El botón "Reportar" está en Inicio y en Ajustes → Acerca de. Sirve para contar un error o proponer una mejora sin salir del programa y sin tener cuenta en ningún lado.
 
 - **Qué se envía:** si es un error o una idea, el texto y, si la persona lo deja marcado, datos técnicos: versión, compilación (moderna o clásica), Windows, procesador, memoria y las últimas 200 líneas del registro del programa. El registro se escribe sin nombres, direcciones IP, mensajes ni contraseñas, y se puede ver exactamente qué se envía antes de mandarlo. La captura de pantalla es opcional y se muestra antes de enviarla, porque puede tener chats o nombres.
-- **Adónde va:** Reportar arma el texto y abre la página de reportes de GitHub del repositorio público, donde la persona lo pega y lo envía. No hay buzón en la PC del creador del proyecto (decisión del dueño, 2026-12-14). No lleva la identidad de la persona ni sus servidores.
+- **Adónde va (buzón repartido):** no hay buzón en la PC del creador del proyecto ni reportes por GitHub, en ninguna versión (decisión del dueño, 2026-12-14). El reporte se cierra con la llave pública del creador, que viene fija en el programa, y se guarda en 3 nodos de la red de la lista pública durante 30 días. Los nodos no lo pueden leer. La PC del creador los junta cuando se prende. Anda también en XP, sin navegador ni cuenta. No lleva la identidad de la persona ni sus servidores, y el texto nunca lleva direcciones IP ni la huella del equipo.
+- **Lo que se puede perder:** si esos 3 nodos se apagan antes de que el creador junte el reporte, ese reporte se pierde. La ayuda lo dice así, sin vueltas.
 - **Directorio con buzón:** un directorio agregado a mano puede tener buzón; ahí el reporte viaja cifrado con TLS 1.3, el contacto es opcional y se borra al cerrar el reporte, y si el buzón está apagado el reporte queda guardado en la PC y se envía solo cuando vuelve.
-- **Contra el abuso:** límite de reportes por hora y por IP (la IP se usa solo para ese límite y no se guarda con el reporte), tamaño máximo de texto y de captura, y la captura se recodifica en un proceso aparte, como cualquier imagen.
-- **Cómo los ve quien lleva el buzón:** el directorio los guarda con un número (por ejemplo R-0142), el tipo, la versión y un estado: nuevo, visto o resuelto. Quien reportó ve ese estado en «Mis reportes», dentro de la misma ventana de Reportar: su programa guarda un código secreto por reporte y con él consulta el buzón.
+- **Contra el abuso:** la misma protección contra basura que la lista pública (prueba de trabajo y topes por IP y por red; la IP se usa solo para esos topes y no se guarda con el reporte), un tope de lugar por nodo (cantidad de reportes y tamaño), tamaño máximo de texto y de captura, y la captura se recodifica en un proceso aparte, como cualquier imagen.
+- **Mis reportes:** dentro de la misma ventana de Reportar, quien reportó ve que su reporte se envió. No ve respuesta ni estado.
+- **Cómo los ve quien lleva un directorio con buzón:** el directorio los guarda con un número (por ejemplo R-0142), el tipo, la versión y un estado: nuevo, visto o resuelto.
 - **Nada se envía solo:** no hay reportes automáticos. Si el programa se cerró por un error, la próxima vez que abre ofrece reportarlo, con los datos a la vista.
 
 ## Viabilidad como programa gratuito
@@ -1623,6 +1626,7 @@ Para que Ventrik sea gratis y siga funcionando sin una empresa detrás, no puede
 | Firma de código | Que Windows no muestre el programa como peligroso | Ninguno | [SignPath Foundation](https://signpath.org/) firma gratis proyectos de código abierto y verifica que el .exe salga del código publicado |
 | Base de virus | Mantener ClamAV al día | Ninguno | Cada PC la baja de ClamAV; el servidor la comparte con sus usuarios si eso falla |
 | Lista pública | Guardar y pasar la lista, y la prueba desde internet | Ninguno: lo llevan los servidores públicos | Sin nodos a mano, nada deja de conectar; y cualquiera puede correr un directorio |
+| Reportes | Errores e ideas que llegan al creador | Ninguno: los guardan los nodos (buzón repartido) | Cifrados con la llave del creador, 30 días en 3 nodos, con tope de lugar por nodo |
 | Relay oficial | Servidores detrás de CGNAT o en XP y 7, y los códigos cortos | El más caro: crece con el uso | No corre en la PC del creador del proyecto: relays propios o de la comunidad, límites y donaciones |
 
 **Relay oficial con límites:**

@@ -16,9 +16,10 @@ En este orden, quedándose con los que contestan:
 Alguien recién instalado, sin invitación, sin red local y sin enlace de entrada ve Explorar vacío con «Para ver la lista pública, entrá una vez a cualquier servidor o pegá un enlace de entrada». Después recuerda los nodos.
 
 ## 3. Publicar y buscar
-- **Nodos:** servidores con «Aparecer en la lista pública» que se alcanzan directo, y quien corra ventrik_directorio.exe. Cada nodo guarda la lista entera (tope de 2.000 fichas, como hoy). Programas y servidores por relay solo preguntan y publican.
+- **Nodos:** servidores con «Aparecer en la lista pública» que se alcanzan directo, y quien corra ventrik_directorio.exe. Cada nodo guarda la lista entera (tope de 2.000 fichas, como hoy). Programas, servidores con el relay en uso y la versión clásica (XP) nunca son nodos: solo preguntan y publican. Relay marcado sin relays en la lista = apagado (puede ser nodo).
 - **Encontrar nodos:** libreta estilo Kademlia; los contactos viejos que contestan no se cambian por nuevos.
-- **Publicar:** ficha firmada con la clave del servidor, con fecha y prueba de trabajo, a unos pocos nodos; se renueva como hoy y vence sola si deja de renovarse.
+- **Publicar:** ficha firmada con la clave del servidor, con fecha y prueba de trabajo, a unos pocos nodos; se renueva como hoy y vence sola si deja de renovarse. Con el relay en uso, la ficha la entrega el relay: el servidor nunca se conecta directo a un nodo para publicar, así los nodos no ven su IP.
+- **Explorar:** contacta como mucho 3 nodos, solo con Explorar abierto, primero directorios agregados y Guardados. Nunca contacta un servidor por estar en la lista (el ping sigue yendo solo al elegido).
 - **Pasarse la lista:** dos nodos comparan una huella por cajón y se mandan solo lo que cambió.
 - **Buscar:** el programa baja la lista de 2 o 3 nodos de redes distintas, las junta y busca en la PC; sin respuesta, la copia guardada con su fecha.
 - **Protección (lo que ya existe):** firma con la huella, prueba de trabajo, topes por IP/red/relay, comprobación de alcance, plegado de nombres, ficha por relay sin IP, juntar varios nodos, Guardados como contactos fijos.
@@ -28,11 +29,14 @@ Alguien recién instalado, sin invitación, sin red local y sin enlace de entrad
 - Quien abre un servidor público acepta mostrar su IP, igual que al compartir su enlace. No se esconde a nivel de red (nada de rebotes ni tipo Tor).
 - El programa no la muestra en pantallas ni en la lista visible si no hace falta.
 - Sigue: una ficha por relay nunca lleva IP; con el relay prendido no se abre UPnP.
+- Con el relay en uso, ni la ficha ni la conexión muestran la IP a los nodos: publica el relay y el servidor no es nodo.
+- Quien mira la lista muestra su IP solo a los 3 nodos (como mucho) que contacta Explorar, y al servidor que elige.
+- Reportes: el texto nunca lleva IPs ni la huella del equipo; los nodos que lo guardan no lo pueden leer.
 
 ## 5. Etapa 7: qué se aprovecha
-- **Se aprovecha:** fichas 112/113 (con firma propia), prueba de trabajo, topes, plegado, comprobación de alcance, reglas de ficha aceptable, Explorar entero, Reportar (cambia adónde va).
+- **Se aprovecha:** fichas 112/113 (con firma propia), prueba de trabajo, topes, plegado, comprobación de alcance, reglas de ficha aceptable, Explorar entero, Reportar (cambia adónde va: buzón repartido).
 - **Queda opcional:** ventrik_directorio.exe como nodo fijo y puerta de entrada que cualquiera corre; Ajustes > Directorios.
-- **Se tira:** el Oficial (`kEnlaceDirectorioOficial`), el paso 7.6, el DNS dinámico y la casilla «Oficial».
+- **Se tira:** el Oficial (`kEnlaceDirectorioOficial`), el paso 7.6, el DNS dinámico, la casilla «Oficial» y los reportes por GitHub (nunca se hicieron; los reemplaza el buzón repartido). En «Mis reportes» ya no hay estado: solo «enviado».
 
 ## 6. Otras partes que dependen de una PC del dueño (docs/diseno.md)
 - 1077, 1078, 1080, 1603: directorio oficial (lo resuelve este plan).
@@ -61,13 +65,14 @@ Alguien recién instalado, sin invitación, sin red local y sin enlace de entrad
 
 ## 8. Preguntas al dueño (con recomendación)
 1. ¿Lista copiada entera o repartida por partes? Copiada entera; Kademlia solo para encontrar nodos.
-2. ¿Quién es nodo? Servidores públicos que se alcanzan directo, más directorios voluntarios.
+2. ¿Quién es nodo? Servidores públicos que se alcanzan directo, más directorios voluntarios. **Decidido (2026-12-14):** nunca un servidor con el relay en uso ni la versión clásica; con relay en uso publica el relay.
 3. ¿Puerto? El mismo del servidor, con un saludo propio (no hay que abrir otro).
 4. ¿Recién instalado sin invitación? Mensaje honesto y enlace de entrada. Opcional: archivo firmado en GitHub con puertas de voluntarios.
-5. ¿Reportes? Reportar arma el texto y abre la página de reportes de GitHub; un directorio agregado a mano puede tener buzón.
+5. ¿Reportes? **Decidido (2026-12-14): buzón repartido**, en todas las versiones, en lugar de GitHub. El reporte se cierra con la llave pública del creador (fija en el programa) y se guarda en 3 nodos durante 30 días; los nodos no lo pueden leer y la PC del creador los junta cuando se prende. Misma protección contra basura que la lista (prueba de trabajo, topes por IP y red) y tope de lugar por nodo (cantidad y tamaño). Sin IPs ni huella del equipo en el texto. Anda en XP, sin navegador ni cuenta. Si esos 3 nodos se apagan antes de que el creador lo junte, ese reporte se pierde (se dice así en la ayuda). Un directorio agregado a mano puede seguir teniendo buzón. «Mis reportes» muestra que se envió, sin respuesta.
 6. ¿Relay oficial en la PC del dueño? No; solo relays propios o de la comunidad.
 7. ¿Nombres parecidos? Mostrar los dos con aviso «nombre parecido», salvo el que está en Guardados.
 8. ¿El Oficial ya publicado? Sacarlo y guardar la clave.
+9. ¿Mirar la lista muestra la IP? **Decidido (2026-12-14):** Explorar contacta como mucho 3 nodos, solo abierto, primero directorios agregados y Guardados; nunca un servidor por estar en la lista. Reemplaza la regla vieja «la lista sola no le manda nada a nadie».
 
 ## 9. Cambios a docs/diseno.md (para aprobar)
 - 1071: el servidor publica su ficha firmada en la red de servidores públicos.
@@ -75,12 +80,12 @@ Alguien recién instalado, sin invitación, sin red local y sin enlace de entrad
 - 1078: sin red se ve la copia guardada; los códigos cortos siguen en el relay.
 - 1079: los directorios quedan como nodos opcionales agregados a mano.
 - 1080: la huella va firmada en la ficha; «vale la del conocido» se queda.
-- Sección nueva «Red repartida de la lista pública»: puntos 2 a 4.
+- Sección nueva «Red repartida de la lista pública»: puntos 2 a 4, más quién nunca es nodo (relay en uso, clásica), la ficha por el relay y el tope de 3 nodos de Explorar.
 - 737: la regla de las comprobaciones vale también para los nodos.
 - 1061: «un nodo, un directorio agregado o el relay».
 - 1161: Amigos usa esta red; la puerta pasa a ser «servidores donde entraste».
-- 1578: reportes por GitHub (o a un directorio agregado a mano).
+- «Reportes de errores y sugerencias»: buzón repartido en lugar de GitHub (o a un directorio agregado a mano); «Mis reportes» solo dice «enviado»; fila «Reportes» en «Costos fijos».
 - 1603: «lo llevan los servidores públicos».
 - 1029, 1604, 1677: sin relay oficial en la PC del dueño.
 - 1652: texto de la etapa 7.
-- Aparte: invariantes («Solo los directorios elegidos», «Mirar la lista…», «Las pruebas nunca contactan al directorio oficial») y docs/plan_etapa7.md 7.6.
+- Aparte: invariantes («Solo los directorios elegidos» pasa a publicar en la red, por relay si está en uso; «Mirar la lista…» con el tope de 3 nodos; «Las pruebas nunca contactan al directorio oficial» pasa a «Las pruebas solo contactan 127.x»; más 12 reglas nuevas del filtro de diseño) y docs/plan_etapa7.md 7.6.

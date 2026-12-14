@@ -47,9 +47,9 @@ Con el relay en uso (`usar_relay && !relays.empty()`, la misma regla que decide 
 Prueba: tests/prueba_directorio_fichas.cpp («FichaAnotadaConPuertoYRelayNoPasa», «FichaPublicaPorRelayNoLlevaIp»), tests/prueba_directorio_libro_caminos.cpp («FichaPorRelaySinIpEnLaPublica»), tests/prueba_lista_publica.cpp («ConRelayEnUsoFichaSinPuerto», «RelayEnUsoSinAnotarNoArmaFicha»), tests/prueba_servidor_lista.cpp («ConRelayPrendidoSinAnotarNoMandaLaIp»), tests/prueba_anotaciones_reglas.cpp («SinFichaYConMandadaTocaBaja»).
 
 ## Mirar la lista no muestra la IP a los servidores
-Carpetas: src/client/*explorar*, src/client/ui/explorar*, src/client/*ping*
-El ping directo se manda solo al servidor que la persona eligió (al abrir su detalle); la lista sola no le manda nada a ningún servidor, y en la lista se ve «—». Los que van por relay sí se miden, porque el ping va al relay. Por qué: si no, cualquiera que anote un servidor junta la IP de todos los que miran la lista (decisión del dueño, 2026-11-27).
-Prueba: pendiente (7.3) «ExplorarSinElegirNoMandaPings».
+Carpetas: src/client/*explorar*, src/client/ui/explorar*, src/client/*ping*, src/client/*libreta*, src/client/*nodo*
+Explorar contacta como mucho 3 nodos, y solo mientras está abierto; primero los directorios agregados y los Guardados, después el resto de la libreta. Nunca contacta a un servidor por estar en la lista: el ping directo se manda solo al servidor que la persona eligió (al abrir su detalle), y en la lista se ve «—». Los que van por relay sí se miden, porque el ping va al relay. Por qué: cada nodo contactado ve la IP de quien mira; con un tope chico y solo con Explorar abierto, un nodo no junta la IP de todos los que miran, y anotar un servidor en la lista no sirve para juntarlas (decisiones del dueño, 2026-11-27 y 2026-12-14).
+Prueba: pendiente «ExplorarSinElegirNoMandaPings», «ExplorarContactaComoMuchoTresNodos».
 
 ## El directorio nunca enlaza UPnP
 Carpetas: src/directory/main*, src/directory/arranque*, src/relay/main*, src/relay/arranque*, src/server/firewall*, CMakeLists.txt
@@ -137,8 +137,8 @@ La anotación va en la vuelta de red, sin esperar en ningún paso: conectar, cif
 Prueba: tests/prueba_servidor_lista.cpp («DirectorioApagadoElServidorAndaIgual»), tests/prueba_anotaciones_reglas.cpp («SinRespuestaEsperaCadaVezMas»), tests/prueba_consulta_al_directorio.cpp («ConsultaVenceALosSetentaSegundos»).
 
 ## Solo los directorios elegidos
-Carpetas: src/server/lista_*, src/server/anotaciones*, src/client/ui/hostear*
-El servidor se anota solo en el Oficial, si está marcado, y en los directorios que el dueño agregó a mano. Cada uno se agrega después de ver su huella y el aviso «Este directorio va a ver la IP de tu PC». Ningún directorio se agrega solo: ni desde la lista, ni desde un enlace de invitación, ni desde otro directorio. Un directorio que se quita recibe la baja. Por qué: con el relay prendido la ficha no lleva la IP, pero el directorio ve la conexión. Agregar uno tiene que ser una decisión del dueño (orden del dueño).
+Carpetas: src/server/lista_*, src/server/anotaciones*, src/client/ui/hostear*, src/server/*nodo*, src/server/*publicar*
+El servidor con «Aparecer en la lista pública» publica su ficha en la red de nodos (sin Oficial): con el relay en uso, por el relay; si no, directo a unos pocos nodos de su libreta. Además se anota en los directorios que el dueño agregó a mano, cada uno después de ver su huella y el aviso «Este directorio va a ver la IP de tu PC» (con el relay en uso, también a ellos les llega por el relay). Ningún directorio se agrega solo: ni desde la lista, ni desde un enlace de invitación, ni desde un enlace de entrada, ni desde otro directorio o nodo. Un directorio que se quita recibe la baja. Por qué: con el relay prendido la ficha no lleva la IP, pero quien recibe una conexión directa la ve. Agregar un directorio tiene que ser una decisión del dueño (orden del dueño).
 Prueba: tests/prueba_lista_publica.cpp («DirectoriosSoloLosElegidos»), tests/prueba_hostear_lista_directorios.cpp («AgregarDirectorioPideConfirmarConAviso»), tests/prueba_anotaciones_estado.cpp («QuitarConFichaMandadaDaDeBaja»).
 
 ## La ficha cambiada se reanota como mucho una vez por minuto
@@ -171,7 +171,67 @@ Carpetas: src/directory/directorio_aceptar*, src/directory/topes_*, src/director
 Si una conexión nueva no tiene lugar, `TopesDeConsultas::falta` dice qué tope falta, en el mismo orden que `entrar`. Con el tope por IP o por /24 lleno no se echa a nadie. Sin ficha solo se puede echar a una consulta común; con ficha, primero a una común y, si no hay, a una reservada. Solo se cierran consultas que no saludaron, no están cortadas y llevan al menos `cede_sin_saludo` (2 s) desde que entraron. Entre ellas, primero la que no mandó ningún byte y después la más vieja. Se cierra una sola por conexión nueva, con `cerrar_consulta`, sin contar falla en la protección. Ceder no sube ni baja los contadores de IP y /24 más que el `salir` y el `entrar` normales. Una consulta que saludó nunca se cede. Por qué: si no, conexiones a medias desde 256 redes dejan el directorio sin lugar para nadie, o un atacante echa a los que ya saludaron (filtro 7.7 F9 y G1).
 Prueba: tests/prueba_directorio_aceptar_ceder.cpp («LlenoSinSaludoCedeElLugar», «LlenoConSaludoNoCede», «ComunesLlenasSinSaludoCedenAUnaSinFicha», «SinFichaNoEchaAUnaReservada», «TopePorIpLlenoNoEchaANadie», «CederNoCuentaFalla», «PrimeroCedeLaQueNoMandoNada»), tests/prueba_topes_directorio_falta.cpp («FaltaDiceQueTopeFalta», «FaltaMiraPrimeroLaIpYElBloque», «FaltaNoCambiaLosContadores»).
 
-## Las pruebas nunca contactan al directorio oficial
-Carpetas: src/common/protocol/lista_del_servidor*, tests/main.cpp
-`ventrik_pruebas` llama a `ocultar_directorio_oficial()` antes de correr: ahí `directorio_oficial()` da vacío y todo se comporta como sin Oficial. El enlace escrito (`kEnlaceDirectorioOficial`, nombre ventrik-oficial.duckdns.org y huella del directorio de la PC del dueño) se revisa leyéndolo directo. Por qué: con el enlace puesto, las pruebas mandaban reportes de verdad al buzón del directorio oficial (paso 7.6).
-Prueba: tests/prueba_lista_del_servidor.cpp («OficialEsElDeDuckdns»), tests/prueba_reportar_control_red.cpp («PendienteSaleSoloAlVolverElBuzon»).
+## Las pruebas solo contactan 127.x
+Carpetas: tests/main.cpp, src/common/protocol/lista_del_servidor*, src/client/*libreta*, src/common/protocol/libreta*, src/server/*nodo*, src/common/*conectar*
+En `ventrik_pruebas` la libreta de nodos arranca vacía, sin puertas de fábrica, y toda conexión a una dirección que no sea 127.x falla antes de salir (no hay Oficial que ocultar: se sacó). Por qué: con el directorio oficial, las pruebas mandaban reportes de verdad a su buzón (paso 7.6); con la red repartida, una prueba podría publicar fichas o reportes en nodos ajenos.
+Prueba: pendiente «PruebasSoloContactan127».
+
+## Con el relay en uso el servidor nunca es nodo
+Carpetas: src/server/*nodo*, src/server/servidor_red*, src/server/lista_*, src/server/servidor_lista*, src/common/protocol/libreta*, src/common/protocol/*nodo*
+Con el relay en uso (`usar_relay && !relays.empty()`, la misma regla que UPnP) el servidor no es nodo: no atiende el saludo de nodo, no guarda ni pasa la lista y nunca se da a sí mismo al armar una libreta para otro. El relay marcado sin ningún relay en la lista cuenta como apagado: ahí sí puede ser nodo. Por qué: un nodo se alcanza directo, así que mostraría la IP que el relay esconde (decisión del dueño, 2026-12-14).
+Prueba: pendiente «ServidorPorRelayNoEsNodo», «RelayMarcadoSinRelaysEsNodoComoApagado».
+
+## Con el relay en uso la ficha va por el relay
+Carpetas: src/server/*nodo*, src/server/*publicar*, src/server/anotaciones*, src/server/lista_*, src/server/servidor_lista*, src/relay/**
+Con el relay en uso la ficha nunca sale por una conexión directa del servidor a un nodo de la libreta ni a un directorio: la entrega el relay. Por qué: si no, cada nodo que recibe la ficha ve la IP del servidor aunque la ficha no la lleve (decisión del dueño, 2026-12-14).
+Prueba: pendiente «ConRelayNoConectaDirectoANodosDeLaLibreta».
+
+## Lo que entra por libreta, cajón o enlace de entrada tiene que ser público
+Carpetas: src/common/protocol/libreta*, src/common/protocol/*cajon*, src/common/protocol/*enlace_de_entrada*, src/client/*libreta*, src/server/*nodo*, src/directory/**
+Todo nodo o ficha que llega por la libreta, por un cajón o por un enlace de entrada pasa `es_ficha_publica_aceptable` con `ReglasDeEnlace{}` antes de guardarse o pasarse. Un nodo de la red local (hallado por la búsqueda local) se puede usar, pero nunca se pasa a otros. Por qué: si no, un nodo hace que los demás recorran la red de la casa de quien pregunta, o la red local de uno se filtra a todos.
+Prueba: pendiente «LibretaNoAceptaNiPasaNodoPrivado», «CajonConFichaPrivadaNoPasa», «NodoDeLaRedLocalNoSeComparte».
+
+## En los cajones los topes cuentan por la dirección de la ficha
+Carpetas: src/server/*nodo*, src/common/protocol/*cajon*, src/directory/**
+Al recibir fichas por un cajón, los topes por IP y por red se cuentan por la dirección que lleva la ficha (o su relay), no por el nodo que la pasa. Por qué: si no, un nodo trae mil fichas de una sola red y se saltea el tope que tendría anotándolas directo.
+Prueba: pendiente «MilFichasDeUnaRedPorCajonChocanConElTope».
+
+## Por cajón solo viaja una ficha comprobada
+Carpetas: src/server/*nodo*, src/common/protocol/*cajon*, src/directory/**
+Un nodo pasa por cajón solo las fichas que él mismo comprobó (alcance y firma). Una ficha comprobada no se vuelve a comprobar antes de su renovación. Una que falló no se pasa. Por qué: si no, una ficha falsa se reparte sola por toda la red, o las comprobaciones repetidas se usan para martillar a un servidor.
+Prueba: pendiente «FichaQueFallaNoSePasaPorCajon».
+
+## La prueba de alcance va solo a quien pregunta
+Carpetas: src/server/*nodo*, src/server/*comprob*, src/directory/**, src/common/protocol/ping_publico*
+Un nodo prueba alcance solo hacia la IP de donde vino el pedido, y solo a un puerto 1024 o mayor. Por qué: si no, cualquiera usa los nodos para pegarle a una IP o a un puerto de correo o web de un tercero.
+Prueba: pendiente «PruebaDeAlcanceSoloALaIpQuePregunta».
+
+## Un servidor es nodo solo con alcance sostenido
+Carpetas: src/server/*nodo*, src/common/protocol/libreta*, src/client/*libreta*, src/directory/**
+Un servidor se toma como nodo solo si dos nodos de redes distintas comprobaron que se alcanza directo, en momentos separados. Un nodo nunca juzga ni descarta una ficha de su misma IP pública. Por qué: si no, un servidor que se alcanzó una vez (o solo desde su casa) entra a la libreta y la llena de nodos muertos, o un nodo detrás del mismo módem descarta por error a su vecino.
+Prueba: pendiente «NodoSoloConAlcanceSostenido», «NodoNoDescartaFichaDeSuMismaIpPublica».
+
+## Las conexiones de nodo no le quitan lugar a los usuarios
+Carpetas: src/server/servidor_red*, src/server/proteccion*, src/server/*nodo*
+Las conexiones de nodo tienen su propio cupo y nunca usan el lugar de los usuarios. Un saludo de nodo bien hecho no cuenta como falla de entrada en la protección. Por qué: si no, el tráfico de la lista deja afuera a la gente del servidor, o un servidor bloquea a los nodos que le hablan bien.
+Prueba: pendiente «NodoLlenoNoFrenaEntradaDeUsuarios», «SaludoDeNodoNoCuentaComoFalla».
+
+## Una sola puerta es una sola fuente
+Carpetas: src/client/*libreta*, src/client/*explorar*, src/client/ui/explorar*, src/common/protocol/libreta*
+Los nodos que dio una misma puerta (un servidor donde entraste, un directorio, un enlace de entrada) cuentan como una sola fuente. Con una sola fuente, Explorar dice «lista parcial». Los nodos a un servidor se le piden solo con la sesión ya entrada. Por qué: si no, una sola puerta mentirosa da nodos falsos que esconden salas y el programa cree que son varias redes.
+Prueba: pendiente «PuertaUnicaConNodosFalsosSeMarcaParcial».
+
+## El enlace de entrada no conecta solo
+Carpetas: src/client/*enlace_de_entrada*, src/common/protocol/*enlace_de_entrada*, src/client/ui/explorar*, src/client/ui/programa*
+Pegar o abrir un enlace de entrada (`ventrik://red/...`) no conecta hasta tocar el botón. No acepta una IP privada, de esta PC, CGNAT o de enlace local. Muestra la huella y no la IP. Nunca hace que el servidor publique ahí. Por qué: si no, un enlace en un foro hace que el programa recorra la red de la casa o que un servidor publique su ficha donde el dueño no eligió.
+Prueba: pendiente «EnlaceDeEntradaConIpPrivadaNoPasa», «EnlaceDeEntradaNoConectaSolo».
+
+## La versión clásica nunca es nodo
+Carpetas: src/server/*nodo*, src/server/servidor_red*, CMakeLists.txt
+La compilación clásica (XP) solo pregunta y publica: no atiende el saludo de nodo ni guarda ni pasa la lista. Por qué: la HP de un núcleo no carga con la lista de otros (decisión del dueño, 2026-12-14).
+Prueba: pendiente «ClasicaNoEsNodo».
+
+## El buzón repartido no muestra nada ni se llena
+Carpetas: src/client/*report*, src/client/ui/report*, src/server/*buzon*, src/server/*nodo*, src/common/protocol/*buzon*, src/common/protocol/*report*, src/directory/**
+El reporte se cierra con la llave pública del creador (fija en el programa) antes de salir de la PC; el texto nunca lleva direcciones IP ni la huella del equipo. Cada nodo tiene tope de lugar para reportes (cantidad y tamaño) y los borra a los 30 días. Para dejar un reporte vale la misma protección contra basura que la lista (prueba de trabajo, topes por IP y por red). Por qué: los nodos no son de confianza y no tienen que poder leer los reportes; sin topes, cualquiera llena el disco de un nodo (decisión del dueño, 2026-12-14).
+Prueba: pendiente «ReporteVaCifradoSinIps», «BuzonRepartidoConTope», «ReporteVenceALos30Dias».
