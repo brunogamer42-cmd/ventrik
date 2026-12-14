@@ -1,0 +1,43 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "p2p-3-D4b: plazos y cierre de entrantes de nodo, socket de salida en el select, nodo_.atender en cada vuelta y cupo propio de los nodos al aceptar (los usuarios no pasan de conexiones_maximas)",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=Servidor*,NodoSalida*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "      } else if (conexion->estado == Estado::conectada &&\r\n                 despues - conexion->ultimo_dato > opciones_.inactividad) {\r\n        avisar(Evento::sin_respuesta, *conexion);\r\n        conexion->terminar = true;\r\n      }",
+   "nuevo": "      } else if (conexion->estado == Estado::conectada &&\r\n                 despues - conexion->ultimo_dato > opciones_.inactividad) {\r\n        avisar(Evento::sin_respuesta, *conexion);\r\n        conexion->terminar = true;\r\n      } else if (conexion->estado == Estado::nodo && !nodo_.sigue(conexion->id, despues)) {\r\n        conexion->terminar = true;\r\n      }"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "void Servidor::quitar_terminadas() {\r\n  std::vector<std::uint32_t> se_fueron;\r\n  for (const auto& conexion : conexiones_) {",
+   "nuevo": "void Servidor::quitar_terminadas() {\r\n  std::vector<std::uint32_t> se_fueron;\r\n  for (const auto& conexion : conexiones_) {\r\n    if (conexion->terminar && conexion->estado == Estado::nodo) {\r\n      nodo_.soltar(conexion->id);\r\n    }"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "    for (const red::Socket* socket : anotaciones_.para_escribir()) {\r\n      FD_SET(static_cast<SOCKET>(socket->get()), &escritura);\r\n    }",
+   "nuevo": "    for (const red::Socket* socket : anotaciones_.para_escribir()) {\r\n      FD_SET(static_cast<SOCKET>(socket->get()), &escritura);\r\n    }\r\n    if (const red::Socket* socket = nodo_.socket_de_salida()) {\r\n      FD_SET(static_cast<SOCKET>(socket->get()), &lectura);\r\n      if (nodo_.salida_quiere_escribir()) {\r\n        FD_SET(static_cast<SOCKET>(socket->get()), &escritura);\r\n      }\r\n    }"
+  },
+  {
+   "archivo": "src/server/servidor_lista.cpp",
+   "viejo": "    avisar_(evento, aviso.donde, detalle);\r\n  }\r\n}",
+   "nuevo": "    avisar_(evento, aviso.donde, detalle);\r\n  }\r\n  nodo_.atender(protocolo::puede_ser_nodo(opciones_.clasica, config_red_, config_lista_), fecha_de_nodo(), ahora);\r\n}"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "  if (conexiones_.size() >= opciones_.conexiones_maximas) {\r\n",
+   "nuevo": "  const std::size_t nodos = std::min(nodo_.entrantes(), conexiones_.size());\r\n  if (conexiones_.size() - nodos >= opciones_.conexiones_maximas ||\r\n      conexiones_.size() >= opciones_.conexiones_maximas + std::min<std::size_t>(opciones_.nodo.a_la_vez, 64)) {\r\n"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "std::min(opciones_.conexiones_maximas, static_cast<std::size_t>(FD_SETSIZE - 7 - kSocketsDelPuente));",
+   "nuevo": "std::min(opciones_.conexiones_maximas, static_cast<std::size_t>(FD_SETSIZE - 8 - kSocketsDelPuente) -\r\n                                                  std::min<std::size_t>(opciones_.nodo.a_la_vez, 64));"
+  }
+ ]
+}

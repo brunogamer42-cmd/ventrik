@@ -65,7 +65,7 @@ cifrado::Secreto sacar_contrasena(std::string& texto) {
 }
 constexpr std::chrono::hours kCadaCuantoVencer{1};
 
-enum class Estado { cifrando, saludando, presentando, comprobando, conectada, cerrando, archivos };
+enum class Estado { cifrando, saludando, presentando, comprobando, conectada, cerrando, archivos, nodo };
 
 template <std::size_t N>
 bool iguales_en_tiempo_fijo(const std::array<std::uint8_t, N>& a, const std::array<std::uint8_t, N>& b) {
@@ -255,7 +255,7 @@ struct Servidor::Conexion {
   Estado estado = Estado::cifrando;
   Reloj::time_point limite;
   Reloj::time_point ultimo_dato;
-  protocolo::Ensamblador ensamblador{protocolo::kMaximoCuerpoSaludo};
+  protocolo::Ensamblador ensamblador{kMaximoCuerpoSaludoDeNodo};
   std::vector<std::uint8_t> salida;
   std::size_t enviado = 0;
   bool turno_global = false;
@@ -316,7 +316,8 @@ Servidor::Servidor(cifrado::IdentidadServidor& identidad, Opciones opciones, Avi
   static_assert(FD_SETSIZE > 7 + kSocketsDelPuente, "");
   programa_minimo_fijo_ = opciones_.protocolo.programa_minimo;
   opciones_.conexiones_maximas =
-      std::min(opciones_.conexiones_maximas, static_cast<std::size_t>(FD_SETSIZE - 7 - kSocketsDelPuente));
+      std::min(opciones_.conexiones_maximas, static_cast<std::size_t>(FD_SETSIZE - 8 - kSocketsDelPuente) -
+                                                  std::min<std::size_t>(opciones_.nodo.a_la_vez, 64));
 }
 
 Servidor::~Servidor() {
@@ -575,6 +576,12 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
     for (const red::Socket* socket : anotaciones_.para_escribir()) {
       FD_SET(static_cast<SOCKET>(socket->get()), &escritura);
     }
+    if (const red::Socket* socket = nodo_.socket_de_salida()) {
+      FD_SET(static_cast<SOCKET>(socket->get()), &lectura);
+      if (nodo_.salida_quiere_escribir()) {
+        FD_SET(static_cast<SOCKET>(socket->get()), &escritura);
+      }
+    }
     espera = std::min(espera, std::max(std::chrono::milliseconds{0},
                                        std::chrono::ceil<std::chrono::milliseconds>(puente_.espera(ahora) - ahora)));
     for (const auto& conexion : conexiones_) {
@@ -662,6 +669,8 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
                  despues - conexion->ultimo_dato > opciones_.inactividad) {
         avisar(Evento::sin_respuesta, *conexion);
         conexion->terminar = true;
+      } else if (conexion->estado == Estado::nodo && !nodo_.sigue(conexion->id, despues)) {
+        conexion->terminar = true;
       }
     }
     quitar_terminadas();
@@ -683,6 +692,9 @@ void Servidor::correr(const std::atomic<bool>& seguir) {
 void Servidor::quitar_terminadas() {
   std::vector<std::uint32_t> se_fueron;
   for (const auto& conexion : conexiones_) {
+    if (conexion->terminar && conexion->estado == Estado::nodo) {
+      nodo_.soltar(conexion->id);
+    }
     if (conexion->terminar && conexion->por_relay) {
       puente_.salio(*conexion->por_relay);
     }
@@ -715,7 +727,9 @@ bool Servidor::puede_conectarse(const red::Direccion& origen) {
     }
     return false;
   }
-  if (conexiones_.size() >= opciones_.conexiones_maximas) {
+  const std::size_t nodos = std::min(nodo_.entrantes(), conexiones_.size());
+  if (conexiones_.size() - nodos >= opciones_.conexiones_maximas ||
+      conexiones_.size() >= opciones_.conexiones_maximas + std::min<std::size_t>(opciones_.nodo.a_la_vez, 64)) {
     avisar(Evento::lleno, origen);
     return false;
   }
@@ -939,10 +953,48 @@ void Servidor::atender(Conexion& conexion, const protocolo::Marco& marco) {
     case Estado::cerrando:
     case Estado::archivos:
       return;
+    case Estado::nodo: {
+      std::vector<std::uint8_t> salida;
+      const auto paso = nodo_.recibir(conexion.id, marco.tipo, marco.cuerpo, fecha_de_nodo(), Reloj::now(), salida);
+      if (!salida.empty()) {
+        encolar_bytes(conexion, salida);
+      }
+      if (paso == PasoDeNodo::falla) {
+        falla(conexion.origen);
+      }
+      if (paso == PasoDeNodo::falla || paso == PasoDeNodo::cortar) {
+        conexion.terminar = true;
+      } else if (paso == PasoDeNodo::listo) {
+        cerrar_con_respuesta(conexion);
+      }
+      return;
+    }
   }
 }
 
 void Servidor::atender_hola(Conexion& conexion, const protocolo::Marco& marco) {
+  if (marco.tipo == static_cast<std::uint16_t>(TipoMensaje::nodo_hola)) {
+    std::vector<std::uint8_t> salida;
+    conexion.id = proximo_id_++;
+    const auto paso = nodo_.atender_hola(conexion.id, conexion.origen, marco.cuerpo,
+                                         protocolo::puede_ser_nodo(opciones_.clasica, config_red_, config_lista_),
+                                         fecha_de_nodo(), Reloj::now(), salida);
+    if (paso == HolaDeNodo::falla) {
+      falla(conexion.origen);
+      conexion.terminar = true;
+      return;
+    }
+    if (!salida.empty()) {
+      encolar_bytes(conexion, salida);
+    }
+    if (paso == HolaDeNodo::atendido) {
+      conexion.estado = Estado::nodo;
+      conexion.ensamblador.cambiar_maximo(protocolo::kMaximoCuerpoNodo);
+    } else {
+      cerrar_con_respuesta(conexion);
+    }
+    return;
+  }
   std::optional<protocolo::Hola> hola;
   if (marco.tipo == static_cast<std::uint16_t>(TipoMensaje::hola)) {
     hola = protocolo::leer_hola(marco.cuerpo);

@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Revisión del candidato p2p-3-A2: un índice cortado en la segunda huella dejaba entradas a medias; con error, el mensaje queda vacío.",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_nodo_mensajes*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/common/protocol/nodo_mensajes.cpp",
+   "viejo": "    if (sp.size() < 32) {lector.marcar_error();return;}\r\n",
+   "nuevo": "    if (sp.size() < 32) {lector.marcar_error(); m = NodoIndice{}; return;}\r\n"
+  }
+ ]
+}

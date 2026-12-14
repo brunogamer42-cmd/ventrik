@@ -126,7 +126,7 @@ void leer(Lector& lector, DirectorioBaja& mensaje) {
 
 void escribir(Escritor& escritor, const DirectorioNegado& mensaje) {
   const std::uint8_t motivo = static_cast<std::uint8_t>(mensaje.motivo);
-  if (!permitido_en_directorio(mensaje.pedido, LadoDeDirectorio::cliente) || motivo < 1 ||
+  if ((!permitido_en_directorio(mensaje.pedido, LadoDeDirectorio::cliente) && mensaje.pedido != TipoMensaje::nodo_hola) || motivo < 1 ||
       motivo > kUltimoMotivoDirectorio || mensaje.segundos_de_espera > kMaximoSegundosDeEspera) {
     escritor.marcar_error(); return;
   }
@@ -139,7 +139,7 @@ void leer(Lector& lector, DirectorioNegado& mensaje) {
   mensaje.pedido = static_cast<TipoMensaje>(lector.leer_u16());
   const std::uint8_t motivo = lector.leer_u8();
   mensaje.segundos_de_espera = lector.leer_u32();
-  if (!permitido_en_directorio(mensaje.pedido, LadoDeDirectorio::cliente) || motivo < 1 ||
+  if ((!permitido_en_directorio(mensaje.pedido, LadoDeDirectorio::cliente) && mensaje.pedido != TipoMensaje::nodo_hola) || motivo < 1 ||
       motivo > kUltimoMotivoDirectorio || mensaje.segundos_de_espera > kMaximoSegundosDeEspera) {
     lector.marcar_error(); return;
   }

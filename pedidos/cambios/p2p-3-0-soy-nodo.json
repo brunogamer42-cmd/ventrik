@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Lista de PC a PC, paso 3, paso 0: números de los mensajes de nodo (126 a 131) y puede_ser_nodo en un solo lugar (ni la clásica ni con el relay en uso; relay marcado sin relays cuenta como apagado).",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_soy_nodo*,*lista_del_servidor*,*prueba_cab_*,*mensajes*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/common/protocol/mensajes.h",
+   "viejo": "  config_de_lista = 125,\r\n};\r\n",
+   "nuevo": "  config_de_lista = 125,\r\n  nodo_hola = 126,\r\n  nodo_cajones = 127,\r\n  nodo_indice = 128,\r\n  nodo_pedir_fichas = 129,\r\n  nodo_fichas = 130,\r\n  nodo_listo = 131,\r\n};\r\n"
+  },
+  {
+   "archivo": "src/common/protocol/lista_del_servidor.h",
+   "viejo": "inline bool relay_en_uso(const ConfigDeRed& config) { return config.usar_relay && !config.relays.empty(); }\r\n",
+   "nuevo": "inline bool relay_en_uso(const ConfigDeRed& config) { return config.usar_relay && !config.relays.empty(); }\r\ninline bool puede_ser_nodo(bool clasica, const ConfigDeRed& red, const ConfigDeLista& lista) {\r\n  return !clasica && lista.aparecer && !relay_en_uso(red);\r\n}\r\n"
+  }
+ ]
+}

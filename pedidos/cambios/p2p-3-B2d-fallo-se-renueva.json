@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Revisión de p2p-3-B2: una ficha que falló la comprobación se recuerda solo contra la misma o una más vieja; una renovación más nueva vuelve a sin comprobar (paso 2 del pedido).",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_lista_de_nodo*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/common/protocol/lista_de_nodo.cpp",
+   "viejo": "  if (habia_existente && (existente->second.ficha.fecha >= ficha.fecha ||\r\n                          existente->second.comprobacion == EstadoDeFicha::fallo)) {\r\n",
+   "nuevo": "  if (habia_existente && existente->second.ficha.fecha >= ficha.fecha) {\r\n"
+  }
+ ]
+}

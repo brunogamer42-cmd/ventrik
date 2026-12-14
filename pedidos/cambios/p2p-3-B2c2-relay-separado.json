@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Revisión de p2p-3-B2c: el tope por relay sumaba en una sola cuenta las que coinciden por huella o por camino; el diseño pide dos cuentas separadas (docs/invariantes.md).",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_lista_de_nodo_topes*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/common/protocol/lista_de_nodo_topes.cpp",
+   "viejo": "    if (contar(lista,huella,[&hr,&cam](auto&,const FichaDeNodo& f){return f.ficha.publica.relay && (f.ficha.publica.relay->huella==hr || destino_de(f.ficha.publica,false)==cam);})>=lista.topes.por_relay) return Admision::tope_por_relay;\r\n",
+   "nuevo": "    if (contar(lista,huella,[&hr](auto&,const FichaDeNodo& f){return f.ficha.publica.relay && f.ficha.publica.relay->huella==hr;})>=lista.topes.por_relay) return Admision::tope_por_relay;\r\n    if (contar(lista,huella,[&cam](auto&,const FichaDeNodo& f){return f.ficha.publica.relay && destino_de(f.ficha.publica,false)==cam;})>=lista.topes.por_relay) return Admision::tope_por_relay;\r\n"
+  }
+ ]
+}

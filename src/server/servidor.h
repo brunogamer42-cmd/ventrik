@@ -25,6 +25,7 @@
 #include "server/base.h"
 #include "server/comprobador.h"
 #include "server/contrasena.h"
+#include "server/nodo_del_servidor.h"
 #include "server/permisos.h"
 #include "server/proteccion.h"
 #include "server/prueba_de_puerto.h"
@@ -98,6 +99,12 @@ struct Opciones {
   std::wstring carpeta_upnp;
   std::string upnp_descripcion_url;
   std::chrono::milliseconds tiempo_para_comprobacion{5000};
+#ifdef VENTRIK_CLASICA
+  bool clasica = true;
+#else
+  bool clasica = false;
+#endif
+  OpcionesDeNodo nodo;
 };
 
 enum class Evento {
@@ -429,6 +436,7 @@ class Servidor {
   FichaArmada ficha_;
   std::optional<cifrado::Huella::Bytes> anotado_en_lista_;
   Instante revisar_lista_{};
+  NodoDelServidor nodo_{identidad_.huella().bytes(), opciones_.nodo};
 };
 
 }

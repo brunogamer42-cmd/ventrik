@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "p2p-3-B2 no entraba en 150 líneas: el conteo de topes de admitir_ficha pasa a su propia función, topes_de_ficha (archivo lista_de_nodo_topes.cpp, pedido p2p-3-B2c).",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*lista_de_nodo*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/common/protocol/lista_de_nodo.h",
+   "viejo": "DestinoDeNodo destino_de(const FichaPublica& publica, bool por_red);\r\n",
+   "nuevo": "DestinoDeNodo destino_de(const FichaPublica& publica, bool por_red);\r\nAdmision topes_de_ficha(const ListaDeNodo& lista, const FichaPublica& publica);\r\n"
+  }
+ ]
+}

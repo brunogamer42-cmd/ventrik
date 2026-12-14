@@ -55,6 +55,7 @@ void Servidor::atender_lista(Instante ahora) {
     }
     avisar_(evento, aviso.donde, detalle);
   }
+  nodo_.atender(protocolo::puede_ser_nodo(opciones_.clasica, config_red_, config_lista_), fecha_de_nodo(), ahora);
 }
 
 void Servidor::cambiar_config_de_lista(Conexion& conexion, const protocolo::Marco& marco) {

@@ -55,6 +55,9 @@ struct ConfigDeListaDelServidor {
 };
 
 inline bool relay_en_uso(const ConfigDeRed& config) { return config.usar_relay && !config.relays.empty(); }
+inline bool puede_ser_nodo(bool clasica, const ConfigDeRed& red, const ConfigDeLista& lista) {
+  return !clasica && lista.aparecer && !relay_en_uso(red);
+}
 
 void escribir(Escritor& escritor, const PedirConfigDeLista& mensaje);
 void leer(Lector& lector, PedirConfigDeLista& mensaje);

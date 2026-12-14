@@ -1,0 +1,28 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "p2p-3-D4a: el servidor atiende el saludo de nodo (126) y los mensajes de una conexion de nodo",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=Servidor*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/servidor.h",
+   "viejo": "  Instante revisar_lista_{};\r\n};",
+   "nuevo": "  Instante revisar_lista_{};\r\n  NodoDelServidor nodo_{identidad_.huella().bytes(), opciones_.nodo};\r\n};"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "void Servidor::atender_hola(Conexion& conexion, const protocolo::Marco& marco) {\r\n  std::optional<protocolo::Hola> hola;",
+   "nuevo": "void Servidor::atender_hola(Conexion& conexion, const protocolo::Marco& marco) {\r\n  if (marco.tipo == static_cast<std::uint16_t>(TipoMensaje::nodo_hola)) {\r\n    std::vector<std::uint8_t> salida;\r\n    conexion.id = proximo_id_++;\r\n    const auto paso = nodo_.atender_hola(conexion.id, conexion.origen, marco.cuerpo,\r\n                                         protocolo::puede_ser_nodo(opciones_.clasica, config_red_, config_lista_),\r\n                                         fecha_de_nodo(), Reloj::now(), salida);\r\n    if (paso == HolaDeNodo::falla) {\r\n      falla(conexion.origen);\r\n      conexion.terminar = true;\r\n      return;\r\n    }\r\n    if (!salida.empty()) {\r\n      encolar_bytes(conexion, salida);\r\n    }\r\n    if (paso == HolaDeNodo::atendido) {\r\n      conexion.estado = Estado::nodo;\r\n      conexion.ensamblador.cambiar_maximo(protocolo::kMaximoCuerpoNodo);\r\n    } else {\r\n      cerrar_con_respuesta(conexion);\r\n    }\r\n    return;\r\n  }\r\n  std::optional<protocolo::Hola> hola;"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "    case Estado::archivos:\r\n    case Estado::nodo:\r\n      return;",
+   "nuevo": "    case Estado::archivos:\r\n      return;\r\n    case Estado::nodo: {\r\n      std::vector<std::uint8_t> salida;\r\n      const auto paso = nodo_.recibir(conexion.id, marco.tipo, marco.cuerpo, fecha_de_nodo(), Reloj::now(), salida);\r\n      if (!salida.empty()) {\r\n        encolar_bytes(conexion, salida);\r\n      }\r\n      if (paso == PasoDeNodo::falla) {\r\n        falla(conexion.origen);\r\n      }\r\n      if (paso == PasoDeNodo::falla || paso == PasoDeNodo::cortar) {\r\n        conexion.terminar = true;\r\n      } else if (paso == PasoDeNodo::listo) {\r\n        cerrar_con_respuesta(conexion);\r\n      }\r\n      return;\r\n    }"
+  }
+ ]
+}

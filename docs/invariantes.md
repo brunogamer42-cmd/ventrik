@@ -48,8 +48,8 @@ Prueba: tests/prueba_directorio_fichas.cpp («FichaAnotadaConPuertoYRelayNoPasa�
 
 ## Mirar la lista no muestra la IP a los servidores
 Carpetas: src/client/*explorar*, src/client/ui/explorar*, src/client/*ping*, src/client/*libreta*, src/client/*nodo*
-Explorar contacta como mucho 3 nodos, y solo mientras está abierto; primero los directorios agregados y los Guardados, después el resto de la libreta. Nunca contacta a un servidor por estar en la lista: el ping directo se manda solo al servidor que la persona eligió (al abrir su detalle), y en la lista se ve «—». Los que van por relay sí se miden, porque el ping va al relay. Por qué: cada nodo contactado ve la IP de quien mira; con un tope chico y solo con Explorar abierto, un nodo no junta la IP de todos los que miran, y anotar un servidor en la lista no sirve para juntarlas (decisiones del dueño, 2026-11-27 y 2026-12-14).
-Prueba: pendiente «ExplorarSinElegirNoMandaPings», «ExplorarContactaComoMuchoTresNodos».
+Explorar contacta como mucho 3 nodos, y solo mientras está abierto; primero los directorios agregados y los Guardados, después el resto de la libreta. Nunca contacta a un servidor por estar en la lista: el ping directo se manda solo al servidor que la persona eligió (al abrir su detalle), y en la lista se ve «—». Los que van por relay sí se miden, porque el ping va al relay, pero solo si ese relay está en la lista de relays conocidos del programa (misma huella, mismo tipo de camino y misma dirección); uno que trae la ficha y el programa no conoce no se contacta y se ve «—» (servidor trucho, falla 4, 2026-12-14). Por qué: cada nodo contactado ve la IP de quien mira; con un tope chico y solo con Explorar abierto, un nodo no junta la IP de todos los que miran, y anotar un servidor en la lista no sirve para juntarlas (decisiones del dueño, 2026-11-27 y 2026-12-14).
+Prueba: tests/prueba_explorar_publicos_hilo.cpp («ExplorarSinElegirNoMandaPings»), tests/prueba_trucho_relay_conocido.cpp («RelayDesconocidoDeLaFichaNoSeContacta», «RelayConLaMismaHuellaEnOtraDireccionNoSeContacta», «RelaysVisiblesDesconocidosNoSeContactan»); pendiente «ExplorarContactaComoMuchoTresNodos».
 
 ## El directorio nunca enlaza UPnP
 Carpetas: src/directory/main*, src/directory/arranque*, src/relay/main*, src/relay/arranque*, src/server/firewall*, CMakeLists.txt
@@ -179,32 +179,32 @@ Prueba: pendiente «PruebasSoloContactan127».
 ## Con el relay en uso el servidor nunca es nodo
 Carpetas: src/server/*nodo*, src/server/servidor_red*, src/server/lista_*, src/server/servidor_lista*, src/common/protocol/libreta*, src/common/protocol/*nodo*
 Con el relay en uso (`usar_relay && !relays.empty()`, la misma regla que UPnP) el servidor no es nodo: no atiende el saludo de nodo, no guarda ni pasa la lista y nunca se da a sí mismo al armar una libreta para otro. El relay marcado sin ningún relay en la lista cuenta como apagado: ahí sí puede ser nodo. Por qué: un nodo se alcanza directo, así que mostraría la IP que el relay esconde (decisión del dueño, 2026-12-14).
-Prueba: pendiente «ServidorPorRelayNoEsNodo», «RelayMarcadoSinRelaysEsNodoComoApagado».
+Prueba: tests/prueba_soy_nodo.cpp («SoyNodoServidorPorRelayNoEsNodo», «SoyNodoRelayMarcadoSinRelaysEsNodoComoApagado»).
 
 ## Con el relay en uso la ficha va por el relay
 Carpetas: src/server/*nodo*, src/server/*publicar*, src/server/anotaciones*, src/server/lista_*, src/server/servidor_lista*, src/relay/**
 Con el relay en uso la ficha nunca sale por una conexión directa del servidor a un nodo de la libreta ni a un directorio: la entrega el relay. Por qué: si no, cada nodo que recibe la ficha ve la IP del servidor aunque la ficha no la lleve (decisión del dueño, 2026-12-14).
-Prueba: pendiente «ConRelayNoConectaDirectoANodosDeLaLibreta».
+Prueba: tests/prueba_servidor_nodo.cpp («ServidorNodoConRelayNoConectaDirectoANodosDeLaLibreta»).
 
 ## Lo que entra por libreta, cajón o enlace de entrada tiene que ser público
 Carpetas: src/common/protocol/libreta*, src/common/protocol/*cajon*, src/common/protocol/*enlace_de_entrada*, src/client/*libreta*, src/server/*nodo*, src/directory/**
 Todo nodo o ficha que llega por la libreta, por un cajón o por un enlace de entrada pasa `es_ficha_publica_aceptable` con `ReglasDeEnlace{}` antes de guardarse o pasarse. Un nodo de la red local (hallado por la búsqueda local) se puede usar, pero nunca se pasa a otros. Por qué: si no, un nodo hace que los demás recorran la red de la casa de quien pregunta, o la red local de uno se filtra a todos.
-Prueba: pendiente «LibretaNoAceptaNiPasaNodoPrivado», «CajonConFichaPrivadaNoPasa», «NodoDeLaRedLocalNoSeComparte».
+Prueba: tests/prueba_lista_de_nodo.cpp («ListaDeNodoCajonConFichaPrivadaNoPasa»); pendiente «LibretaNoAceptaNiPasaNodoPrivado», «NodoDeLaRedLocalNoSeComparte».
 
 ## En los cajones los topes cuentan por la dirección de la ficha
 Carpetas: src/server/*nodo*, src/common/protocol/*cajon*, src/directory/**
 Al recibir fichas por un cajón, los topes por IP y por red se cuentan por la dirección que lleva la ficha (o su relay), no por el nodo que la pasa. Por qué: si no, un nodo trae mil fichas de una sola red y se saltea el tope que tendría anotándolas directo.
-Prueba: pendiente «MilFichasDeUnaRedPorCajonChocanConElTope».
+Prueba: tests/prueba_lista_de_nodo.cpp («ListaDeNodoMilFichasDeUnaRedPorCajonChocanConElTope»).
 
 ## Por cajón solo viaja una ficha comprobada
 Carpetas: src/server/*nodo*, src/common/protocol/*cajon*, src/directory/**
 Un nodo pasa por cajón solo las fichas que él mismo comprobó (alcance y firma). Una ficha comprobada no se vuelve a comprobar antes de su renovación. Una que falló no se pasa. Por qué: si no, una ficha falsa se reparte sola por toda la red, o las comprobaciones repetidas se usan para martillar a un servidor.
-Prueba: pendiente «FichaQueFallaNoSePasaPorCajon».
+Prueba: tests/prueba_lista_de_nodo_cajones.cpp («CajonesDeNodoFichaQueFallaNoSePasaPorCajon»).
 
 ## La prueba de alcance va solo a quien pregunta
 Carpetas: src/server/*nodo*, src/server/*comprob*, src/directory/**, src/common/protocol/ping_publico*
-Un nodo prueba alcance solo hacia la IP de donde vino el pedido, y solo a un puerto 1024 o mayor. Por qué: si no, cualquiera usa los nodos para pegarle a una IP o a un puerto de correo o web de un tercero.
-Prueba: pendiente «PruebaDeAlcanceSoloALaIpQuePregunta».
+Un nodo prueba alcance solo hacia la IP de donde vino el pedido, o hacia la dirección firmada de una ficha que le llegó por cajón (como mucho una vez por IP de destino cada 30 minutos; decisión del dueño, 2026-12-14), y siempre solo a un puerto 1024 o mayor. Por qué: si no, cualquiera usa los nodos para pegarle a una IP o a un puerto de correo o web de un tercero.
+Prueba: tests/prueba_lista_de_nodo_comprobar.cpp («ComprobarListaDeNodoComprobacionPorCajonUnaVezCada30MinPorIp»); pendiente «PruebaDeAlcanceSoloALaIpQuePregunta».
 
 ## Un servidor es nodo solo con alcance sostenido
 Carpetas: src/server/*nodo*, src/common/protocol/libreta*, src/client/*libreta*, src/directory/**
@@ -214,7 +214,7 @@ Prueba: pendiente «NodoSoloConAlcanceSostenido», «NodoNoDescartaFichaDeSuMism
 ## Las conexiones de nodo no le quitan lugar a los usuarios
 Carpetas: src/server/servidor_red*, src/server/proteccion*, src/server/*nodo*
 Las conexiones de nodo tienen su propio cupo y nunca usan el lugar de los usuarios. Un saludo de nodo bien hecho no cuenta como falla de entrada en la protección. Por qué: si no, el tráfico de la lista deja afuera a la gente del servidor, o un servidor bloquea a los nodos que le hablan bien.
-Prueba: pendiente «NodoLlenoNoFrenaEntradaDeUsuarios», «SaludoDeNodoNoCuentaComoFalla».
+Prueba: tests/prueba_servidor_nodo.cpp («ServidorNodoNodoLlenoNoFrenaEntradaDeUsuarios», «ServidorNodoSaludoDeNodoNoCuentaComoFalla»).
 
 ## Una sola puerta es una sola fuente
 Carpetas: src/client/*libreta*, src/client/*explorar*, src/client/ui/explorar*, src/common/protocol/libreta*
@@ -229,7 +229,7 @@ Prueba: pendiente «EnlaceDeEntradaConIpPrivadaNoPasa», «EnlaceDeEntradaNoCone
 ## La versión clásica nunca es nodo
 Carpetas: src/server/*nodo*, src/server/servidor_red*, CMakeLists.txt
 La compilación clásica (XP) solo pregunta y publica: no atiende el saludo de nodo ni guarda ni pasa la lista. Por qué: la HP de un núcleo no carga con la lista de otros (decisión del dueño, 2026-12-14).
-Prueba: pendiente «ClasicaNoEsNodo».
+Prueba: tests/prueba_soy_nodo.cpp («SoyNodoClasicaNoEsNodo»).
 
 ## El buzón repartido no muestra nada ni se llena
 Carpetas: src/client/*report*, src/client/ui/report*, src/server/*buzon*, src/server/*nodo*, src/common/protocol/*buzon*, src/common/protocol/*report*, src/directory/**
@@ -255,3 +255,48 @@ Prueba: tests/prueba_libreta_nodos_fallos.cpp («LibretaFallosViejoQueContestaNo
 Carpetas: src/common/protocol/libreta*, src/client/*libreta*, src/server/*nodo*
 `anotar_nodo` se llama solo con la dirección a la que uno se conectó y el nodo contestó directo: nunca la que un nodo dice de otro sin probarla, nunca la de un relay. Rechaza la propia huella, 127.x (también en las pruebas: no hay interruptor para permitirlo), privadas, CGNAT, enlace local, zona IPv6 y puerto menor a 1024 (`es_direccion_aceptable` con `ReglasDeEnlace{}`). Leer la libreta de programa.dat pasa cada nodo por `anotar_nodo` y tiene tope de cantidad. Por qué: si no, un nodo mentiroso hace que los demás le peguen a un tercero o al relay, o un archivo cambiado mete la red de la casa en la libreta.
 Prueba: tests/prueba_libreta_nodos.cpp («LibretaNodosNoAceptaPrivadaNiPuertoBajo», «LibretaNodosNoSeGuardaASiMisma») y tests/prueba_libreta_nodos_bytes.cpp («LibretaBytesDescartaNodoPrivado», «LibretaBytesCantidadExageradaNoPasa»); pendiente «NodoSeAnotaConLaDireccionQueContesto» (paso 3).
+
+## El intercambio de nodo solo acepta lo pedido y no se queda quieto
+Carpetas: src/common/protocol/*nodo*, src/server/*nodo*
+Un 130 con una ficha que nadie pidió, un 128 de un cajón fuera de la máscara o repetido, o un 129 de algo que no se mandó cortan el intercambio. Los dos lados cortan si el reloj del otro (126 o 127) está a más de 7.200 s. Un intercambio sin ningún marco en 10 s se corta, y a los 60 s siempre. Todo lo que manda el nodo, atendido o saliente, cuenta para la subida total por minuto; sin lugar, se corta. Los topes y plazos usan `Instante`, nunca la fecha de la PC. Por qué: si no, un nodo ajeno mete fichas que nadie pidió, unas pocas IPs ocupan los 4 lugares con intercambios quietos, una máscara mentirosa tapa la subida de la casa, o cambiar la hora reabre los topes.
+Prueba: tests/prueba_intercambio_nodo.cpp («IntercambioNodoFichaNoPedidaCorta», «IntercambioNodoRelojMuyDistintoEnLaRespuestaCorta», «IntercambioNodoQuietoDiezSegundosCorta»), tests/prueba_servidor_nodo.cpp («ServidorNodoMascaraMentirosaChocaConLaSubidaTotal»), tests/prueba_nodo_salida.cpp («NodoSalidaTopesDeNodoNoMiranLaFecha»).
+
+## Las fichas sin comprobar no llenan la lista del nodo
+Carpetas: src/common/protocol/*nodo*, src/server/*nodo*
+Una ficha con `fallo` no cuenta para el tope de 2.000 ni para los topes por IP, red o relay; se recuerdan como mucho 256. Las sin comprobar entran como mucho 256 por red (/24, /48) del nodo que las pasó, además de los topes por la dirección de la ficha. El tope por relay (32) se cuenta por huella y camino del relay (IP por /64, o el nombre), sin el puerto. Por qué: si no, un solo nodo llena la lista con fichas de claves nuevas que nunca pasan, o con «relays» de huella inventada, y las fichas buenas no entran hasta que aquellas vencen (2,5 h).
+Prueba: tests/prueba_lista_de_nodo.cpp («ListaDeNodoFichaQueFallaNoOcupaLugar», «ListaDeNodoPendientesDeUnNodoConTopePropio», «ListaDeNodoRelaysInventadosConElMismoCaminoChocanConElTope»).
+
+## Las comprobaciones por cajón tienen tope total y por red
+Carpetas: src/common/protocol/*nodo*, src/server/*nodo*, src/server/*comprob*
+Además de una comprobación por IP de destino cada 30 min (decisión del dueño, 2026-12-14), un nodo comprueba como mucho 8 direcciones de una misma red de destino (/24, /48) cada 30 min y 20 por minuto en total, siempre a puerto 1024 o mayor. Por qué: con claves gratis, un nodo mentiroso reparte fichas que apuntan a toda una red o a miles de víctimas, y cada nodo de la red las recorre.
+Prueba: tests/prueba_lista_de_nodo_comprobar.cpp («ComprobarListaDeNodoComprobacionPorCajonUnaVezCada30MinPorIp», «ComprobarListaDeNodoComprobacionesConTopeTotalYPorRed»).
+
+## Una renovación con la misma dirección sigue comprobada
+Carpetas: src/common/protocol/*nodo*, src/server/*nodo*
+Una ficha renovada con la misma dirección firmada sigue `comprobada` hasta 30 min después de su última comprobación; con otra dirección vuelve a sin comprobar. Por qué: si no, cada renovación pide otra comprobación, el tope por IP la frena y el nodo deja de pasar fichas buenas hasta 30 min.
+Prueba: tests/prueba_lista_de_nodo.cpp («ListaDeNodoRenovacionConLaMismaDireccionSigueComprobada»).
+
+## Lo que se baja solo nunca se abre solo
+Carpetas: src/client/descargas*, src/client/motor_de_archivos*, src/client/bajados*, src/client/ui/programa*, src/client/ui/servidor*, src/common/tipos_de_archivo*
+Un archivo se baja sin clic solo si es de la lista cerrada de `se_puede_bajar_solo` (fotos, música, video y texto), pasa `es_nombre_de_archivo_valido` y no es `es_tipo_prohibido`, entra en el tope elegido y en 200 MB por día, y lleva la marca de internet. Antes de tomar su nombre en Descargas lo analiza el ClamAV del propio programa, en el hilo aparte del hilo de archivos con prioridad baja: si no se puede analizar (sin ClamAV, firmas o base mal, poca memoria, XP sin ClamAV, cualquier error) no se baja solo y queda el botón «Descargar»; si encuentra algo, se borra y se avisa (decisión del dueño, 2026-12-14). Nunca se abre, se muestra en miniatura ni se reproduce sin un clic. En la clásica viene apagado. Por qué: la marca `analizado` la pone el servidor y un servidor trucho puede mentir; lo único que frena un archivo armado es que nadie lo abra sin querer (servidor trucho, falla 1, 2026-12-14). Cambiar qué se baja solo es decisión del dueño.
+Prueba: tests/prueba_descargas.cpp («Solo se baja solo lo chico, analizado, de un tipo inofensivo y hasta 200 MB por día»), tests/prueba_trucho_bajada_sola.cpp («LoBajadoSoloNoSeAbreSolo», «BajadaSolaConVirusSeBorra», «BajadaSolaSinAntivirusNoSeBaja», «BajadaSolaQueNoSePudoAnalizarNoSeBaja», «BajadaSolaSinAnalizarVuelveAlBoton»).
+
+## Las piezas de Windows se cargan con la ruta entera
+Carpetas: src/client/**, src/server/**, src/common/**, src/relay/**, src/directory/**
+Ninguna DLL se carga por nombre suelto (`LoadLibraryW(L"x.dll")`): se usa `cargar_de_sistema` (src/common/sistema.h) o `cargar_desde_carpeta_de_sistema`. Por qué: en XP no existe `SetDefaultDllDirectories` y Windows busca primero en la carpeta del programa; un archivo con nombre de pieza de Windows puesto ahí correría dentro de Ventrik (servidor trucho, falla 2, 2026-12-14).
+Prueba: pendiente «SinCargaDeDllPorNombreSuelto».
+
+## Antes de confirmar la huella no sale nada de la persona
+Carpetas: src/client/conexion*, src/client/codigo_por_relay*, src/client/lista_del_directorio*, src/client/ping_por_relay*, src/client/envio_de_reportes*, src/common/cifrado/tls*
+Con la huella sin confirmar, el programa manda solo el saludo y lee solo la respuesta al saludo y la cadena de claves, con su tope (`kMaximoCuerpoCadena`). El nombre, la clave, la firma, la contraseña, el código de equipo y la invitación salen recién con la huella confirmada o con la cadena firmada por la huella vieja. Por qué: todo lo que se lee o se manda antes de la huella lo ve cualquiera que se ponga en el medio (Wi-Fi pública, DNS, relay) (servidor trucho, 2026-12-14).
+Prueba: tests/prueba_conexion.cpp («Con otra huella y sin cadena de claves, el programa solo saluda y corta con el aviso de huella»), tests/prueba_conexion_invitacion.cpp («Invitación al conectar: con la huella distinta, el servidor falso nunca recibe la invitación»).
+
+## Lo que se saca de un comprimido nunca llega a la persona
+Carpetas: src/client/comprimidos*, src/client/lista_de_7zip*, src/common/antivirus/**
+Lo extraído de un comprimido se usa solo para analizarlo, dentro de la caja y en su carpeta temporal, y se borra al terminar; la persona recibe el archivo original, trabado mientras se analiza. `es_ruta_valida` pasa cada parte de la ruta por `es_nombre_de_archivo_valido` (letras invisibles y todos los nombres reservados de Windows), sin lista propia. Por qué: mientras lo extraído no salga de la caja, un nombre raro adentro no hace daño (servidor trucho, falla 8, 2026-12-14).
+Prueba: tests/prueba_trucho_7zip.cpp («RutaDe7zipConNombreReservadoNoPasa», «RutaDe7zipConLetrasInvisiblesNoPasa»); pendiente «LoExtraidoSeBorraYSeEntregaElOriginal».
+
+## Las bajadas juntas no dejan el disco sin lugar
+Carpetas: src/client/motor_de_archivos*, src/client/descargas*
+Hasta 64 bajadas a la vez. Antes de empezar una, se suma lo que falta de todas las bajadas en curso, y tiene que quedar `kLibreMinimo` (1 GB) libre por encima de eso; ninguna sigue si en el disco de destino quedan menos de 1 GB. Por qué: un servidor trucho puede ofrecer varios archivos de casi 2 GB; sin el piso, llenan el disco de la persona (servidor trucho, falla 9, 2026-12-14).
+Prueba: tests/prueba_trucho_espacio.cpp («BajadasJuntasRespetanElPisoDeLibre», «BajadaQueTerminoNoCuentaParaElPiso»).

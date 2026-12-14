@@ -1,0 +1,23 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "p2p-3: el 122 (negado) que contesta un nodo lleva pedido=126 (nodo_hola); escribir y leer de DirectorioNegado lo rechazaban y el servidor negaba sin mandar nada (prueba NodoSalidaTopesDeNodoNoMiranLaFecha)",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*prueba_directorio_mensajes*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/common/protocol/directorio_mensajes.cpp",
+   "viejo": "  const std::uint8_t motivo = static_cast<std::uint8_t>(mensaje.motivo);\r\n  if (!permitido_en_directorio(mensaje.pedido, LadoDeDirectorio::cliente) || motivo < 1 ||",
+   "nuevo": "  const std::uint8_t motivo = static_cast<std::uint8_t>(mensaje.motivo);\r\n  if ((!permitido_en_directorio(mensaje.pedido, LadoDeDirectorio::cliente) && mensaje.pedido != TipoMensaje::nodo_hola) || motivo < 1 ||"
+  },
+  {
+   "archivo": "src/common/protocol/directorio_mensajes.cpp",
+   "viejo": "  mensaje.segundos_de_espera = lector.leer_u32();\r\n  if (!permitido_en_directorio(mensaje.pedido, LadoDeDirectorio::cliente) || motivo < 1 ||",
+   "nuevo": "  mensaje.segundos_de_espera = lector.leer_u32();\r\n  if ((!permitido_en_directorio(mensaje.pedido, LadoDeDirectorio::cliente) && mensaje.pedido != TipoMensaje::nodo_hola) || motivo < 1 ||"
+  }
+ ]
+}

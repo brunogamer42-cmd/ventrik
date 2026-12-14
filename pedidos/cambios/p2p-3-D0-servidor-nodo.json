@@ -1,0 +1,38 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "p2p-3-D0: el servidor conoce las opciones de nodo, el estado nodo y el tope del saludo de nodo (pedidos/p2p-3-D0-y-D4-cambios.md)",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-tc=CabNodoDelServidor*,ServidorLista*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/server/servidor.h",
+   "viejo": "#include \"server/contrasena.h\"\r\n#include \"server/permisos.h\"",
+   "nuevo": "#include \"server/contrasena.h\"\r\n#include \"server/nodo_del_servidor.h\"\r\n#include \"server/permisos.h\""
+  },
+  {
+   "archivo": "src/server/servidor.h",
+   "viejo": "  std::chrono::milliseconds tiempo_para_comprobacion{5000};\r\n};",
+   "nuevo": "  std::chrono::milliseconds tiempo_para_comprobacion{5000};\r\n#ifdef VENTRIK_CLASICA\r\n  bool clasica = true;\r\n#else\r\n  bool clasica = false;\r\n#endif\r\n  OpcionesDeNodo nodo;\r\n};"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "enum class Estado { cifrando, saludando, presentando, comprobando, conectada, cerrando, archivos };",
+   "nuevo": "enum class Estado { cifrando, saludando, presentando, comprobando, conectada, cerrando, archivos, nodo };"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "  protocolo::Ensamblador ensamblador{protocolo::kMaximoCuerpoSaludo};",
+   "nuevo": "  protocolo::Ensamblador ensamblador{kMaximoCuerpoSaludoDeNodo};"
+  },
+  {
+   "archivo": "src/server/servidor.cpp",
+   "viejo": "    case Estado::archivos:\r\n      return;",
+   "nuevo": "    case Estado::archivos:\r\n    case Estado::nodo:\r\n      return;"
+  }
+ ]
+}

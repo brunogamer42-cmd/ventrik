@@ -156,6 +156,16 @@ add_library(ventrik_comun STATIC
   src/common/protocol/libreta_nodos.cpp
   src/common/protocol/libreta_nodos_fallos.cpp
   src/common/protocol/libreta_nodos_bytes.cpp
+  src/common/protocol/nodo_mensajes.cpp
+  src/common/protocol/nodo_mensajes_fichas.cpp
+  src/common/protocol/lista_de_nodo_destino.cpp
+  src/common/protocol/lista_de_nodo_topes.cpp
+  src/common/protocol/lista_de_nodo.cpp
+  src/common/protocol/lista_de_nodo_comprobar.cpp
+  src/common/protocol/lista_de_nodo_cajones.cpp
+  src/common/protocol/intercambio_nodo_lados.cpp
+  src/common/protocol/intercambio_nodo_recibir.cpp
+  src/common/protocol/intercambio_nodo.cpp
   src/common/protocol/directorio_reportes.cpp
   src/common/protocol/directorio_mensajes.cpp
   src/common/protocol/directorio_lista.cpp
@@ -194,7 +204,7 @@ target_link_libraries(ventrik_comun PUBLIC ventrik_opciones ventrik_sistema gsl 
 
 if(VENTRIK_VERSION STREQUAL "fuzzing")
   foreach(fuzzer fuzz_archivos fuzz_base fuzz_buzon fuzz_cadena fuzz_caminos fuzz_clamav fuzz_comprimidos fuzz_copias fuzz_direcciones fuzz_directorio fuzz_enlaces fuzz_firma fuzz_guardados fuzz_hostear fuzz_identidad fuzz_lista_del_directorio fuzz_lista_servidor
-          fuzz_motor fuzz_nombres fuzz_paquete fuzz_ping_publico fuzz_protocolo fuzz_red_local fuzz_reportes_programa fuzz_relay fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_tipos fuzz_upnp fuzz_utf fuzz_vuelta_directorio
+          fuzz_motor fuzz_nodo fuzz_nombres fuzz_paquete fuzz_ping_publico fuzz_protocolo fuzz_red_local fuzz_reportes_programa fuzz_relay fuzz_respaldo fuzz_sala fuzz_sonido fuzz_textos fuzz_tipos fuzz_upnp fuzz_utf fuzz_vuelta_directorio
           fuzz_voz fuzz_voz_servidor)
     add_executable(${fuzzer} fuzz/${fuzzer}.cpp)
     target_link_libraries(${fuzzer} PRIVATE ventrik_comun)
@@ -288,7 +298,7 @@ add_library(ventrik_servidor_base STATIC
   src/server/almacen.cpp src/server/base.cpp src/server/base_lista.cpp src/server/base_red.cpp src/server/base_upnp.cpp src/server/base_invitaciones.cpp src/server/base_invitaciones_uso.cpp src/server/comprobador.cpp src/server/contrasena.cpp src/server/crear.cpp src/server/invitaciones.cpp src/server/permisos.cpp
   src/server/mudanza.cpp src/server/respaldo.cpp
   src/server/servidor.cpp src/server/servidor_red.cpp src/server/voz.cpp src/server/voz_numeros.cpp src/server/archivos.cpp src/server/puesto_base.cpp
-  src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp src/server/upnp.cpp src/server/prueba_de_puerto.cpp src/server/puente_anotar.cpp src/server/puente_eleccion.cpp src/server/puente_consulta.cpp src/server/puente_consulta_leer.cpp src/server/puente_datos.cpp src/server/puente_relay_personas.cpp src/server/puente_relay.cpp src/server/puente_relay_avisos.cpp src/server/servidor_relay.cpp src/server/lista_publica.cpp src/server/lista_tiempos.cpp src/server/respuesta_al_directorio.cpp src/server/prueba_en_segundo_plano.cpp src/server/consulta_al_directorio_leer.cpp src/server/consulta_al_directorio_responder.cpp src/server/consulta_al_directorio.cpp src/server/anotaciones_reglas.cpp src/server/anotaciones.cpp src/server/anotaciones_vuelta.cpp src/server/servidor_lista.cpp)
+  src/server/puesto_subidas.cpp src/server/puesto_bajadas.cpp src/server/puesto_cuarentena.cpp src/server/upnp.cpp src/server/prueba_de_puerto.cpp src/server/puente_anotar.cpp src/server/puente_eleccion.cpp src/server/puente_consulta.cpp src/server/puente_consulta_leer.cpp src/server/puente_datos.cpp src/server/puente_relay_personas.cpp src/server/puente_relay.cpp src/server/puente_relay_avisos.cpp src/server/servidor_relay.cpp src/server/lista_publica.cpp src/server/lista_tiempos.cpp src/server/respuesta_al_directorio.cpp src/server/prueba_en_segundo_plano.cpp src/server/consulta_al_directorio_leer.cpp src/server/consulta_al_directorio_responder.cpp src/server/consulta_al_directorio.cpp src/server/anotaciones_reglas.cpp src/server/anotaciones.cpp src/server/anotaciones_vuelta.cpp src/server/servidor_lista.cpp src/server/nodo_atender_armar.cpp src/server/nodo_atender.cpp src/server/nodo_salida_partes.cpp src/server/nodo_salida.cpp)
 target_link_libraries(ventrik_servidor_base PUBLIC ventrik_proteccion ventrik_comun sqlite miniupnpc ole32 oleaut32)
 target_compile_definitions(ventrik_servidor_base PRIVATE FD_SETSIZE=1024)
 
@@ -469,6 +479,22 @@ add_executable(ventrik_pruebas
   tests/prueba_libreta_nodos.cpp
   tests/prueba_libreta_nodos_fallos.cpp
   tests/prueba_libreta_nodos_bytes.cpp
+  tests/prueba_soy_nodo.cpp
+  tests/prueba_cab_nodo_mensajes.cpp
+  tests/prueba_nodo_mensajes.cpp
+  tests/prueba_nodo_mensajes_fichas.cpp
+  tests/prueba_cab_lista_de_nodo.cpp
+  tests/prueba_lista_de_nodo_destino.cpp
+  tests/prueba_lista_de_nodo_topes.cpp
+  tests/prueba_lista_de_nodo.cpp
+  tests/prueba_lista_de_nodo_comprobar.cpp
+  tests/prueba_lista_de_nodo_cajones.cpp
+  tests/prueba_cab_intercambio_nodo.cpp
+  tests/prueba_lados_de_nodo.cpp
+  tests/prueba_intercambio_nodo.cpp
+  tests/prueba_cab_nodo_del_servidor.cpp
+  tests/prueba_nodo_salida.cpp
+  tests/prueba_servidor_nodo.cpp
   tests/prueba_directorio_reportes.cpp
   tests/prueba_directorio_mensajes.cpp
   tests/prueba_directorio_lista.cpp

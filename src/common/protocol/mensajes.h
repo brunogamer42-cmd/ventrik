@@ -126,6 +126,12 @@ enum class TipoMensaje : std::uint16_t {
   pedir_config_de_lista = 123,
   cambiar_config_de_lista = 124,
   config_de_lista = 125,
+  nodo_hola = 126,
+  nodo_cajones = 127,
+  nodo_indice = 128,
+  nodo_pedir_fichas = 129,
+  nodo_fichas = 130,
+  nodo_listo = 131,
 };
 
 using Funciones = std::uint64_t;
