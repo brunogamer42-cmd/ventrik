@@ -14,7 +14,8 @@
 
 namespace ventrik::protocolo {
 
-constexpr char kEnlaceDirectorioOficial[] = "";
+constexpr char kEnlaceDirectorioOficial[] =
+    "ventrik://directorio/AEARWADWMVXHI4TJNMWW6ZTJMNUWC3BOMR2WG23ENZZS433SM4LB4WC75WMFATEML6YGG3ZZRWINE5YRL6RRTTJXYBHZC55NKGBGHNGW";
 constexpr std::size_t kMaximoEstadosDeLista = kMaximoDirectoriosAgregados + 1;
 
 enum class EstadoDeLista : std::uint8_t {
@@ -58,6 +59,7 @@ struct ConfigDeListaDelServidor {
 inline bool relay_en_uso(const ConfigDeRed& config) { return config.usar_relay && !config.relays.empty(); }
 
 std::optional<RelayConocido> directorio_oficial();
+void ocultar_directorio_oficial();
 
 void escribir(Escritor& escritor, const PedirConfigDeLista& mensaje);
 void leer(Lector& lector, PedirConfigDeLista& mensaje);

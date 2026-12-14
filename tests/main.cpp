@@ -3,6 +3,7 @@
 
 #include "common/cifrado/inicio.h"
 #include "common/proceso.h"
+#include "common/protocol/lista_del_servidor.h"
 #include "common/red/red.h"
 
 namespace ventrik::pruebas {
@@ -21,6 +22,7 @@ int main(int cantidad, char** argumentos) {
     return 1;
   }
 
+  ventrik::protocolo::ocultar_directorio_oficial();
   doctest::Context contexto;
   contexto.applyCommandLine(cantidad, argumentos);
   return contexto.run();

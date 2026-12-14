@@ -82,8 +82,14 @@ void leer(Lector& lector, ConfigDeListaDelServidor& mensaje) {
   }
 }
 
+namespace {
+bool oficial_oculto = false;
+}
+
+void ocultar_directorio_oficial() { oficial_oculto = true; }
+
 std::optional<RelayConocido> directorio_oficial() {
-  if (std::string_view(kEnlaceDirectorioOficial).empty()) {
+  if (oficial_oculto || std::string_view(kEnlaceDirectorioOficial).empty()) {
     return std::nullopt;
   }
   const auto enlace = leer_enlace(kEnlaceDirectorioOficial, ReglasDeEnlace{});

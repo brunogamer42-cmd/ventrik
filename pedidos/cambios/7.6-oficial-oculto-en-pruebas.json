@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Paso 7.6: con el enlace Oficial escrito, las pruebas mandaban reportes de verdad al directorio oficial de la PC del dueño (PendienteSaleSoloAlVolverElBuzon dejó de quedar pendiente). Las pruebas nunca salen a internet: tests/main.cpp llama a ocultar_directorio_oficial() antes de correr y todo se comporta como sin Oficial, igual que antes del 7.6. El enlace escrito se revisa aparte (OficialEsElDeDuckdns).",
+  "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*lista_del_servidor*,*reportes_datos*,*hostear_lista_directorios*,*reportar*' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+  "cambios": [
+    {
+      "archivo": "src/common/protocol/lista_del_servidor.h",
+      "viejo": "std::optional<RelayConocido> directorio_oficial();",
+      "nuevo": "std::optional<RelayConocido> directorio_oficial();\r\nvoid ocultar_directorio_oficial();"
+    },
+    {
+      "archivo": "src/common/protocol/lista_del_servidor.cpp",
+      "viejo": "std::optional<RelayConocido> directorio_oficial() {\r\n  if (std::string_view(kEnlaceDirectorioOficial).empty()) {",
+      "nuevo": "namespace {\r\nbool oficial_oculto = false;\r\n}\r\n\r\nvoid ocultar_directorio_oficial() { oficial_oculto = true; }\r\n\r\nstd::optional<RelayConocido> directorio_oficial() {\r\n  if (oficial_oculto || std::string_view(kEnlaceDirectorioOficial).empty()) {"
+    }
+  ]
+}

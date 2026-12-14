@@ -1,0 +1,13 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Paso 7.6: el programa trae escrito el enlace del directorio Oficial, que corre en la PC del dueño con el nombre de DNS dinámico ventrik-oficial.duckdns.org y su huella (LBP6-3GCQ-...). Aunque alguien engañe al DNS, la huella no deja hacerse pasar por el directorio.",
+  "prueba": ["powershell", "-NoProfile", "-Command", "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*lista_del_servidor*,*reportes_datos*,*hostear_lista_directorios*' *> $null; if($LASTEXITCODE){ exit 2 } }"],
+  "cambios": [
+    {
+      "archivo": "src/common/protocol/lista_del_servidor.h",
+      "viejo": "constexpr char kEnlaceDirectorioOficial[] = \"\";",
+      "nuevo": "constexpr char kEnlaceDirectorioOficial[] =\r\n    \"ventrik://directorio/AEARWADWMVXHI4TJNMWW6ZTJMNUWC3BOMR2WG23ENZZS433SM4LB4WC75WMFATEML6YGG3ZZRWINE5YRL6RRTTJXYBHZC55NKGBGHNGW\";"
+    }
+  ]
+}

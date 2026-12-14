@@ -108,14 +108,18 @@ TEST_CASE("AgregarDirectorioPideConfirmarConAviso") {
 
   REQUIRE(sin_pantalla.barrer(dibujar, [&] { return lista.por_agregar.has_value(); }));
   CHECK(lista.config.directorios.empty());
-  CHECK_FALSE(cambio);
+  if (!protocolo::directorio_oficial()) {
+    CHECK_FALSE(cambio);
+  }
   CHECK(lista.problema.empty());
   CHECK(lista.por_agregar->huella == caminos_de_prueba::huella_de(5));
   for (int i = 0; i < 6; ++i) {
     sin_pantalla.cuadro(dibujar, ImVec2(5, 5), false);
   }
   CHECK(lista.config.directorios.empty());
-  CHECK_FALSE(cambio);
+  if (!protocolo::directorio_oficial()) {
+    CHECK_FALSE(cambio);
+  }
   CHECK(lista.por_agregar.has_value());
 
   REQUIRE(sin_pantalla.barrer(dibujar, [&] { return !lista.por_agregar.has_value(); }));
@@ -140,7 +144,9 @@ TEST_CASE("CancelarNoAgregaNada") {
   const auto dibujar = [&] { ui::dibujar_directorios_de_lista(idioma, lista, false, false, cambio, 40, 40, 800); };
   REQUIRE(sin_pantalla.barrer(dibujar, [&] { return !lista.por_agregar.has_value(); }, 40, true));
   CHECK(lista.config.directorios.empty());
-  CHECK_FALSE(cambio);
+  if (!protocolo::directorio_oficial()) {
+    CHECK_FALSE(cambio);
+  }
 }
 
 TEST_CASE("EnlaceRotoDejaUnAvisoSinAgregar") {
@@ -154,7 +160,9 @@ TEST_CASE("EnlaceRotoDejaUnAvisoSinAgregar") {
   CHECK(lista.problema == std::string(ventrik::texto(idioma, Clave::hostear_publica_enlace_roto)));
   CHECK_FALSE(lista.por_agregar.has_value());
   CHECK(lista.config.directorios.empty());
-  CHECK_FALSE(cambio);
+  if (!protocolo::directorio_oficial()) {
+    CHECK_FALSE(cambio);
+  }
 }
 
 TEST_CASE("RepetidoPorPantallaNoPideConfirmar") {

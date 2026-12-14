@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <variant>
 #include <string>
 #include <vector>
 
@@ -129,8 +130,13 @@ TEST_CASE("ConfigInvalidaNoPasa") {
   CHECK_FALSE(leer_mensaje<CambiarConfigDeLista>(gsl::span<const std::uint8_t>(cortado)));
 }
 
-TEST_CASE("SinEnlaceOficialNoHayOficial") {
-  CHECK(std::string(kEnlaceDirectorioOficial).empty());
+TEST_CASE("OficialEsElDeDuckdns") {
+  const auto enlace = leer_enlace(kEnlaceDirectorioOficial, ReglasDeEnlace{});
+  REQUIRE(enlace.has_value());
+  const auto* directorio = std::get_if<EnlaceDeDirectorio>(&*enlace);
+  REQUIRE(directorio != nullptr);
+  CHECK(directorio->camino.tipo == TipoDeCamino::nombre);
+  CHECK(directorio->camino.nombre == "ventrik-oficial.duckdns.org");
   CHECK_FALSE(directorio_oficial().has_value());
 }
 
