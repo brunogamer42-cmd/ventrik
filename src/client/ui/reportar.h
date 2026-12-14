@@ -64,7 +64,7 @@ class Reportar {
   void abrir(Idioma idioma, bool por_el_cierre, std::vector<std::string> privadas);
   void olvidar_el_cierre() { ofrecer_ = false; }
   void dibujar();
-  bool atender(bool oficial_local);
+  bool atender(const std::vector<protocolo::RelayConocido>& directorios);
   void cerrar_bien() { marca_.cerrar_bien(); }
   void parar() { buzon_.parar(); }
   const PantallaReportar& pantalla() const { return pantalla_; }

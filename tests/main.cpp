@@ -22,7 +22,6 @@ int main(int cantidad, char** argumentos) {
     return 1;
   }
 
-  ventrik::protocolo::ocultar_directorio_oficial();
   doctest::Context contexto;
   contexto.applyCommandLine(cantidad, argumentos);
   return contexto.run();

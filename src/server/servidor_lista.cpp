@@ -14,8 +14,7 @@ void Servidor::atender_lista(Instante ahora) {
   if (ahora >= revisar_lista_ || anotado != anotado_en_lista_) {
     anotado_en_lista_ = anotado;
     ficha_ = armar_ficha_anotada(datos_para_lista(), config_lista_, config_red_, anotado, puente_.ms_al_relay());
-    anotaciones_.poner(directorios_para_anotar(config_lista_, opciones_.directorio_oficial, ip_de_placa_), identidad_,
-                       ahora);
+    anotaciones_.poner(directorios_para_anotar(config_lista_), identidad_, ahora);
     anotaciones_.poner_ficha(ficha_);
     revisar_lista_ = ahora + std::chrono::seconds(60);
   }

@@ -173,9 +173,8 @@ void borrar_contrasenas(DialogoDeServidor& dialogo);
 void pedir_contrasenas(DialogoDeServidor& dialogo, PideContrasena cual, bool con_arranque, bool andando = false);
 inline bool upnp_en_la_prueba(const protocolo::ConfigDeRed& config, bool sin_upnp) { return config.upnp && !config.usar_relay && !sin_upnp; }
 inline std::optional<cliente::PedidoDePrueba> pedido_de_prueba(const RedDelPaso& paso, const cliente::Guardados& guardados,
-                                                               const std::optional<protocolo::RelayConocido>& oficial,
                                                                std::uint16_t puerto) {
-  const auto destino = cliente::destino_de_prueba(paso.config.relays, guardados, oficial);
+  const auto destino = cliente::destino_de_prueba(paso.config.relays, guardados);
   if (!destino.destino || (destino.por_directorio && puerto == 0)) return std::nullopt;
   cliente::PedidoDePrueba pedido;
   pedido.relay = *destino.destino;

@@ -1,0 +1,23 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Lista de PC a PC, paso 1 (3 de 3): se saca el buzón del Oficial.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_comun ventrik_servidor_base ventrik_cliente_base ventrik_interfaz *> $null; if($LASTEXITCODE){ exit 1 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/reportes.h",
+      "viejo": "std::optional<protocolo::RelayConocido> buzon_de_reportes(bool oficial_local);\r\n",
+      "nuevo": ""
+    },
+    {
+      "archivo": "src/client/reportes_datos.cpp",
+      "viejo": "std::optional<protocolo::RelayConocido> buzon_de_reportes(bool oficial_local) {\r\n  auto oficial = protocolo::directorio_oficial();\r\n  if (!oficial.has_value()) {\r\n    return std::nullopt;\r\n  }\r\n\r\n  if (!oficial_local) {\r\n    return oficial;\r\n  }\r\n\r\n  protocolo::RelayConocido local = *oficial;\r\n  local.camino.tipo = protocolo::TipoDeCamino::ipv4;\r\n  local.camino.direccion = red::Direccion{0x7F000001u, red::kPuertoDirectorio};\r\n  local.camino.nombre.clear();\r\n  return local;\r\n}\r\n\r\n",
+      "nuevo": ""
+    }
+  ]
+}

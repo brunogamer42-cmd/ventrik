@@ -124,21 +124,11 @@ protocolo::DatosTecnicos datos_tecnicos(std::string registro) {
   return datos;
 }
 
-std::optional<protocolo::RelayConocido> buzon_de_reportes(bool oficial_local) {
-  auto oficial = protocolo::directorio_oficial();
-  if (!oficial.has_value()) {
+std::optional<protocolo::RelayConocido> buzon_de_reportes(const std::vector<protocolo::RelayConocido>& directorios) {
+  if (directorios.empty()) {
     return std::nullopt;
   }
-
-  if (!oficial_local) {
-    return oficial;
-  }
-
-  protocolo::RelayConocido local = *oficial;
-  local.camino.tipo = protocolo::TipoDeCamino::ipv4;
-  local.camino.direccion = red::Direccion{0x7F000001u, red::kPuertoDirectorio};
-  local.camino.nombre.clear();
-  return local;
+  return directorios.front();
 }
 
 }

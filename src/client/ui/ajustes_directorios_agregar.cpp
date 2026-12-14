@@ -23,8 +23,7 @@ float dibujar_agregar_directorio(Idioma idioma, EstadoDeDirectorios& estado, con
       const std::optional<protocolo::RelayConocido> directorio = directorio_de_enlace(estado.enlace.data());
       if (!directorio.has_value()) {
         estado.error = std::string(texto(idioma, Clave::hostear_publica_enlace_roto));
-      } else if ((estado.oficial.has_value() && directorio->huella == estado.oficial->huella) ||
-                 std::any_of(actuales.directorios.begin(), actuales.directorios.end(),
+      } else if (std::any_of(actuales.directorios.begin(), actuales.directorios.end(),
                              [&](const protocolo::RelayConocido& d) { return d.huella == directorio->huella; })) {
         estado.error = std::string(texto(idioma, Clave::hostear_publica_repetido));
       } else if (actuales.directorios.size() >= protocolo::kMaximoDirectoriosAgregados) {

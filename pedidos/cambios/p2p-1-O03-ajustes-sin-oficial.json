@@ -1,0 +1,33 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Lista de PC a PC, paso 1: Ajustes > Red > Directorios ya no muestra la casilla del Oficial; quedan solo los agregados a mano.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_comun ventrik_servidor_base ventrik_cliente_base ventrik_interfaz *> $null; if($LASTEXITCODE){ exit 1 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/ajustes_directorios.h",
+      "viejo": "  std::string error;\r\n  std::optional<protocolo::RelayConocido> oficial;\r\n  bool oficial_leido = false;\r\n};",
+      "nuevo": "  std::string error;\r\n};"
+    },
+    {
+      "archivo": "src/client/ui/ajustes_directorios.cpp",
+      "viejo": "  if (!estado.oficial_leido) {\r\n    estado.oficial = protocolo::directorio_oficial();\r\n    estado.oficial_leido = true;\r\n  }\r\n",
+      "nuevo": ""
+    },
+    {
+      "archivo": "src/client/ui/ajustes_directorios.cpp",
+      "viejo": "  const std::string_view etiqueta_oficial = texto(idioma, Clave::hostear_publica_oficial);\r\n  if (estado.oficial.has_value()) {\r\n    const bool prendido = cliente::oficial_prendido(actuales);\r\n    if (casilla(etiqueta_oficial, ImVec2(x, y), prendido)) {\r\n      cliente::poner_ajuste(cambiar(), cliente::Ajuste::directorio_oficial, prendido ? 0 : 1);\r\n    }\r\n  } else {\r\n    const std::string_view sin_oficial = texto(idioma, Clave::hostear_publica_sin_oficial);\r\n    apagado(sin_oficial, [&] { casilla(etiqueta_oficial, ImVec2(x, y), false); });\r\n    escribir_cortado(ImVec2(x, y + px(30)), ancho, sin_oficial, color::apagado, Letra::normal, medida::letra_chica);\r\n  }\r\n  y += px(46);\r\n\r\n",
+      "nuevo": ""
+    },
+    {
+      "archivo": "src/client/ui/ajustes_directorios_agregar.cpp",
+      "viejo": "      } else if ((estado.oficial.has_value() && directorio->huella == estado.oficial->huella) ||\r\n                 std::any_of(",
+      "nuevo": "      } else if (std::any_of("
+    }
+  ]
+}

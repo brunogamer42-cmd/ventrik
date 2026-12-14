@@ -15,7 +15,7 @@ TEST_CASE("NadaSeEnviaSinApretarEnviar") {
     CHECK(reportar.ofrecer());
     CHECK_FALSE(reportar.abierta());
     for (int i = 0; i < 10; ++i) {
-      CHECK_FALSE(reportar.atender(true));
+      CHECK_FALSE(reportar.atender({}));
     }
     CHECK_FALSE(rp::existe(carpeta + L"\\reportes.dat"));
 
@@ -28,7 +28,7 @@ TEST_CASE("NadaSeEnviaSinApretarEnviar") {
     rp::SinVentana sin_ventana(1.0f, ImVec2(rp::kAnchoGrande, rp::kAltoGrande));
     for (int i = 0; i < 100; ++i) {
       rp::cuadro(reportar, sin_ventana, ImVec2(20, 20));
-      reportar.atender(true);
+      reportar.atender({});
     }
     CHECK_FALSE(rp::existe(carpeta + L"\\reportes.dat"));
     CHECK(reportar.pantalla().aviso.empty());

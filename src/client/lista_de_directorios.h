@@ -44,31 +44,15 @@ inline bool quitar_directorio(Guardados& guardados, const cifrado::Huella::Bytes
   return true;
 }
 
-inline bool oficial_prendido(const Guardados& guardados) {
-  return ajuste_o(guardados, Ajuste::directorio_oficial, kDirectorioOficialDeFabrica) != 0;
-}
-
-inline std::vector<protocolo::RelayConocido> directorios_activos(
-    const Guardados& guardados, const std::optional<protocolo::RelayConocido>& oficial) {
-  std::vector<protocolo::RelayConocido> activos;
-  if (oficial && oficial_prendido(guardados)) {
-    activos.push_back(*oficial);
-  }
-  activos.insert(activos.end(), guardados.directorios.begin(), guardados.directorios.end());
-  return activos;
-}
-
 inline DestinoDePrueba destino_de_prueba(const std::vector<protocolo::RelayConocido>& relays,
-                                         const Guardados& guardados,
-                                         const std::optional<protocolo::RelayConocido>& oficial) {
+                                         const Guardados& guardados) {
   DestinoDePrueba resultado;
   if (!relays.empty()) {
     resultado.destino = relays.front();
     return resultado;
   }
-  const auto activos = directorios_activos(guardados, oficial);
-  if (!activos.empty()) {
-    resultado.destino = activos.front();
+  if (!guardados.directorios.empty()) {
+    resultado.destino = guardados.directorios.front();
     resultado.por_directorio = true;
   }
   return resultado;

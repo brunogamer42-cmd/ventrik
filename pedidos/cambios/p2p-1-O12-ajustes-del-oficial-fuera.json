@@ -1,0 +1,33 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Lista de PC a PC, paso 1: se sacan los ajustes 100 y 101 (Oficial prendido y Oficial en esta PC). Un programa.dat viejo que los tenga se sigue leyendo: un ajuste desconocido se acepta sin regla.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_comun ventrik_servidor_base ventrik_cliente_base ventrik_interfaz *> $null; if($LASTEXITCODE){ exit 1 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/guardados.h",
+      "viejo": "constexpr std::uint8_t kBuscarRedLocalDeFabrica = 0;\r\nconstexpr std::uint8_t kDirectorioOficialDeFabrica = 1;\r\nconstexpr std::uint8_t kDirectorioOficialLocalDeFabrica = 0;\r\n",
+      "nuevo": "constexpr std::uint8_t kBuscarRedLocalDeFabrica = 0;\r\n"
+    },
+    {
+      "archivo": "src/client/guardados.h",
+      "viejo": "  invitar_temporal = 99,\r\n  directorio_oficial = 100,\r\n  directorio_oficial_local = 101\r\n};",
+      "nuevo": "  invitar_temporal = 99\r\n};"
+    },
+    {
+      "archivo": "src/client/guardados.cpp",
+      "viejo": "constexpr std::array<MaximoDeAjuste, 32> kMaximos = {",
+      "nuevo": "constexpr std::array<MaximoDeAjuste, 30> kMaximos = {"
+    },
+    {
+      "archivo": "src/client/guardados.cpp",
+      "viejo": "     {Ajuste::buscar_red_local_al_abrir, 1, 0},\r\n     {Ajuste::directorio_oficial, 1, 0},\r\n     {Ajuste::directorio_oficial_local, 1, 0}}};",
+      "nuevo": "     {Ajuste::buscar_red_local_al_abrir, 1, 0}}};"
+    }
+  ]
+}

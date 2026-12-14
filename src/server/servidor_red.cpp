@@ -139,7 +139,6 @@ bool Servidor::abrir_sockets() {
                      (pedida.familia == red::Familia::ipv6 && pedida.ipv6.back() == 1 &&
                       std::all_of(pedida.ipv6.begin(), pedida.ipv6.end() - 1, [](std::uint8_t b) { return b == 0; }));
   std::vector<red::Direccion> donde;
-  ip_de_placa_.reset();
   if (en_todas && !config_red_.placa.empty()) {
     for (const auto& placa : red::placas()) {
       if (placa.id != config_red_.placa) {
@@ -154,7 +153,6 @@ bool Servidor::abrir_sockets() {
           dir.puerto = pedida.puerto;
           donde.push_back(dir);
           hay4 = true;
-          ip_de_placa_ = dir;
         } else if (ip.red.direccion.familia == red::Familia::ipv6 && ip.para_invitar && !hay6) {
           red::Direccion dir = red::normalizada(ip.red.direccion);
           dir.puerto = pedida.puerto;

@@ -125,19 +125,8 @@ Guardados con_agregados(std::uint8_t cuantos) {
   return guardados;
 }
 
-constexpr std::uint8_t kOficial = 50;
-
-ui::EstadoDeDirectorios estado_con_oficial(bool hay) {
-  ui::EstadoDeDirectorios estado;
-  estado.oficial_leido = true;
-  if (hay) {
-    estado.oficial = directorio_de(kOficial);
-  }
-  return estado;
-}
-
 struct Tablero {
-  explicit Tablero(Guardados inicial, bool hay_oficial) : guardados(std::move(inicial)), estado(estado_con_oficial(hay_oficial)) {}
+  explicit Tablero(Guardados inicial) : guardados(std::move(inicial)) {}
   std::function<void()> dibujar() {
     return [this] {
       ui::dibujar_directorios_de_ajustes(idioma, estado, guardados,
@@ -162,28 +151,28 @@ TEST_CASE("AjustesDirectoriosSeDibujaQuieta") {
     for (const ImVec2 tamano : {ImVec2(800, 600), ImVec2(1280, 900), ImVec2(1920, 1080)}) {
       SinPantalla sin_pantalla(escala, tamano);
       for (const std::uint8_t cuantos : {std::uint8_t{0}, std::uint8_t{2}, std::uint8_t{8}}) {
-        for (const bool hay_oficial : {true, false}) {
-          Tablero tablero(con_agregados(cuantos), hay_oficial);
-          CHECK(sin_pantalla.quieta(tablero.dibujar()));
-          tablero.estado.por_confirmar = directorio_de(9);
-          CHECK(sin_pantalla.quieta(tablero.dibujar()));
-          tablero.estado.por_confirmar.reset();
-          tablero.estado.error = texto_de(tablero, Clave::hostear_publica_enlace_roto);
-          CHECK(sin_pantalla.quieta(tablero.dibujar()));
-          CHECK(tablero.cambios == 0);
-        }
+        Tablero tablero(con_agregados(cuantos));
+        CHECK(sin_pantalla.quieta(tablero.dibujar()));
+        tablero.estado.por_confirmar = directorio_de(9);
+        CHECK(sin_pantalla.quieta(tablero.dibujar()));
+        tablero.estado.por_confirmar.reset();
+        tablero.estado.error = texto_de(tablero, Clave::hostear_publica_enlace_roto);
+        CHECK(sin_pantalla.quieta(tablero.dibujar()));
+        CHECK(tablero.cambios == 0);
       }
     }
   }
 }
 
-TEST_CASE("AjustesDirectoriosSinOficialSeDibuja") {
+TEST_CASE("AjustesDirectoriosVaciaSeDibujaSinCambiar") {
   SinPantalla sin_pantalla;
-  Tablero tablero(Guardados{}, false);
+  Tablero tablero(Guardados{});
+  for (int i = 0; i < 5; ++i) {
+    sin_pantalla.cuadro(tablero.dibujar(), ImVec2(5, 5), false);
+  }
   CHECK(sin_pantalla.quieta(tablero.dibujar()));
-  CHECK_FALSE(tablero.estado.oficial.has_value());
   CHECK(tablero.cambios == 0);
-  CHECK(cliente::oficial_prendido(tablero.guardados));
+  CHECK(tablero.guardados.directorios.empty());
 }
 
 TEST_CASE("ConfirmarDirectorioMuestraElAviso") {
@@ -192,7 +181,7 @@ TEST_CASE("ConfirmarDirectorioMuestraElAviso") {
     CHECK(aviso.find("IP") != std::string::npos);
   }
   SinPantalla sin_pantalla;
-  Tablero tablero(Guardados{}, false);
+  Tablero tablero(Guardados{});
   ui::poner(tablero.estado.enlace, enlace_de(5));
   REQUIRE(sin_pantalla.barrer(tablero.dibujar(), [&] { return tablero.estado.por_confirmar.has_value(); }));
   CHECK(tablero.guardados.directorios.empty());
@@ -209,7 +198,7 @@ TEST_CASE("ConfirmarDirectorioMuestraElAviso") {
 
 TEST_CASE("AgregarYQuitarDirectorioPorLaPantalla") {
   SinPantalla sin_pantalla;
-  Tablero tablero(Guardados{}, false);
+  Tablero tablero(Guardados{});
   ui::poner(tablero.estado.enlace, enlace_de(5));
   REQUIRE(sin_pantalla.barrer(tablero.dibujar(), [&] { return tablero.estado.por_confirmar.has_value(); }));
   REQUIRE(sin_pantalla.barrer(tablero.dibujar(), [&] { return !tablero.estado.por_confirmar.has_value(); }));
@@ -228,7 +217,7 @@ TEST_CASE("AgregarYQuitarDirectorioPorLaPantalla") {
 
 TEST_CASE("CancelarDirectorioNoAgregaNada") {
   SinPantalla sin_pantalla;
-  Tablero tablero(Guardados{}, false);
+  Tablero tablero(Guardados{});
   tablero.estado.por_confirmar = directorio_de(5);
   REQUIRE(sin_pantalla.barrer(tablero.dibujar(), [&] { return !tablero.estado.por_confirmar.has_value(); }, true));
   CHECK(tablero.guardados.directorios.empty());
@@ -245,76 +234,22 @@ TEST_CASE("EnlaceRotoRepetidoOLlenoNoSeAgregan") {
     CHECK(sin_pantalla.quieta(tablero.dibujar()));
     return tablero.estado.error;
   };
-  Tablero roto(Guardados{}, false);
+  Tablero roto(Guardados{});
   CHECK(error_con(roto, "esto no es un enlace") == texto_de(roto, Clave::hostear_publica_enlace_roto));
-  Tablero de_relay(Guardados{}, false);
+  Tablero de_relay(Guardados{});
   protocolo::EnlaceDeRelay relay;
   relay.camino = caminos_de_prueba::camino_nombre("relay.ventrik.example", 7703);
   relay.huella = caminos_de_prueba::huella_de(9);
   CHECK(error_con(de_relay, protocolo::armar_enlace(relay)) == texto_de(de_relay, Clave::hostear_publica_enlace_roto));
-  Tablero repetido(con_agregados(3), false);
+  Tablero repetido(con_agregados(3));
   CHECK(error_con(repetido, enlace_de(2)) == texto_de(repetido, Clave::hostear_publica_repetido));
-  Tablero lleno(con_agregados(8), false);
+  Tablero lleno(con_agregados(8));
   CHECK(error_con(lleno, enlace_de(20)) == texto_de(lleno, Clave::hostear_publica_lleno));
   CHECK(lleno.guardados.directorios.size() == 8);
 }
 
-TEST_CASE("AgregarElOficialDaRepetido") {
-  SinPantalla sin_pantalla;
-  Tablero tablero(Guardados{}, true);
-  ui::poner(tablero.estado.enlace, enlace_de(kOficial));
-  REQUIRE(sin_pantalla.barrer(tablero.dibujar(), [&] { return !tablero.estado.error.empty(); }));
-  CHECK(tablero.estado.error == texto_de(tablero, Clave::hostear_publica_repetido));
-  CHECK_FALSE(tablero.estado.por_confirmar.has_value());
-  CHECK(tablero.guardados.directorios.empty());
-}
-
-TEST_CASE("OficialSeApagaSinBorrarse") {
-  SinPantalla sin_pantalla;
-  Tablero tablero(con_agregados(1), true);
-  REQUIRE(cliente::oficial_prendido(tablero.guardados));
-  REQUIRE(sin_pantalla.barrer(tablero.dibujar(), [&] { return !cliente::oficial_prendido(tablero.guardados); }));
-  CHECK(tablero.cambios >= 1);
-  REQUIRE(tablero.guardados.directorios.size() == 1);
-  CHECK(tablero.guardados.directorios[0].huella == caminos_de_prueba::huella_de(1));
-  CHECK(tablero.estado.oficial.has_value());
-  CHECK(sin_pantalla.quieta(tablero.dibujar()));
-  REQUIRE(sin_pantalla.barrer(tablero.dibujar(), [&] { return cliente::oficial_prendido(tablero.guardados); }));
-  CHECK(tablero.guardados.directorios.size() == 1);
-}
-
-TEST_CASE("AjustesDirectoriosNoReleeElOficialCadaCuadro") {
-  SinPantalla sin_pantalla;
-  Tablero leido(Guardados{}, false);
-  for (int i = 0; i < 5; ++i) {
-    sin_pantalla.cuadro(leido.dibujar(), ImVec2(5, 5), false);
-  }
-  CHECK_FALSE(leido.estado.oficial.has_value());
-  CHECK(leido.estado.oficial_leido);
-
-  ui::EstadoDeDirectorios nuevo;
-  CHECK_FALSE(nuevo.oficial_leido);
-  Guardados guardados;
-  const auto dibujar_nuevo = [&] {
-    ui::dibujar_directorios_de_ajustes(ventrik::elegir_idioma("es"), nuevo, guardados,
-                                       []() -> Guardados& {
-                                         FAIL("no se cambia al dibujar");
-                                         static Guardados sobra;
-                                         return sobra;
-                                       },
-                                       40, 40, 800);
-  };
-  sin_pantalla.cuadro(dibujar_nuevo, ImVec2(5, 5), false);
-  CHECK(nuevo.oficial_leido);
-  nuevo.oficial.reset();
-  nuevo.oficial_leido = true;
-  sin_pantalla.cuadro(dibujar_nuevo, ImVec2(5, 5), false);
-  sin_pantalla.cuadro(dibujar_nuevo, ImVec2(5, 5), false);
-  CHECK_FALSE(nuevo.oficial.has_value());
-}
-
 TEST_CASE("ReiniciarDirectoriosLoDejaComoAlPrincipio") {
-  ui::EstadoDeDirectorios estado = estado_con_oficial(true);
+  ui::EstadoDeDirectorios estado;
   ui::poner(estado.enlace, "algo");
   estado.por_confirmar = directorio_de(3);
   estado.error = "malo";
@@ -322,6 +257,4 @@ TEST_CASE("ReiniciarDirectoriosLoDejaComoAlPrincipio") {
   CHECK(estado.enlace[0] == '\0');
   CHECK_FALSE(estado.por_confirmar.has_value());
   CHECK(estado.error.empty());
-  CHECK_FALSE(estado.oficial.has_value());
-  CHECK_FALSE(estado.oficial_leido);
 }

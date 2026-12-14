@@ -51,7 +51,6 @@ TEST_CASE("BarraSinDirectoriosNoDibujaNiPide") {
   SinVentana sin_ventana(1.0f, ImVec2(1376, 768));
   auto pantalla = pantalla_publicos(fichas_numeradas(4));
   pantalla.publicos.directorios.clear();
-  pantalla.publicos.con_oficial = false;
   float alto = -1;
   dibujo_barra(sin_ventana, pantalla, &alto)(ImVec2(5, 5), false);
   CHECK(alto == 0);

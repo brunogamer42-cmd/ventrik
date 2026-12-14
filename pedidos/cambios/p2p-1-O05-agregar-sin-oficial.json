@@ -1,0 +1,18 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Lista de PC a PC, paso 1: al agregar un directorio en Hostear ya no se compara contra el Oficial.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_comun ventrik_servidor_base ventrik_cliente_base ventrik_interfaz *> $null; if($LASTEXITCODE){ exit 1 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/hostear_lista_directorios.cpp",
+      "viejo": "  const auto oficial = protocolo::directorio_oficial();\r\n  if (oficial && oficial->huella == nuevo.huella) {\r\n    return Clave::hostear_publica_repetido;\r\n  }\r\n\r\n",
+      "nuevo": ""
+    }
+  ]
+}

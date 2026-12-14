@@ -1,0 +1,23 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Lista de PC a PC, paso 1: en Hostear > Lista pública se saca la casilla y el estado del Oficial; sin directorios agregados se ve el aviso amarillo.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_comun ventrik_servidor_base ventrik_cliente_base ventrik_interfaz *> $null; if($LASTEXITCODE){ exit 1 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/hostear_lista_directorios_filas.cpp",
+      "viejo": "  const auto oficial = protocolo::directorio_oficial();\r\n  if (oficial) {\r\n    ImGui::SetCursorScreenPos(ImVec2(x, y));\r\n    if (casilla(texto(idioma, Clave::hostear_publica_oficial), ImVec2(x, y), lista.config.oficial)) {\r\n      lista.config.oficial = !lista.config.oficial;\r\n      cambio = true;\r\n    }\r\n  } else {\r\n    ImGui::SetCursorScreenPos(ImVec2(x, y));\r\n    apagado(texto(idioma, Clave::hostear_publica_sin_oficial), [&] {\r\n      casilla(texto(idioma, Clave::hostear_publica_oficial), ImVec2(x, y), false);\r\n    });\r\n    ImGui::SetCursorScreenPos(ImVec2(x, y + px(26)));\r\n    escribir(ImVec2(x, y + px(26)), texto(idioma, Clave::hostear_publica_sin_oficial), color::apagado);\r\n  }\r\n  y += px(46);\r\n\r\n  if (configurando && oficial) {\r\n    const auto it = std::find_if(lista.estados.begin(), lista.estados.end(),\r\n                                 [&](const protocolo::EstadoEnDirectorio& e) { return e.huella == oficial->huella; });\r\n    if (it != lista.estados.end()) {\r\n      const auto estado_texto = texto_de_estado(idioma, *it);\r\n      ImU32 color_estado = color::amarillo;\r\n      if (it->estado == protocolo::EstadoDeLista::listado) {\r\n        color_estado = color::verde;\r\n      } else if (it->estado == protocolo::EstadoDeLista::esperando ||\r\n                 it->estado == protocolo::EstadoDeLista::anotando ||\r\n                 it->estado == protocolo::EstadoDeLista::pendiente) {\r\n        color_estado = color::apagado;\r\n      }\r\n      ImGui::SetCursorScreenPos(ImVec2(x + px(34), y));\r\n      escribir_envuelto(ImVec2(x + px(34), y), estado_texto, color_estado, ancho - px(34), medida::letra_chica);\r\n      y += alto_envuelto(estado_texto, ancho - px(34), medida::letra_chica) + px(10);\r\n    }\r\n  }\r\n\r\n",
+      "nuevo": ""
+    },
+    {
+      "archivo": "src/client/ui/hostear_lista_directorios_filas.cpp",
+      "viejo": "  if (lista.config.directorios.empty() && (!oficial || !lista.config.oficial)) {",
+      "nuevo": "  if (lista.config.directorios.empty()) {"
+    }
+  ]
+}

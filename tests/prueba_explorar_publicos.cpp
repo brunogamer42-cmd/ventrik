@@ -16,9 +16,7 @@ using explorar_de_prueba::quieto;
 
 namespace {
 
-std::vector<protocolo::RelayConocido> mirar(const Guardados& guardados, const std::optional<protocolo::RelayConocido>& oficial) {
-  return directorios_para_mirar(guardados, oficial);
-}
+std::vector<protocolo::RelayConocido> mirar(const Guardados& guardados) { return directorios_para_mirar(guardados); }
 
 }
 
@@ -45,56 +43,31 @@ TEST_CASE("MedirVisiblesYBajarSinAbrirNoHacenNada") {
   CHECK(falsos.relays.load() == 0);
 }
 
-TEST_CASE("OficialPrimeroYLocal") {
-  const auto oficial = directorio_numero(1);
+TEST_CASE("SoloLosAgregados") {
   Guardados guardados;
-  auto lista = mirar(guardados, oficial);
-  REQUIRE(lista.size() == 1);
-  CHECK(lista[0].huella == oficial.huella);
-  CHECK(lista[0].camino.direccion == oficial.camino.direccion);
-  poner_ajuste(guardados, Ajuste::directorio_oficial_local, 1);
-  lista = mirar(guardados, oficial);
-  REQUIRE(lista.size() == 1);
-  CHECK(lista[0].huella == oficial.huella);
-  CHECK(lista[0].camino.tipo == protocolo::TipoDeCamino::ipv4);
-  CHECK(lista[0].camino.direccion == red::Direccion{0x7F000001u, red::kPuertoDirectorio});
-  guardados.directorios = {directorio_numero(2)};
-  lista = mirar(guardados, oficial);
-  REQUIRE(lista.size() == 2);
-  CHECK(lista[0].huella == oficial.huella);
-  CHECK(lista[1].huella == directorio_numero(2).huella);
-}
-
-TEST_CASE("SinOficialSoloAgregados") {
-  Guardados guardados;
-  CHECK(mirar(guardados, std::nullopt).empty());
+  CHECK(mirar(guardados).empty());
   guardados.directorios = {directorio_numero(2), directorio_numero(3)};
-  const auto lista = mirar(guardados, std::nullopt);
+  const auto lista = mirar(guardados);
   REQUIRE(lista.size() == 2);
   CHECK(lista[0].huella == directorio_numero(2).huella);
   CHECK(lista[1].huella == directorio_numero(3).huella);
 }
 
-TEST_CASE("OficialApagadoNoVa") {
+TEST_CASE("AjustesViejosDelOficialNoAgreganNada") {
   Guardados guardados;
-  poner_ajuste(guardados, Ajuste::directorio_oficial, 0);
+  guardados.ajustes[100] = {1};
+  guardados.ajustes[101] = {1};
+  CHECK(mirar(guardados).empty());
   guardados.directorios = {directorio_numero(2)};
-  const auto lista = mirar(guardados, directorio_numero(1));
+  const auto lista = mirar(guardados);
   REQUIRE(lista.size() == 1);
   CHECK(lista[0].huella == directorio_numero(2).huella);
-  Guardados sin_nada;
-  poner_ajuste(sin_nada, Ajuste::directorio_oficial, 0);
-  CHECK(mirar(sin_nada, directorio_numero(1)).empty());
 }
 
 TEST_CASE("DirectoriosSinRepetir") {
   Guardados guardados;
   guardados.directorios = {directorio_numero(2), directorio_numero(2), directorio_numero(3)};
-  auto lista = mirar(guardados, std::nullopt);
-  REQUIRE(lista.size() == 2);
-  CHECK(lista[0].huella == directorio_numero(2).huella);
-  CHECK(lista[1].huella == directorio_numero(3).huella);
-  lista = mirar(guardados, directorio_numero(2));
+  auto lista = mirar(guardados);
   REQUIRE(lista.size() == 2);
   CHECK(lista[0].huella == directorio_numero(2).huella);
   CHECK(lista[1].huella == directorio_numero(3).huella);

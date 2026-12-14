@@ -25,6 +25,5 @@ TEST_CASE("ListaDelServidorCabeceraDeclara") {
   CHECK(estado.estado == EstadoDeLista::esperando);
   CHECK_FALSE(estado.motivo.has_value());
   CHECK(estado.segundos == 0);
-  CHECK_FALSE(std::string(kEnlaceDirectorioOficial).empty());
   CHECK(kMaximoEstadosDeLista == 9);
 }

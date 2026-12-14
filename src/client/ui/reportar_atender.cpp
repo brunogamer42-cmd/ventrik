@@ -7,7 +7,7 @@
 
 namespace ventrik::ui {
 
-bool Reportar::atender(bool oficial_local) {
+bool Reportar::atender(const std::vector<protocolo::RelayConocido>& directorios) {
   const auto ahora = std::chrono::steady_clock::now();
   bool cambio = false;
   const bool libre = !buzon_.hablando();
@@ -52,7 +52,7 @@ bool Reportar::atender(bool oficial_local) {
     if (consultar_) {
       const auto secretos = secretos_enviados(reportes_);
       if (!secretos.empty()) {
-        const auto buzon = cliente::buzon_de_reportes(oficial_local);
+        const auto buzon = cliente::buzon_de_reportes(directorios);
         if (buzon.has_value()) {
           cliente::PedidoAlBuzon pedido;
           pedido.consulta = protocolo::DirectorioConsultarReportes{};
@@ -70,7 +70,7 @@ bool Reportar::atender(bool oficial_local) {
     } else {
       const std::optional<std::size_t> i = cliente::que_mandar(reportes_, plan_, ahora);
       if (i.has_value()) {
-        const auto buzon = cliente::buzon_de_reportes(oficial_local);
+        const auto buzon = cliente::buzon_de_reportes(directorios);
         if (buzon.has_value()) {
           const auto reporte = protocolo::leer_mensaje<protocolo::DirectorioMandarReporte>(reportes_[*i].cuerpo);
           if (reporte.has_value()) {

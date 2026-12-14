@@ -252,8 +252,7 @@ inline ui::PantallaExplorar pantalla_publicos(std::vector<protocolo::FichaPublic
                                               const std::vector<cliente::ServidorGuardado>& guardados = {}) {
   ui::PantallaExplorar pantalla{ventrik::elegir_idioma(codigo)};
   pantalla.pestana = ui::PestanaExplorar::publicos;
-  pantalla.publicos.directorios = {"Oficial", "Otro"};
-  pantalla.publicos.con_oficial = true;
+  pantalla.publicos.directorios = {"Uno", "Otro"};
   cliente::EstadoPublicos estado;
   estado.lista_nueva = true;
   estado.fichas = std::move(fichas);

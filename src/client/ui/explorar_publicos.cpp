@@ -37,7 +37,6 @@ void dibujar_publicos(PantallaExplorar& pantalla, PedidoExplorar& pedido, ImVec2
   std::size_t i = publicos.directorio;
   if (i >= publicos.directorios.size()) i = 0;
   std::string_view nombre = publicos.directorios[i];
-  if (i == 0 && publicos.con_oficial) nombre = texto(idioma, Clave::explorar_oficial);
 
   escribir_cortado(ImVec2(desde.x, y_pie + px(20)), tamano.x,
                    hace_cuanto(idioma, nombre, publicos.estado.fecha_ms, publicos.ahora_ms),

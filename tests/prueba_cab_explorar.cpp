@@ -22,7 +22,6 @@ static_assert(static_cast<int>(PestanaExplorar::guardados) == 2);
 static_assert(std::is_same_v<decltype(PublicosEnPantalla::estado), ventrik::cliente::EstadoPublicos>);
 static_assert(std::is_same_v<decltype(PublicosEnPantalla::directorios), std::vector<std::string>>);
 static_assert(std::is_same_v<decltype(PublicosEnPantalla::directorio), std::size_t>);
-static_assert(std::is_same_v<decltype(PublicosEnPantalla::con_oficial), bool>);
 static_assert(std::is_same_v<decltype(PublicosEnPantalla::filtro), ventrik::cliente::Filtro>);
 static_assert(std::is_same_v<decltype(PublicosEnPantalla::texto), std::array<char, 65>>);
 static_assert(std::is_same_v<decltype(PublicosEnPantalla::paises), std::vector<ventrik::cliente::Pais>>);

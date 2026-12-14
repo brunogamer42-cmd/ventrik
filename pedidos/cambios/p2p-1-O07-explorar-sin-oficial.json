@@ -1,0 +1,28 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Lista de PC a PC, paso 1: Explorar > Públicos baja la lista solo de los directorios agregados a mano.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_comun ventrik_servidor_base ventrik_cliente_base ventrik_interfaz *> $null; if($LASTEXITCODE){ exit 1 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/explorar_publicos.h",
+      "viejo": "std::vector<protocolo::RelayConocido> directorios_para_mirar(const Guardados& guardados,\r\n                                                              const std::optional<protocolo::RelayConocido>& oficial);",
+      "nuevo": "std::vector<protocolo::RelayConocido> directorios_para_mirar(const Guardados& guardados);"
+    },
+    {
+      "archivo": "src/client/explorar_publicos.cpp",
+      "viejo": "std::vector<protocolo::RelayConocido> directorios_para_mirar(\r\n    const Guardados& guardados, const std::optional<protocolo::RelayConocido>& oficial) {\r\n  std::vector<protocolo::RelayConocido> lista;\r\n  if (oficial.has_value() && ajuste_o(guardados, Ajuste::directorio_oficial, kDirectorioOficialDeFabrica) != 0) {\r\n    protocolo::RelayConocido directorio = *oficial;\r\n    if (ajuste_o(guardados, Ajuste::directorio_oficial_local, kDirectorioOficialLocalDeFabrica) != 0) {\r\n      directorio.camino = decltype(directorio.camino){\r\n          protocolo::TipoDeCamino::ipv4, red::Direccion{0x7F000001u, red::kPuertoDirectorio}, \"\"};\r\n    }\r\n    lista.push_back(std::move(directorio));\r\n  }\r\n",
+      "nuevo": "std::vector<protocolo::RelayConocido> directorios_para_mirar(const Guardados& guardados) {\r\n  std::vector<protocolo::RelayConocido> lista;\r\n"
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "    const auto oficial = protocolo::directorio_oficial();\r\n    directorios_ = cliente::directorios_para_mirar(guardados_, oficial);\r\n    auto& publicos = explorar_.publicos;\r\n    publicos.con_oficial = oficial && !directorios_.empty() && directorios_.front().huella == oficial->huella;\r\n",
+      "nuevo": "    directorios_ = cliente::directorios_para_mirar(guardados_);\r\n    auto& publicos = explorar_.publicos;\r\n"
+    }
+  ]
+}

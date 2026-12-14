@@ -13,26 +13,9 @@ void reiniciar_directorios(EstadoDeDirectorios& estado) { estado = EstadoDeDirec
 float dibujar_directorios_de_ajustes(Idioma idioma, EstadoDeDirectorios& estado, const cliente::Guardados& actuales,
                                      const std::function<cliente::Guardados&()>& cambiar, float x, float y,
                                      float ancho) {
-  if (!estado.oficial_leido) {
-    estado.oficial = protocolo::directorio_oficial();
-    estado.oficial_leido = true;
-  }
   const std::string_view nota = texto(idioma, Clave::ajustes_dir_nota);
   escribir_envuelto(ImVec2(x, y), nota, color::apagado, ancho, medida::letra_chica);
   y += alto_envuelto(nota, ancho, medida::letra_chica) + px(12);
-
-  const std::string_view etiqueta_oficial = texto(idioma, Clave::hostear_publica_oficial);
-  if (estado.oficial.has_value()) {
-    const bool prendido = cliente::oficial_prendido(actuales);
-    if (casilla(etiqueta_oficial, ImVec2(x, y), prendido)) {
-      cliente::poner_ajuste(cambiar(), cliente::Ajuste::directorio_oficial, prendido ? 0 : 1);
-    }
-  } else {
-    const std::string_view sin_oficial = texto(idioma, Clave::hostear_publica_sin_oficial);
-    apagado(sin_oficial, [&] { casilla(etiqueta_oficial, ImVec2(x, y), false); });
-    escribir_cortado(ImVec2(x, y + px(30)), ancho, sin_oficial, color::apagado, Letra::normal, medida::letra_chica);
-  }
-  y += px(46);
 
   const std::string_view quitar = texto(idioma, Clave::ajustes_red_quitar);
   const float ancho_quitar = ancho_boton(quitar, Estilo::contorneado);

@@ -102,7 +102,7 @@ TEST_CASE("PendienteSaleSoloAlVolverElBuzon") {
     CHECK(reportar.pantalla().que_paso[0] == '\0');
 
     for (int i = 0; i < 50; ++i) {
-      reportar.atender(true);
+      reportar.atender({});
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     const auto despues = ventrik::cliente::cargar_reportes(carpeta);
@@ -114,7 +114,7 @@ TEST_CASE("PendienteSaleSoloAlVolverElBuzon") {
   {
     ventrik::ui::Reportar otra_vez(carpeta, [] {});
     for (int i = 0; i < 10; ++i) {
-      otra_vez.atender(true);
+      otra_vez.atender({});
     }
     const auto sigue = ventrik::cliente::cargar_reportes(carpeta);
     REQUIRE(sigue.size() == 1);
@@ -151,7 +151,7 @@ TEST_CASE("ResueltoSeVeEnMisReportes") {
     CHECK(reportar.pantalla().mios[0].ultimo_estado == EstadoDeReporte::resuelto);
 
     for (int i = 0; i < 200 && reportar.pantalla().consultando; ++i) {
-      reportar.atender(true);
+      reportar.atender({});
       rp::cuadro(reportar, sin_ventana, ImVec2(5, rp::kAltoGrande - 5));
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }

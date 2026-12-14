@@ -60,7 +60,7 @@ std::string vista_previa(const protocolo::DirectorioMandarReporte& reporte, Idio
 std::string texto_para_github(const protocolo::DirectorioMandarReporte& reporte, Idioma idioma);
 
 protocolo::DatosTecnicos datos_tecnicos(std::string registro);
-std::optional<protocolo::RelayConocido> buzon_de_reportes(bool oficial_local);
+std::optional<protocolo::RelayConocido> buzon_de_reportes(const std::vector<protocolo::RelayConocido>& directorios);
 std::chrono::minutes espera_de_reporte(std::uint8_t fallas);
 
 enum class ResultadoDelBuzon : std::uint8_t { listo, sin_buzon, demasiado_rapido, lleno, dificil, rechazado, cortado };

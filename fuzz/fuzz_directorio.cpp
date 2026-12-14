@@ -15,6 +15,7 @@
 #include "common/protocol/directorio_lista.h"
 #include "common/protocol/directorio_mensajes.h"
 #include "common/protocol/directorio_reportes.h"
+#include "common/protocol/ficha_firmada.h"
 
 using namespace ventrik::protocolo;
 
@@ -120,6 +121,15 @@ void probar_fichas_sueltas(gsl::span<const std::uint8_t> datos) {
   probar_ficha<FichaPublica>(
       datos, [](Lector& lector, FichaPublica& ficha) { leer_ficha_publica(lector, ficha); },
       [](Escritor& escritor, const FichaPublica& ficha) { escribir_ficha_publica(escritor, ficha); });
+  probar_ficha<FichaFirmada>(
+      datos, [](Lector& lector, FichaFirmada& ficha) { leer_ficha_firmada(lector, ficha); },
+      [](Escritor& escritor, const FichaFirmada& ficha) { escribir_ficha_firmada(escritor, ficha); });
+  Lector lector(datos);
+  FichaFirmada firmada;
+  leer_ficha_firmada(lector, firmada);
+  if (lector.ok()) {
+    exigir(!es_ficha_firmada_valida(firmada, firmada.fecha) || es_ficha_publica_aceptable(firmada.publica, ReglasDeEnlace{}));
+  }
 }
 
 void probar_aceptables(gsl::span<const std::uint8_t> datos) {

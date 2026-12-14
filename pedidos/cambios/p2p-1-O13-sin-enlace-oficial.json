@@ -1,0 +1,33 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Lista de PC a PC, paso 1: se saca el enlace del directorio Oficial del programa y del servidor. Con esto ya compilan las pruebas.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*lista_del_servidor*,*lista_publica*,*lista_de_directorios*,*explorar_publicos*,*pantallas_explorar*,*reportes_datos*,*reportar_control*,*pedido_por_directorio*,*pantallas_directorios*,*pantallas_ajustes_directorios*,*hostear_lista_directorios*,*guardados*,*prueba_cab_*,*servidor_lista*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/common/protocol/lista_del_servidor.h",
+      "viejo": "constexpr char kEnlaceDirectorioOficial[] =\r\n    \"ventrik://directorio/AEARWADWMVXHI4TJNMWW6ZTJMNUWC3BOMR2WG23ENZZS433SM4LB4WC75WMFATEML6YGG3ZZRWINE5YRL6RRTTJXYBHZC55NKGBGHNGW\";\r\n",
+      "nuevo": ""
+    },
+    {
+      "archivo": "src/common/protocol/lista_del_servidor.h",
+      "viejo": "std::optional<RelayConocido> directorio_oficial();\r\nvoid ocultar_directorio_oficial();\r\n\r\n",
+      "nuevo": ""
+    },
+    {
+      "archivo": "src/common/protocol/lista_del_servidor.cpp",
+      "viejo": "namespace {\r\nbool oficial_oculto = false;\r\n}\r\n\r\nvoid ocultar_directorio_oficial() { oficial_oculto = true; }\r\n\r\nstd::optional<RelayConocido> directorio_oficial() {\r\n  if (oficial_oculto || std::string_view(kEnlaceDirectorioOficial).empty()) {\r\n    return std::nullopt;\r\n  }\r\n  const auto enlace = leer_enlace(kEnlaceDirectorioOficial, ReglasDeEnlace{});\r\n  if (!enlace) {\r\n    return std::nullopt;\r\n  }\r\n  const auto* de_directorio = std::get_if<EnlaceDeDirectorio>(&*enlace);\r\n  if (de_directorio == nullptr) {\r\n    return std::nullopt;\r\n  }\r\n  RelayConocido relay;\r\n  relay.camino = de_directorio->camino;\r\n  relay.huella = de_directorio->huella;\r\n  if (relay.camino.tipo == TipoDeCamino::nombre &&\r\n      relay.camino.nombre.size() <= kMaximoBytesNombreRelay) {\r\n    relay.nombre = relay.camino.nombre;\r\n  }\r\n  return relay;\r\n}\r\n\r\n",
+      "nuevo": ""
+    },
+    {
+      "archivo": "src/server/servidor.h",
+      "viejo": "  std::optional<protocolo::RelayConocido> directorio_oficial = protocolo::directorio_oficial();\r\n",
+      "nuevo": ""
+    }
+  ]
+}

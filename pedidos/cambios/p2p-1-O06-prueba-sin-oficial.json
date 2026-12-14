@@ -1,0 +1,38 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Lista de PC a PC, paso 1: «Probar desde internet» usa el primer relay, o si no hay, el primer directorio agregado; sin ninguno no hay prueba por directorio.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_comun ventrik_servidor_base ventrik_cliente_base ventrik_interfaz *> $null; if($LASTEXITCODE){ exit 1 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/lista_de_directorios.h",
+      "viejo": "inline bool oficial_prendido(const Guardados& guardados) {\r\n  return ajuste_o(guardados, Ajuste::directorio_oficial, kDirectorioOficialDeFabrica) != 0;\r\n}\r\n\r\ninline std::vector<protocolo::RelayConocido> directorios_activos(\r\n    const Guardados& guardados, const std::optional<protocolo::RelayConocido>& oficial) {\r\n  std::vector<protocolo::RelayConocido> activos;\r\n  if (oficial && oficial_prendido(guardados)) {\r\n    activos.push_back(*oficial);\r\n  }\r\n  activos.insert(activos.end(), guardados.directorios.begin(), guardados.directorios.end());\r\n  return activos;\r\n}\r\n\r\ninline DestinoDePrueba destino_de_prueba(const std::vector<protocolo::RelayConocido>& relays,\r\n                                         const Guardados& guardados,\r\n                                         const std::optional<protocolo::RelayConocido>& oficial) {",
+      "nuevo": "inline DestinoDePrueba destino_de_prueba(const std::vector<protocolo::RelayConocido>& relays,\r\n                                         const Guardados& guardados) {"
+    },
+    {
+      "archivo": "src/client/lista_de_directorios.h",
+      "viejo": "  const auto activos = directorios_activos(guardados, oficial);\r\n  if (!activos.empty()) {\r\n    resultado.destino = activos.front();",
+      "nuevo": "  if (!guardados.directorios.empty()) {\r\n    resultado.destino = guardados.directorios.front();"
+    },
+    {
+      "archivo": "src/client/ui/hostear.h",
+      "viejo": "inline std::optional<cliente::PedidoDePrueba> pedido_de_prueba(const RedDelPaso& paso, const cliente::Guardados& guardados,\r\n                                                               const std::optional<protocolo::RelayConocido>& oficial,\r\n                                                               std::uint16_t puerto) {\r\n  const auto destino = cliente::destino_de_prueba(paso.config.relays, guardados, oficial);",
+      "nuevo": "inline std::optional<cliente::PedidoDePrueba> pedido_de_prueba(const RedDelPaso& paso, const cliente::Guardados& guardados,\r\n                                                               std::uint16_t puerto) {\r\n  const auto destino = cliente::destino_de_prueba(paso.config.relays, guardados);"
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "    pantalla.red.hay_directorio =\r\n        cliente::destino_de_prueba({}, guardados_, protocolo::directorio_oficial()).destino.has_value();",
+      "nuevo": "    pantalla.red.hay_directorio = cliente::destino_de_prueba({}, guardados_).destino.has_value();"
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "    auto armado = pedido_de_prueba(paso, guardados_, protocolo::directorio_oficial(), puerto);",
+      "nuevo": "    auto armado = pedido_de_prueba(paso, guardados_, puerto);"
+    }
+  ]
+}

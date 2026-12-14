@@ -1,0 +1,28 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Lista de PC a PC, paso 1: sin el Oficial en esta PC ya nadie lee la IP de la placa elegida; se saca.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_comun ventrik_servidor_base ventrik_cliente_base ventrik_interfaz *> $null; if($LASTEXITCODE){ exit 1 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/server/servidor.h",
+      "viejo": "  Instante revisar_lista_{};\r\n  std::optional<red::Direccion> ip_de_placa_;\r\n",
+      "nuevo": "  Instante revisar_lista_{};\r\n"
+    },
+    {
+      "archivo": "src/server/servidor_red.cpp",
+      "viejo": "  std::vector<red::Direccion> donde;\r\n  ip_de_placa_.reset();\r\n",
+      "nuevo": "  std::vector<red::Direccion> donde;\r\n"
+    },
+    {
+      "archivo": "src/server/servidor_red.cpp",
+      "viejo": "          hay4 = true;\r\n          ip_de_placa_ = dir;\r\n",
+      "nuevo": "          hay4 = true;\r\n"
+    }
+  ]
+}

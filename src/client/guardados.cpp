@@ -58,7 +58,7 @@ struct MaximoDeAjuste {
   std::size_t texto;
 };
 
-constexpr std::array<MaximoDeAjuste, 32> kMaximos = {
+constexpr std::array<MaximoDeAjuste, 30> kMaximos = {
     {{Ajuste::ruido, static_cast<std::uint8_t>(Ruido::alta), 0},
      {Ajuste::eco, static_cast<std::uint8_t>(Eco::prendido), 0},
      {Ajuste::volumen_automatico, 1, 0},
@@ -88,9 +88,7 @@ constexpr std::array<MaximoDeAjuste, 32> kMaximos = {
      {Ajuste::descargas_velocidad, static_cast<std::uint8_t>(protocolo::kVelocidades.size() - 1), 0},
      {Ajuste::subidas_velocidad, static_cast<std::uint8_t>(protocolo::kVelocidades.size() - 1), 0},
      {Ajuste::usar_relay, 1, 0},
-     {Ajuste::buscar_red_local_al_abrir, 1, 0},
-     {Ajuste::directorio_oficial, 1, 0},
-     {Ajuste::directorio_oficial_local, 1, 0}}};
+     {Ajuste::buscar_red_local_al_abrir, 1, 0}}};
 constexpr std::array<std::size_t, 3> kSonidosApagados = {8, 9, 22};
 
 bool es_valido(const MaximoDeAjuste& regla, const std::vector<std::uint8_t>& valor) {

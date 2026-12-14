@@ -14,29 +14,10 @@ bool mismo_camino(const protocolo::Camino& a, const protocolo::Camino& b) {
 }
 }
 
-std::vector<protocolo::RelayConocido> directorios_para_anotar(const protocolo::ConfigDeLista& config,
-                                                             const std::optional<protocolo::RelayConocido>& oficial,
-                                                             const std::optional<red::Direccion>& placa) {
+std::vector<protocolo::RelayConocido> directorios_para_anotar(const protocolo::ConfigDeLista& config) {
   std::vector<protocolo::RelayConocido> elegidos;
   if (!config.aparecer) {
     return elegidos;
-  }
-  if (config.oficial && oficial) {
-    protocolo::RelayConocido puesto = *oficial;
-    if (config.oficial_local) {
-      red::Direccion direccion{};
-      direccion.familia = red::Familia::ipv4;
-      direccion.ipv4 = 0x7F000001u;
-      if (placa && placa->familia == red::Familia::ipv4) {
-        direccion = red::normalizada(*placa);
-      }
-      direccion.puerto = red::kPuertoDirectorio;
-      protocolo::Camino camino;
-      camino.tipo = protocolo::TipoDeCamino::ipv4;
-      camino.direccion = direccion;
-      puesto.camino = camino;
-    }
-    elegidos.push_back(puesto);
   }
   for (const protocolo::RelayConocido& directorio : config.directorios) {
     const bool repetido =

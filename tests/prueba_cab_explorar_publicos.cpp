@@ -42,8 +42,7 @@ static_assert(std::is_same_v<decltype(&ventrik::cliente::nombre_para_mostrar),
 static_assert(std::is_same_v<decltype(&ventrik::cliente::hay_que_bajar), bool (*)(std::uint64_t, std::uint64_t)>);
 static_assert(std::is_same_v<decltype(&ventrik::cliente::directorios_para_mirar),
                              std::vector<ventrik::protocolo::RelayConocido> (*)(
-                                 const ventrik::cliente::Guardados&,
-                                 const std::optional<ventrik::protocolo::RelayConocido>&)>);
+                                 const ventrik::cliente::Guardados&)>);
 static_assert(!std::is_copy_constructible_v<ExplorarPublicos>);
 static_assert(!std::is_copy_assignable_v<ExplorarPublicos>);
 static_assert(std::is_constructible_v<ExplorarPublicos>);

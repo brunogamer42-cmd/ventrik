@@ -156,40 +156,13 @@ TEST_CASE("GuardadosConNueveDirectoriosDanados") {
         LecturaGuardados::danados);
 }
 
-TEST_CASE("OficialApagadoSeRecuerda") {
-  using ventrik::cliente::Ajuste;
-  CHECK(static_cast<int>(Ajuste::directorio_oficial) == 100);
-  CHECK(ventrik::cliente::kDirectorioOficialDeFabrica == 1);
+TEST_CASE("AjustesViejosDelOficialSeLeenSinRomper") {
   Guardados guardados = ejemplo();
-  CHECK(ventrik::cliente::ajuste_o(guardados, Ajuste::directorio_oficial,
-                                   ventrik::cliente::kDirectorioOficialDeFabrica) == 1);
-  ventrik::cliente::poner_ajuste(guardados, Ajuste::directorio_oficial, 0);
+  guardados.ajustes[100] = {0};
+  guardados.ajustes[101] = {1};
   const auto bytes = armar_guardados(guardados);
   REQUIRE(!bytes.empty());
   Guardados leidos;
   REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
-  CHECK(ventrik::cliente::ajuste_u8(leidos, Ajuste::directorio_oficial) == std::optional<std::uint8_t>(0));
-  CHECK(ventrik::cliente::ajuste_o(leidos, Ajuste::directorio_oficial,
-                                   ventrik::cliente::kDirectorioOficialDeFabrica) == 0);
   CHECK(leidos.directorios.empty());
-  ventrik::cliente::poner_ajuste(guardados, Ajuste::directorio_oficial, 2);
-  CHECK(armar_guardados(guardados).empty());
-}
-
-TEST_CASE("GuardadosOficialLocalSeRecuerda") {
-  using ventrik::cliente::Ajuste;
-  CHECK(static_cast<int>(Ajuste::directorio_oficial_local) == 101);
-  CHECK(ventrik::cliente::kDirectorioOficialLocalDeFabrica == 0);
-  Guardados guardados = ejemplo();
-  CHECK(ventrik::cliente::ajuste_o(guardados, Ajuste::directorio_oficial_local,
-                                   ventrik::cliente::kDirectorioOficialLocalDeFabrica) == 0);
-  ventrik::cliente::poner_ajuste(guardados, Ajuste::directorio_oficial_local, 1);
-  const auto bytes = armar_guardados(guardados);
-  REQUIRE(!bytes.empty());
-  Guardados leidos;
-  REQUIRE(leer_guardados(bytes, leidos) == LecturaGuardados::leidos);
-  CHECK(ventrik::cliente::ajuste_u8(leidos, Ajuste::directorio_oficial_local) == std::optional<std::uint8_t>(1));
-  CHECK(leidos.directorios.empty());
-  ventrik::cliente::poner_ajuste(guardados, Ajuste::directorio_oficial_local, 2);
-  CHECK(armar_guardados(guardados).empty());
 }

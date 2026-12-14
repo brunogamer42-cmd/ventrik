@@ -37,7 +37,7 @@ static_assert(!std::is_copy_assignable_v<Reportar>);
 static_assert(std::is_constructible_v<Reportar, std::wstring, std::function<void()>>);
 static_assert(std::is_same_v<decltype(&Reportar::abrir),
                              void (Reportar::*)(ventrik::Idioma, bool, std::vector<std::string>)>);
-static_assert(std::is_same_v<decltype(&Reportar::atender), bool (Reportar::*)(bool)>);
+static_assert(std::is_same_v<decltype(&Reportar::atender), bool (Reportar::*)(const std::vector<ventrik::protocolo::RelayConocido>&)>);
 static_assert(std::is_same_v<decltype(&Reportar::dibujar), void (Reportar::*)()>);
 static_assert(std::is_same_v<decltype(&Reportar::abierta), bool (Reportar::*)() const>);
 static_assert(std::is_same_v<decltype(&Reportar::ofrecer), bool (Reportar::*)() const>);

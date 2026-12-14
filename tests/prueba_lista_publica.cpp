@@ -26,7 +26,6 @@ RelayConocido directorio_de_prueba(std::uint8_t semilla, const char* host) {
   return directorio;
 }
 
-RelayConocido oficial_de_prueba() { return directorio_de_prueba(200, "oficial.ventrik.example"); }
 
 ConfigDeLista lista_de_prueba() {
   ConfigDeLista lista;
@@ -61,60 +60,30 @@ TEST_CASE("SinAparecerNoHayDirectorios") {
   auto lista = lista_de_prueba();
   lista.aparecer = false;
   lista.directorios = {directorio_de_prueba(1, "uno.ventrik.example")};
-  CHECK(directorios_para_anotar(lista, oficial_de_prueba(), std::nullopt).empty());
+  CHECK(directorios_para_anotar(lista).empty());
 }
 
-TEST_CASE("OficialYAgregadosSinRepetir") {
+TEST_CASE("AgregadosSinRepetir") {
   auto lista = lista_de_prueba();
-  const auto oficial = oficial_de_prueba();
   const auto uno = directorio_de_prueba(1, "uno.ventrik.example");
   const auto dos = directorio_de_prueba(2, "dos.ventrik.example");
-  lista.directorios = {uno, oficial, dos, uno};
-  const auto elegidos = directorios_para_anotar(lista, oficial, std::nullopt);
-  REQUIRE(elegidos.size() == 3);
-  CHECK(elegidos[0].huella == oficial.huella);
-  CHECK(elegidos[1].huella == uno.huella);
-  CHECK(elegidos[2].huella == dos.huella);
+  lista.directorios = {uno, dos, uno};
+  const auto elegidos = directorios_para_anotar(lista);
+  REQUIRE(elegidos.size() == 2);
+  CHECK(elegidos[0].huella == uno.huella);
+  CHECK(elegidos[1].huella == dos.huella);
 }
 
-TEST_CASE("OficialLocalVaPorEstaPc") {
+TEST_CASE("SinOficialLaCasillaGuardadaNoAgregaNada") {
   auto lista = lista_de_prueba();
+  lista.oficial = true;
   lista.oficial_local = true;
-  const auto oficial = oficial_de_prueba();
-  const auto elegidos = directorios_para_anotar(lista, oficial, std::nullopt);
-  REQUIRE(elegidos.size() == 1);
-  CHECK(elegidos[0].huella == oficial.huella);
-  CHECK(elegidos[0].camino.tipo == protocolo::TipoDeCamino::ipv4);
-  CHECK(red::misma_ip(elegidos[0].camino.direccion, ip("127.0.0.1:7702")));
-  CHECK(elegidos[0].camino.direccion.puerto == red::kPuertoDirectorio);
-  CHECK(elegidos[0].camino.nombre.empty());
-}
-
-TEST_CASE("OficialLocalConPlacaElegidaSaleDesdeLaPlaca") {
-  auto lista = lista_de_prueba();
-  lista.oficial_local = true;
-  const auto oficial = oficial_de_prueba();
-  const auto placa = ip("192.168.1.20:7700");
-  const auto elegidos = directorios_para_anotar(lista, oficial, placa);
-  REQUIRE(elegidos.size() == 1);
-  CHECK(elegidos[0].huella == oficial.huella);
-  CHECK(elegidos[0].camino.tipo == protocolo::TipoDeCamino::ipv4);
-  CHECK(red::misma_ip(elegidos[0].camino.direccion, ip("192.168.1.20:7702")));
-  CHECK(elegidos[0].camino.direccion.puerto == red::kPuertoDirectorio);
-  const auto sin_ipv4 = directorios_para_anotar(lista, oficial, ip("[2001:db8::1]:7700"));
-  REQUIRE(sin_ipv4.size() == 1);
-  CHECK(red::misma_ip(sin_ipv4[0].camino.direccion, ip("127.0.0.1:7702")));
-}
-
-TEST_CASE("OficialVacioNoSeContacta") {
-  auto lista = lista_de_prueba();
+  CHECK(directorios_para_anotar(lista).empty());
   const auto uno = directorio_de_prueba(1, "uno.ventrik.example");
   lista.directorios = {uno};
-  const auto elegidos = directorios_para_anotar(lista, std::nullopt, std::nullopt);
+  const auto elegidos = directorios_para_anotar(lista);
   REQUIRE(elegidos.size() == 1);
   CHECK(elegidos[0].huella == uno.huella);
-  lista.directorios.clear();
-  CHECK(directorios_para_anotar(lista, std::nullopt, std::nullopt).empty());
 }
 
 TEST_CASE("DirectoriosSoloLosElegidos") {
@@ -123,7 +92,7 @@ TEST_CASE("DirectoriosSoloLosElegidos") {
   const auto uno = directorio_de_prueba(1, "uno.ventrik.example");
   const auto dos = directorio_de_prueba(2, "dos.ventrik.example");
   lista.directorios = {uno, dos};
-  const auto elegidos = directorios_para_anotar(lista, oficial_de_prueba(), std::nullopt);
+  const auto elegidos = directorios_para_anotar(lista);
   REQUIRE(elegidos.size() == 2);
   CHECK(elegidos[0].huella == uno.huella);
   CHECK(elegidos[1].huella == dos.huella);

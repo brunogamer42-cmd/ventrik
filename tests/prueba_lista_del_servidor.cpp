@@ -130,16 +130,6 @@ TEST_CASE("ConfigInvalidaNoPasa") {
   CHECK_FALSE(leer_mensaje<CambiarConfigDeLista>(gsl::span<const std::uint8_t>(cortado)));
 }
 
-TEST_CASE("OficialEsElDeDuckdns") {
-  const auto enlace = leer_enlace(kEnlaceDirectorioOficial, ReglasDeEnlace{});
-  REQUIRE(enlace.has_value());
-  const auto* directorio = std::get_if<EnlaceDeDirectorio>(&*enlace);
-  REQUIRE(directorio != nullptr);
-  CHECK(directorio->camino.tipo == TipoDeCamino::nombre);
-  CHECK(directorio->camino.nombre == "ventrik-oficial.duckdns.org");
-  CHECK_FALSE(directorio_oficial().has_value());
-}
-
 TEST_CASE("RelayEnUsoSoloConRelays") {
   ConfigDeRed red;
   CHECK_FALSE(relay_en_uso(red));

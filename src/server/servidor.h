@@ -97,7 +97,6 @@ struct Opciones {
   std::wstring programa_upnp;
   std::wstring carpeta_upnp;
   std::string upnp_descripcion_url;
-  std::optional<protocolo::RelayConocido> directorio_oficial = protocolo::directorio_oficial();
   std::chrono::milliseconds tiempo_para_comprobacion{5000};
 };
 
@@ -430,7 +429,6 @@ class Servidor {
   FichaArmada ficha_;
   std::optional<cifrado::Huella::Bytes> anotado_en_lista_;
   Instante revisar_lista_{};
-  std::optional<red::Direccion> ip_de_placa_;
 };
 
 }

@@ -94,19 +94,17 @@ ui::ListaDelPaso lista_de_prueba() {
 }
 }
 
-TEST_CASE("OficialNoSeBorraDeLasFilas") {
+TEST_CASE("SinDirectoriosLasFilasNoTienenCasillaOficial") {
   SinPantalla sin_pantalla;
   const auto idioma = ventrik::elegir_idioma("es");
   auto lista = lista_de_prueba();
-  lista.config.oficial = true;
+  lista.config.oficial = false;
   bool cambio = false;
   const auto dibujar = [&] { ui::dibujar_filas_de_directorios(idioma, lista, true, true, cambio, 40, 40, 800); };
   CHECK_FALSE(sin_pantalla.barrer(dibujar, [] { return false; }, 40));
   CHECK(lista.config.directorios.empty());
-  if (!protocolo::directorio_oficial()) {
-    CHECK(lista.config.oficial);
-    CHECK_FALSE(cambio);
-  }
+  CHECK_FALSE(lista.config.oficial);
+  CHECK_FALSE(cambio);
 }
 
 TEST_CASE("QuitarSacaElDirectorioAgregado") {

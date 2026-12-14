@@ -114,16 +114,6 @@ Guardados con_agregados(std::uint8_t cuantos) {
   return guardados;
 }
 
-constexpr std::uint8_t kOficial = 50;
-
-ui::EstadoDeDirectorios estado_con_oficial(bool hay) {
-  ui::EstadoDeDirectorios estado;
-  estado.oficial_leido = true;
-  if (hay) {
-    estado.oficial = directorio_de(kOficial);
-  }
-  return estado;
-}
 }
 
 TEST_CASE("AjustesRedMuestraLaSeccionDirectoriosQuieta") {
@@ -132,7 +122,7 @@ TEST_CASE("AjustesRedMuestraLaSeccionDirectoriosQuieta") {
     for (const std::uint8_t cuantos : {std::uint8_t{0}, std::uint8_t{2}, std::uint8_t{8}}) {
       ui::PantallaAjustes pantalla;
       pantalla.seccion = ui::Seccion::red;
-      pantalla.directorios = estado_con_oficial(true);
+      pantalla.directorios = ui::EstadoDeDirectorios{};
       const Guardados guardados = con_agregados(cuantos);
       CHECK(sin_pantalla.quieta([&] { ui::dibujar_ajustes(pantalla, guardados); }));
       CHECK(pantalla.seccion == ui::Seccion::red);
@@ -145,7 +135,7 @@ TEST_CASE("AjustesRedEscapeCierraLaConfirmacionDelDirectorio") {
   const Guardados vacios;
   ui::PantallaAjustes pantalla;
   pantalla.seccion = ui::Seccion::red;
-  pantalla.directorios = estado_con_oficial(false);
+  pantalla.directorios = ui::EstadoDeDirectorios{};
   ui::PedidoAjustes pedido;
   const auto dibujar = [&] { pedido = ui::dibujar_ajustes(pantalla, vacios); };
   sin_pantalla.cuadro(dibujar, ImVec2(5, 5), false);

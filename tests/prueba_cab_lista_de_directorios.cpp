@@ -23,14 +23,8 @@ static_assert(std::is_same<decltype(quitar_directorio(std::declval<Guardados&>()
                                                       std::declval<const ventrik::cifrado::Huella::Bytes&>())),
                            bool>::value,
               "");
-static_assert(std::is_same<decltype(oficial_prendido(std::declval<const Guardados&>())), bool>::value, "");
-static_assert(std::is_same<decltype(directorios_activos(std::declval<const Guardados&>(),
-                                                        std::declval<const std::optional<ventrik::protocolo::RelayConocido>&>())),
-                           std::vector<ventrik::protocolo::RelayConocido>>::value,
-              "");
 static_assert(std::is_same<decltype(destino_de_prueba(std::declval<const std::vector<ventrik::protocolo::RelayConocido>&>(),
-                                                      std::declval<const Guardados&>(),
-                                                      std::declval<const std::optional<ventrik::protocolo::RelayConocido>&>())),
+                                                      std::declval<const Guardados&>())),
                            DestinoDePrueba>::value,
               "");
 
@@ -39,7 +33,5 @@ TEST_CASE("ListaDeDirectoriosCabeceraDeclara") {
   CHECK_FALSE(vacio.destino.has_value());
   CHECK_FALSE(vacio.por_directorio);
   const Guardados guardados{};
-  CHECK(oficial_prendido(guardados));
-  CHECK(directorios_activos(guardados, std::nullopt).empty());
-  CHECK_FALSE(destino_de_prueba({}, guardados, std::nullopt).destino.has_value());
+  CHECK_FALSE(destino_de_prueba({}, guardados).destino.has_value());
 }

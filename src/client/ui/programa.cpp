@@ -587,8 +587,7 @@ class Programa {
 
   void red_inicial(PantallaHostear& pantalla, protocolo::ConfigDeRed config) {
     pantalla.red.sin_upnp = !desde_windows(6, 2);
-    pantalla.red.hay_directorio =
-        cliente::destino_de_prueba({}, guardados_, protocolo::directorio_oficial()).destino.has_value();
+    pantalla.red.hay_directorio = cliente::destino_de_prueba({}, guardados_).destino.has_value();
     if (config.relays.empty()) {
       config.relays = guardados_.relays;
     }
@@ -1109,7 +1108,7 @@ class Programa {
 
   void probar_red(std::uint16_t puerto) {
     RedDelPaso& paso = hostear_.red;
-    auto armado = pedido_de_prueba(paso, guardados_, protocolo::directorio_oficial(), puerto);
+    auto armado = pedido_de_prueba(paso, guardados_, puerto);
     if (!armado) {
       if (puerto != 0) paso.hay_directorio = false;
       return;
@@ -1960,7 +1959,7 @@ class Programa {
 
   bool atender() {
     avisado_ = false;
-    bool cambio = reportar_.atender(cliente::ajuste_o(guardados_, cliente::Ajuste::directorio_oficial_local, 0) != 0);
+    bool cambio = reportar_.atender(guardados_.directorios);
     sonidos_.atender(Reloj::now());
     if (despues_del_cuadro_) {
       std::exchange(despues_del_cuadro_, nullptr)();
@@ -2381,10 +2380,8 @@ class Programa {
   }
 
   void abrir_publicos(bool al_entrar) {
-    const auto oficial = protocolo::directorio_oficial();
-    directorios_ = cliente::directorios_para_mirar(guardados_, oficial);
+    directorios_ = cliente::directorios_para_mirar(guardados_);
     auto& publicos = explorar_.publicos;
-    publicos.con_oficial = oficial && !directorios_.empty() && directorios_.front().huella == oficial->huella;
     publicos.directorios.clear();
     for (const auto& directorio : directorios_) {
       publicos.directorios.push_back(cliente::nombre_para_mostrar(directorio));

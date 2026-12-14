@@ -44,7 +44,8 @@ static_assert(std::is_same_v<decltype(&ventrik::cliente::sacar_invisibles),
 static_assert(std::is_same_v<decltype(&ventrik::cliente::datos_tecnicos),
                              ventrik::protocolo::DatosTecnicos (*)(std::string)>);
 static_assert(std::is_same_v<decltype(&ventrik::cliente::buzon_de_reportes),
-                             std::optional<ventrik::protocolo::RelayConocido> (*)(bool)>);
+                             std::optional<ventrik::protocolo::RelayConocido> (*)(
+                                 const std::vector<ventrik::protocolo::RelayConocido>&)>);
 static_assert(std::is_same_v<decltype(&ventrik::cliente::espera_de_reporte),
                              std::chrono::minutes (*)(std::uint8_t)>);
 static_assert(std::is_same_v<decltype(&ventrik::cliente::que_mandar),

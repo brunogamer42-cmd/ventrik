@@ -5,17 +5,8 @@
 
 namespace ventrik::cliente {
 
-std::vector<protocolo::RelayConocido> directorios_para_mirar(
-    const Guardados& guardados, const std::optional<protocolo::RelayConocido>& oficial) {
+std::vector<protocolo::RelayConocido> directorios_para_mirar(const Guardados& guardados) {
   std::vector<protocolo::RelayConocido> lista;
-  if (oficial.has_value() && ajuste_o(guardados, Ajuste::directorio_oficial, kDirectorioOficialDeFabrica) != 0) {
-    protocolo::RelayConocido directorio = *oficial;
-    if (ajuste_o(guardados, Ajuste::directorio_oficial_local, kDirectorioOficialLocalDeFabrica) != 0) {
-      directorio.camino = decltype(directorio.camino){
-          protocolo::TipoDeCamino::ipv4, red::Direccion{0x7F000001u, red::kPuertoDirectorio}, ""};
-    }
-    lista.push_back(std::move(directorio));
-  }
   for (const protocolo::RelayConocido& directorio : guardados.directorios) {
     const bool ya_esta = std::any_of(lista.begin(), lista.end(), [&directorio](const protocolo::RelayConocido& otro) {
       return otro.huella == directorio.huella;

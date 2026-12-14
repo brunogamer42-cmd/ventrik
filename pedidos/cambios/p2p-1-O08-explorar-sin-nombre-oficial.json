@@ -1,0 +1,28 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Lista de PC a PC, paso 1: Explorar ya no rotula el primer directorio como «Oficial».",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_comun ventrik_servidor_base ventrik_cliente_base ventrik_interfaz *> $null; if($LASTEXITCODE){ exit 1 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/explorar.h",
+      "viejo": "  std::size_t directorio = 0;\r\n  bool con_oficial = false;\r\n",
+      "nuevo": "  std::size_t directorio = 0;\r\n"
+    },
+    {
+      "archivo": "src/client/ui/explorar_publicos.cpp",
+      "viejo": "  if (i == 0 && publicos.con_oficial) nombre = texto(idioma, Clave::explorar_oficial);\r\n",
+      "nuevo": ""
+    },
+    {
+      "archivo": "src/client/ui/explorar_publicos_barra.cpp",
+      "viejo": "  std::vector<std::string> nombres = publicos.directorios;\r\n  if (publicos.con_oficial) {\r\n    nombres[0] = texto(pantalla.idioma, Clave::explorar_oficial);\r\n  }\r\n",
+      "nuevo": "  const std::vector<std::string>& nombres = publicos.directorios;\r\n"
+    }
+  ]
+}

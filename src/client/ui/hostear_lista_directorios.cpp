@@ -38,11 +38,6 @@ std::optional<protocolo::RelayConocido> directorio_de_enlace(std::string_view te
 }
 
 std::optional<Clave> problema_de_agregar(const ListaDelPaso& lista, const protocolo::RelayConocido& nuevo) {
-  const auto oficial = protocolo::directorio_oficial();
-  if (oficial && oficial->huella == nuevo.huella) {
-    return Clave::hostear_publica_repetido;
-  }
-
   const auto repetido = std::any_of(lista.config.directorios.begin(), lista.config.directorios.end(),
                                     [&nuevo](const protocolo::RelayConocido& directorio) {
                                       return directorio.huella == nuevo.huella;

@@ -34,10 +34,7 @@ float dibujar_barra_publicos(PantallaExplorar& pantalla, PedidoExplorar& pedido,
                                                Estilo::contorneado, derecha, y1, medida::alto_esquineros);
   ImGui::EndDisabled();
 
-  std::vector<std::string> nombres = publicos.directorios;
-  if (publicos.con_oficial) {
-    nombres[0] = texto(pantalla.idioma, Clave::explorar_oficial);
-  }
+  const std::vector<std::string>& nombres = publicos.directorios;
   const std::size_t directorio = publicos.directorio < nombres.size() ? publicos.directorio : 0;
   const auto elegido_directorio = desplegable("##directorio_publicos", ImVec2(derecha - px(260), y1), px(260), nombres,
                                                static_cast<int>(directorio),

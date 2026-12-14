@@ -82,32 +82,4 @@ void leer(Lector& lector, ConfigDeListaDelServidor& mensaje) {
   }
 }
 
-namespace {
-bool oficial_oculto = false;
-}
-
-void ocultar_directorio_oficial() { oficial_oculto = true; }
-
-std::optional<RelayConocido> directorio_oficial() {
-  if (oficial_oculto || std::string_view(kEnlaceDirectorioOficial).empty()) {
-    return std::nullopt;
-  }
-  const auto enlace = leer_enlace(kEnlaceDirectorioOficial, ReglasDeEnlace{});
-  if (!enlace) {
-    return std::nullopt;
-  }
-  const auto* de_directorio = std::get_if<EnlaceDeDirectorio>(&*enlace);
-  if (de_directorio == nullptr) {
-    return std::nullopt;
-  }
-  RelayConocido relay;
-  relay.camino = de_directorio->camino;
-  relay.huella = de_directorio->huella;
-  if (relay.camino.tipo == TipoDeCamino::nombre &&
-      relay.camino.nombre.size() <= kMaximoBytesNombreRelay) {
-    relay.nombre = relay.camino.nombre;
-  }
-  return relay;
-}
-
 }

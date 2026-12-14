@@ -15,8 +15,6 @@ struct EstadoDeDirectorios {
   Campo enlace{};
   std::optional<protocolo::RelayConocido> por_confirmar;
   std::string error;
-  std::optional<protocolo::RelayConocido> oficial;
-  bool oficial_leido = false;
 };
 
 void reiniciar_directorios(EstadoDeDirectorios& estado);

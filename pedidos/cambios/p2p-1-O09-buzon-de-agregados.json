@@ -1,0 +1,23 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Lista de PC a PC, paso 1 (1 de 3): el buzón de reportes pasa a ser el primer directorio agregado a mano; sin ninguno no hay buzón.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_comun ventrik_servidor_base ventrik_cliente_base ventrik_interfaz *> $null; if($LASTEXITCODE){ exit 1 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/reportes.h",
+      "viejo": "std::optional<protocolo::RelayConocido> buzon_de_reportes(bool oficial_local);\r\n",
+      "nuevo": "std::optional<protocolo::RelayConocido> buzon_de_reportes(bool oficial_local);\r\nstd::optional<protocolo::RelayConocido> buzon_de_reportes(const std::vector<protocolo::RelayConocido>& directorios);\r\n"
+    },
+    {
+      "archivo": "src/client/reportes_datos.cpp",
+      "viejo": "  local.camino.nombre.clear();\r\n  return local;\r\n}\r\n",
+      "nuevo": "  local.camino.nombre.clear();\r\n  return local;\r\n}\r\n\r\nstd::optional<protocolo::RelayConocido> buzon_de_reportes(const std::vector<protocolo::RelayConocido>& directorios) {\r\n  if (directorios.empty()) {\r\n    return std::nullopt;\r\n  }\r\n  return directorios.front();\r\n}\r\n"
+    }
+  ]
+}

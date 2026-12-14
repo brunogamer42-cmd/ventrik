@@ -1,0 +1,18 @@
+{
+ "carril": "masticado",
+ "autor": "claude",
+ "motivo": "Lista de PC a PC, paso 1: saca un include que sobra en ficha_firmada.h (lo puso el combo por un problema de la prueba, ya arreglado en la prueba).",
+ "prueba": [
+  "powershell",
+  "-NoProfile",
+  "-Command",
+  "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_pruebas *> $null; if($LASTEXITCODE){ exit 1 }; & \"build\\$v\\Release\\ventrik_pruebas.exe\" '-sf=*lista_del_servidor*,*lista_publica*,*lista_de_directorios*,*explorar_publicos*,*pantallas_explorar*,*reportes_datos*,*reportar_control*,*pedido_por_directorio*,*pantallas_directorios*,*pantallas_ajustes_directorios*,*hostear_lista_directorios*,*guardados*,*prueba_cab_*,*servidor_lista*,*ficha_firmada*' *> $null; if($LASTEXITCODE){ exit 2 } }"
+ ],
+ "cambios": [
+  {
+   "archivo": "src/common/protocol/ficha_firmada.h",
+   "viejo": "#include <optional>\r\n#include <ostream>\r\n",
+   "nuevo": "#include <optional>\r\n"
+  }
+ ]
+}

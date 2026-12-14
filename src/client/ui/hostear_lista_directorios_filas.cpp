@@ -24,42 +24,6 @@ float dibujar_filas_de_directorios(Idioma idioma, ListaDelPaso& lista, bool rela
     y += alto_envuelto(aviso_relay, ancho, medida::letra_chica) + px(10);
   }
 
-  const auto oficial = protocolo::directorio_oficial();
-  if (oficial) {
-    ImGui::SetCursorScreenPos(ImVec2(x, y));
-    if (casilla(texto(idioma, Clave::hostear_publica_oficial), ImVec2(x, y), lista.config.oficial)) {
-      lista.config.oficial = !lista.config.oficial;
-      cambio = true;
-    }
-  } else {
-    ImGui::SetCursorScreenPos(ImVec2(x, y));
-    apagado(texto(idioma, Clave::hostear_publica_sin_oficial), [&] {
-      casilla(texto(idioma, Clave::hostear_publica_oficial), ImVec2(x, y), false);
-    });
-    ImGui::SetCursorScreenPos(ImVec2(x, y + px(26)));
-    escribir(ImVec2(x, y + px(26)), texto(idioma, Clave::hostear_publica_sin_oficial), color::apagado);
-  }
-  y += px(46);
-
-  if (configurando && oficial) {
-    const auto it = std::find_if(lista.estados.begin(), lista.estados.end(),
-                                 [&](const protocolo::EstadoEnDirectorio& e) { return e.huella == oficial->huella; });
-    if (it != lista.estados.end()) {
-      const auto estado_texto = texto_de_estado(idioma, *it);
-      ImU32 color_estado = color::amarillo;
-      if (it->estado == protocolo::EstadoDeLista::listado) {
-        color_estado = color::verde;
-      } else if (it->estado == protocolo::EstadoDeLista::esperando ||
-                 it->estado == protocolo::EstadoDeLista::anotando ||
-                 it->estado == protocolo::EstadoDeLista::pendiente) {
-        color_estado = color::apagado;
-      }
-      ImGui::SetCursorScreenPos(ImVec2(x + px(34), y));
-      escribir_envuelto(ImVec2(x + px(34), y), estado_texto, color_estado, ancho - px(34), medida::letra_chica);
-      y += alto_envuelto(estado_texto, ancho - px(34), medida::letra_chica) + px(10);
-    }
-  }
-
   const float ancho_quitar = ancho_boton(texto(idioma, Clave::ajustes_red_quitar), Estilo::contorneado);
   const float ancho_nombre = ancho - ancho_quitar - px(10);
   for (std::size_t i = 0; i < lista.config.directorios.size(); ++i) {
@@ -100,7 +64,7 @@ float dibujar_filas_de_directorios(Idioma idioma, ListaDelPaso& lista, bool rela
     y += px(52);
   }
 
-  if (lista.config.directorios.empty() && (!oficial || !lista.config.oficial)) {
+  if (lista.config.directorios.empty()) {
     ImGui::SetCursorScreenPos(ImVec2(x, y));
     const auto texto_sin = texto(idioma, Clave::hostear_publica_sin_directorios);
     escribir_envuelto(ImVec2(x, y), texto_sin, color::amarillo, ancho);

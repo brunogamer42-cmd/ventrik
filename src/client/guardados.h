@@ -55,8 +55,6 @@ constexpr std::uint8_t kNoMolestarAlJugar = 1;
 constexpr std::uint8_t kNoMolestarSiempre = 2;
 constexpr std::uint8_t kUsarRelayDeFabrica = 1;
 constexpr std::uint8_t kBuscarRedLocalDeFabrica = 0;
-constexpr std::uint8_t kDirectorioOficialDeFabrica = 1;
-constexpr std::uint8_t kDirectorioOficialLocalDeFabrica = 0;
 
 enum class Ajuste : std::uint16_t {
   ruido = 1,
@@ -98,9 +96,7 @@ enum class Ajuste : std::uint16_t {
   invitar_vence = 96,
   invitar_usos = 97,
   invitar_sin_contrasena = 98,
-  invitar_temporal = 99,
-  directorio_oficial = 100,
-  directorio_oficial_local = 101
+  invitar_temporal = 99
 };
 constexpr std::array<std::uint16_t, 4> kSeguirAlSoltarMs = {0, 200, 500, 1000};
 constexpr std::uint8_t kBloqueoConWindows = 1;

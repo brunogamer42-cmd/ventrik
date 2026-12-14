@@ -1,0 +1,28 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Lista de PC a PC, paso 1: se saca el Oficial. El servidor se anota solo en los directorios agregados a mano; sin ninguno no se anota en nada.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_comun ventrik_servidor_base ventrik_cliente_base ventrik_interfaz *> $null; if($LASTEXITCODE){ exit 1 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/server/lista_publica.h",
+      "viejo": "std::vector<protocolo::RelayConocido> directorios_para_anotar(const protocolo::ConfigDeLista& config,\r\n                                                             const std::optional<protocolo::RelayConocido>& oficial,\r\n                                                             const std::optional<red::Direccion>& placa);",
+      "nuevo": "std::vector<protocolo::RelayConocido> directorios_para_anotar(const protocolo::ConfigDeLista& config);"
+    },
+    {
+      "archivo": "src/server/lista_publica.cpp",
+      "viejo": "std::vector<protocolo::RelayConocido> directorios_para_anotar(const protocolo::ConfigDeLista& config,\r\n                                                             const std::optional<protocolo::RelayConocido>& oficial,\r\n                                                             const std::optional<red::Direccion>& placa) {\r\n  std::vector<protocolo::RelayConocido> elegidos;\r\n  if (!config.aparecer) {\r\n    return elegidos;\r\n  }\r\n  if (config.oficial && oficial) {\r\n    protocolo::RelayConocido puesto = *oficial;\r\n    if (config.oficial_local) {\r\n      red::Direccion direccion{};\r\n      direccion.familia = red::Familia::ipv4;\r\n      direccion.ipv4 = 0x7F000001u;\r\n      if (placa && placa->familia == red::Familia::ipv4) {\r\n        direccion = red::normalizada(*placa);\r\n      }\r\n      direccion.puerto = red::kPuertoDirectorio;\r\n      protocolo::Camino camino;\r\n      camino.tipo = protocolo::TipoDeCamino::ipv4;\r\n      camino.direccion = direccion;\r\n      puesto.camino = camino;\r\n    }\r\n    elegidos.push_back(puesto);\r\n  }\r\n",
+      "nuevo": "std::vector<protocolo::RelayConocido> directorios_para_anotar(const protocolo::ConfigDeLista& config) {\r\n  std::vector<protocolo::RelayConocido> elegidos;\r\n  if (!config.aparecer) {\r\n    return elegidos;\r\n  }\r\n"
+    },
+    {
+      "archivo": "src/server/servidor_lista.cpp",
+      "viejo": "    anotaciones_.poner(directorios_para_anotar(config_lista_, opciones_.directorio_oficial, ip_de_placa_), identidad_,\r\n                       ahora);",
+      "nuevo": "    anotaciones_.poner(directorios_para_anotar(config_lista_), identidad_, ahora);"
+    }
+  ]
+}

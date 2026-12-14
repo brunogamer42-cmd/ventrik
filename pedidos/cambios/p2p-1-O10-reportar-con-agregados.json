@@ -1,0 +1,38 @@
+{
+  "carril": "masticado",
+  "autor": "claude",
+  "motivo": "Lista de PC a PC, paso 1 (2 de 3): el envío de reportes recibe la lista de directorios agregados en vez de la casilla del Oficial de esta PC.",
+  "prueba": [
+    "powershell",
+    "-NoProfile",
+    "-Command",
+    "$c='C:\\ApplioV3.0.5\\bin\\build_tools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; foreach($v in 'moderna','clasica'){ & $c --build --preset $v --target ventrik_comun ventrik_servidor_base ventrik_cliente_base ventrik_interfaz *> $null; if($LASTEXITCODE){ exit 1 } }"
+  ],
+  "cambios": [
+    {
+      "archivo": "src/client/ui/reportar.h",
+      "viejo": "  bool atender(bool oficial_local);\r\n",
+      "nuevo": "  bool atender(const std::vector<protocolo::RelayConocido>& directorios);\r\n"
+    },
+    {
+      "archivo": "src/client/ui/reportar_atender.cpp",
+      "viejo": "bool Reportar::atender(bool oficial_local) {",
+      "nuevo": "bool Reportar::atender(const std::vector<protocolo::RelayConocido>& directorios) {"
+    },
+    {
+      "archivo": "src/client/ui/reportar_atender.cpp",
+      "viejo": "      if (!secretos.empty()) {\r\n        const auto buzon = cliente::buzon_de_reportes(oficial_local);",
+      "nuevo": "      if (!secretos.empty()) {\r\n        const auto buzon = cliente::buzon_de_reportes(directorios);"
+    },
+    {
+      "archivo": "src/client/ui/reportar_atender.cpp",
+      "viejo": "      if (i.has_value()) {\r\n        const auto buzon = cliente::buzon_de_reportes(oficial_local);",
+      "nuevo": "      if (i.has_value()) {\r\n        const auto buzon = cliente::buzon_de_reportes(directorios);"
+    },
+    {
+      "archivo": "src/client/ui/programa.cpp",
+      "viejo": "    bool cambio = reportar_.atender(cliente::ajuste_o(guardados_, cliente::Ajuste::directorio_oficial_local, 0) != 0);",
+      "nuevo": "    bool cambio = reportar_.atender(guardados_.directorios);"
+    }
+  ]
+}

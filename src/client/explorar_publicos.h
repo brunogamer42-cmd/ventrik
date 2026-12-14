@@ -45,8 +45,7 @@ struct Medidores {
   std::function<std::optional<std::uint16_t>(const protocolo::RelayDeFicha&, const red::Socket*)> relay = medir_relay;
 };
 
-std::vector<protocolo::RelayConocido> directorios_para_mirar(const Guardados& guardados,
-                                                              const std::optional<protocolo::RelayConocido>& oficial);
+std::vector<protocolo::RelayConocido> directorios_para_mirar(const Guardados& guardados);
 std::string nombre_para_mostrar(const protocolo::RelayConocido& directorio);
 bool hay_que_bajar(std::uint64_t fecha_ms, std::uint64_t ahora_ms);
 

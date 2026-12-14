@@ -54,9 +54,7 @@ struct DirectorioActivo {
   std::optional<red::Direccion> ip;
 };
 
-std::vector<protocolo::RelayConocido> directorios_para_anotar(const protocolo::ConfigDeLista& config,
-                                                             const std::optional<protocolo::RelayConocido>& oficial,
-                                                             const std::optional<red::Direccion>& placa);
+std::vector<protocolo::RelayConocido> directorios_para_anotar(const protocolo::ConfigDeLista& config);
 FichaArmada armar_ficha_anotada(const DatosParaLista& datos, const protocolo::ConfigDeLista& lista,
                                 const protocolo::ConfigDeRed& red,
                                 const std::optional<cifrado::Huella::Bytes>& anotado_en, std::uint16_t ms_al_relay);

@@ -108,18 +108,14 @@ TEST_CASE("AgregarDirectorioPideConfirmarConAviso") {
 
   REQUIRE(sin_pantalla.barrer(dibujar, [&] { return lista.por_agregar.has_value(); }));
   CHECK(lista.config.directorios.empty());
-  if (!protocolo::directorio_oficial()) {
-    CHECK_FALSE(cambio);
-  }
+  CHECK_FALSE(cambio);
   CHECK(lista.problema.empty());
   CHECK(lista.por_agregar->huella == caminos_de_prueba::huella_de(5));
   for (int i = 0; i < 6; ++i) {
     sin_pantalla.cuadro(dibujar, ImVec2(5, 5), false);
   }
   CHECK(lista.config.directorios.empty());
-  if (!protocolo::directorio_oficial()) {
-    CHECK_FALSE(cambio);
-  }
+  CHECK_FALSE(cambio);
   CHECK(lista.por_agregar.has_value());
 
   REQUIRE(sin_pantalla.barrer(dibujar, [&] { return !lista.por_agregar.has_value(); }));
@@ -129,9 +125,6 @@ TEST_CASE("AgregarDirectorioPideConfirmarConAviso") {
   CHECK(lista.config.directorios[0].nombre == "directorio.ventrik.example");
   CHECK(lista.enlace[0] == '\0');
   CHECK(lista.problema.empty());
-  if (!protocolo::directorio_oficial()) {
-    CHECK(lista.config.oficial);
-  }
 }
 
 TEST_CASE("CancelarNoAgregaNada") {
@@ -144,9 +137,7 @@ TEST_CASE("CancelarNoAgregaNada") {
   const auto dibujar = [&] { ui::dibujar_directorios_de_lista(idioma, lista, false, false, cambio, 40, 40, 800); };
   REQUIRE(sin_pantalla.barrer(dibujar, [&] { return !lista.por_agregar.has_value(); }, 40, true));
   CHECK(lista.config.directorios.empty());
-  if (!protocolo::directorio_oficial()) {
-    CHECK_FALSE(cambio);
-  }
+  CHECK_FALSE(cambio);
 }
 
 TEST_CASE("EnlaceRotoDejaUnAvisoSinAgregar") {
@@ -160,9 +151,7 @@ TEST_CASE("EnlaceRotoDejaUnAvisoSinAgregar") {
   CHECK(lista.problema == std::string(ventrik::texto(idioma, Clave::hostear_publica_enlace_roto)));
   CHECK_FALSE(lista.por_agregar.has_value());
   CHECK(lista.config.directorios.empty());
-  if (!protocolo::directorio_oficial()) {
-    CHECK_FALSE(cambio);
-  }
+  CHECK_FALSE(cambio);
 }
 
 TEST_CASE("RepetidoPorPantallaNoPideConfirmar") {
@@ -173,24 +162,22 @@ TEST_CASE("RepetidoPorPantallaNoPideConfirmar") {
   ui::poner(lista.enlace, protocolo::armar_enlace(enlace_de_directorio(5)));
   bool cambio = false;
   const auto dibujar = [&] { ui::dibujar_directorios_de_lista(idioma, lista, false, false, cambio, 40, 40, 800); };
-  REQUIRE(sin_pantalla.barrer(dibujar, [&] { return !lista.problema.empty(); }, 172));
+  REQUIRE(sin_pantalla.barrer(dibujar, [&] { return !lista.problema.empty(); }, 120));
   CHECK(lista.problema == std::string(ventrik::texto(idioma, Clave::hostear_publica_repetido)));
   CHECK_FALSE(lista.por_agregar.has_value());
   CHECK(lista.config.directorios.size() == 1);
   CHECK_FALSE(cambio);
 }
 
-TEST_CASE("OficialNoSeBorra") {
+TEST_CASE("SinDirectoriosNoHayCasillaOficial") {
   SinPantalla sin_pantalla;
   const auto idioma = ventrik::elegir_idioma("es");
   auto lista = lista_de_prueba();
-  lista.config.oficial = true;
+  lista.config.oficial = false;
   bool cambio = false;
   const auto dibujar = [&] { ui::dibujar_directorios_de_lista(idioma, lista, true, true, cambio, 40, 40, 800); };
   CHECK_FALSE(sin_pantalla.barrer(dibujar, [] { return false; }, 40));
   CHECK(lista.config.directorios.empty());
-  if (!protocolo::directorio_oficial()) {
-    CHECK(lista.config.oficial);
-    CHECK_FALSE(cambio);
-  }
+  CHECK_FALSE(lista.config.oficial);
+  CHECK_FALSE(cambio);
 }

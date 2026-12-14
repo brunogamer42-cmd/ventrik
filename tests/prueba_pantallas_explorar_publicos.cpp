@@ -90,7 +90,6 @@ TEST_CASE("SinDirectorioMuestraElAviso") {
   SinVentana sin_ventana(1.0f, ImVec2(1376, 768));
   auto pantalla = pantalla_publicos({});
   pantalla.publicos.directorios.clear();
-  pantalla.publicos.con_oficial = false;
   pantalla.publicos.estado.ultimo = cliente::ResultadoDeLista::sin_directorio;
   const Pedidos pedidos = con_clics(sin_ventana, pantalla);
   CHECK(pedidos.elegir.empty());

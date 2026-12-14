@@ -24,7 +24,6 @@ struct PublicosEnPantalla {
   cliente::EstadoPublicos estado;
   std::vector<std::string> directorios;
   std::size_t directorio = 0;
-  bool con_oficial = false;
   cliente::Filtro filtro;
   std::array<char, 65> texto{};
   std::vector<cliente::Pais> paises;
