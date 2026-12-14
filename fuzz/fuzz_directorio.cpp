@@ -16,6 +16,7 @@
 #include "common/protocol/directorio_mensajes.h"
 #include "common/protocol/directorio_reportes.h"
 #include "common/protocol/ficha_firmada.h"
+#include "common/protocol/libreta_nodos.h"
 
 using namespace ventrik::protocolo;
 
@@ -242,6 +243,42 @@ void probar_config(gsl::span<const std::uint8_t> datos) {
   exigir(iguales(escritor.datos(), datos));
 }
 
+void probar_libreta(gsl::span<const std::uint8_t> datos) {
+  LibretaDeNodos libreta;
+  if (!datos.empty()) {
+    libreta.propia[0] = datos[0];
+  }
+  Lector lector(datos);
+  leer_libreta(lector, libreta);
+  exigir(libreta.activos.size() <= kMaximoNodosEnLibreta);
+  exigir(libreta.espera.size() <= kMaximoNodosEnEspera);
+  if (!lector.ok()) {
+    exigir(libreta.activos.empty() && libreta.espera.empty());
+    return;
+  }
+  for (const auto* lista : {&libreta.activos, &libreta.espera}) {
+    for (const Nodo& n : *lista) {
+      exigir(n.id != libreta.propia);
+      std::size_t misma_red = 0;
+      for (const auto* otra : {&libreta.activos, &libreta.espera}) {
+        misma_red += static_cast<std::size_t>(std::count_if(otra->begin(), otra->end(), [&](const Nodo& m) {
+          return red_del_nodo(m.direccion) == red_del_nodo(n.direccion);
+        }));
+      }
+      exigir(misma_red <= kNodosDeUnaRedEnLibreta);
+    }
+  }
+  Escritor escritor;
+  escribir_libreta(escritor, libreta);
+  exigir(escritor.ok());
+  LibretaDeNodos otra;
+  otra.propia = libreta.propia;
+  Lector de_nuevo(escritor.datos());
+  leer_libreta(de_nuevo, otra);
+  exigir(de_nuevo.ok());
+  exigir(otra.activos.size() == libreta.activos.size() && otra.espera.size() == libreta.espera.size());
+}
+
 }
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t largo) {
@@ -249,7 +286,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
     return 0;
   }
   const gsl::span<const std::uint8_t> resto(datos + 1, largo - 1);
-  switch (datos[0] % 7) {
+  switch (datos[0] % 8) {
     case 0:
       probar_mensajes(resto);
       break;
@@ -268,6 +305,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* datos, std::size_t lar
       break;
     case 5:
       probar_config(resto);
+      break;
+    case 6:
+      probar_libreta(resto);
       break;
     default:
       probar_mensajes(resto);

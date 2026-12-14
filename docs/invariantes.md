@@ -240,3 +240,18 @@ Prueba: pendiente «ReporteVaCifradoSinIps», «BuzonRepartidoConTope», «Repor
 Carpetas: src/common/protocol/ficha_firmada*, src/server/*nodo*, src/common/protocol/*cajon*, src/client/*explorar*, src/client/*libreta*
 Una ficha que no viene de un directorio de confianza se acepta solo si `es_ficha_firmada_valida` da verdadero: la huella sale de la clave que trae, la firma cubre la clave, la fecha y la ficha entera, la fecha no está a más de 2 h en el futuro ni pasó de 30 min de vida más 2 h de margen, y la ficha pasa `es_ficha_publica_aceptable` con `ReglasDeEnlace{}` (sin IP de la casa, sin puerto bajo, por relay sin IP). Por qué: sin directorio que la mire, cualquiera podría poner en la lista un servidor ajeno, cambiarle el nombre o la dirección, o repartir una ficha vieja para siempre.
 Prueba: tests/prueba_ficha_firmada.cpp («FichaFirmadaCambiadaNoPasa», «FichaFirmadaConOtraClaveNoPasa», «FichaFirmadaVencidaNoPasa», «FichaFirmadaDelFuturoNoPasa», «FichaFirmadaPorRelayConIpNoPasa», «FichaFirmadaConIpPrivadaNoPasa»).
+
+## Una sola red no llena la libreta
+Carpetas: src/common/protocol/libreta*, src/client/*libreta*, src/server/*nodo*
+En la libreta de nodos entran como mucho 2 nodos de una misma red (/24 en IPv4, /48 en IPv6) por cubeta y 8 en total, contando los activos y los que esperan; también al leerla de programa.dat. Por qué: si no, quien tiene muchas IPs de un mismo proveedor llena la libreta de otro con nodos suyos y le esconde el resto de la red.
+Prueba: tests/prueba_libreta_nodos.cpp («LibretaNodosUnaRedNoLaLlena», «LibretaNodosUnaRedNoLlenaUnaCubeta»).
+
+## Un nodo viejo que contesta no se cambia por uno nuevo
+Carpetas: src/common/protocol/libreta*, src/client/*libreta*, src/server/*nodo*
+Con la cubeta llena, un nodo nuevo queda en espera y no saca a nadie. Un activo sale solo con 3 fallos seguidos y un reemplazo en espera de su misma cubeta; contestar le borra los fallos. Sin reemplazo, el que falla se queda. Por qué: si no, quien crea muchas huellas nuevas reemplaza a los nodos buenos; y si la PC se queda sin internet, todos fallan y la libreta se vaciaría.
+Prueba: tests/prueba_libreta_nodos_fallos.cpp («LibretaFallosViejoQueContestaNoSePierde», «LibretaFallosTresFallosDejanLugarAlDeEspera», «LibretaFallosSinReemplazoNoSacaAlQueFalla»).
+
+## La libreta guarda solo nodos públicos que contestaron directo
+Carpetas: src/common/protocol/libreta*, src/client/*libreta*, src/server/*nodo*
+`anotar_nodo` se llama solo con la dirección a la que uno se conectó y el nodo contestó directo: nunca la que un nodo dice de otro sin probarla, nunca la de un relay. Rechaza la propia huella, 127.x (también en las pruebas: no hay interruptor para permitirlo), privadas, CGNAT, enlace local, zona IPv6 y puerto menor a 1024 (`es_direccion_aceptable` con `ReglasDeEnlace{}`). Leer la libreta de programa.dat pasa cada nodo por `anotar_nodo` y tiene tope de cantidad. Por qué: si no, un nodo mentiroso hace que los demás le peguen a un tercero o al relay, o un archivo cambiado mete la red de la casa en la libreta.
+Prueba: tests/prueba_libreta_nodos.cpp («LibretaNodosNoAceptaPrivadaNiPuertoBajo», «LibretaNodosNoSeGuardaASiMisma») y tests/prueba_libreta_nodos_bytes.cpp («LibretaBytesDescartaNodoPrivado», «LibretaBytesCantidadExageradaNoPasa»); pendiente «NodoSeAnotaConLaDireccionQueContesto» (paso 3).

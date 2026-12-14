@@ -89,3 +89,30 @@ Alguien recién instalado, sin invitación, sin red local y sin enlace de entrad
 - 1029, 1604, 1677: sin relay oficial en la PC del dueño.
 - 1652: texto de la etapa 7.
 - Aparte: invariantes («Solo los directorios elegidos» pasa a publicar en la red, por relay si está en uso; «Mirar la lista…» con el tope de 3 nodos; «Las pruebas nunca contactan al directorio oficial» pasa a «Las pruebas solo contactan 127.x»; más 12 reglas nuevas del filtro de diseño) y docs/plan_etapa7.md 7.6.
+
+## Paso 2: libreta de nodos
+**Diseño (solo datos en memoria, sin red, hilos, archivos ni reloj):** `src/common/protocol/libreta_nodos.h` (`LibretaDeNodos`, `Nodo`, `anotar_nodo`, `anotar_fallo`, `nodos_mas_cercanos`, `escribir_libreta`, `leer_libreta`).
+- **Id = huella** (32 bytes). Cubeta = bits iguales al principio entre la huella propia y la del nodo (distancia XOR, 256 cubetas).
+- **k = 8** activos por cubeta, **2 en espera** por cubeta; topes totales 256 activos y 64 en espera (RAM ~25 KB, también en XP).
+- **Por red** (/24 IPv4, /48 IPv6, activos y espera juntos): 2 por cubeta y 8 en total. Una sola red no la llena.
+- **Regla de Kademlia:** cubeta llena → el nuevo espera, nunca saca a nadie. Contestar pone `visto = ahora`, borra fallos y lo pasa al final. **3 fallos seguidos** y un reemplazo en espera de su cubeta → sale y entra el más nuevo de la espera. Sin reemplazo se queda (si la PC se queda sin internet, la libreta no se vacía). Un nodo en espera que falla sale.
+- **Solo entra quien contestó directo**, con esa dirección; rechaza la propia huella, 127.x (también en pruebas), privadas, CGNAT, enlace local, zona IPv6 y puerto < 1024 (`es_direccion_aceptable` con `ReglasDeEnlace{}`).
+- **Más cercanos:** copia de los activos ordenada por XOR al id pedido, cortada a N.
+- **Bytes** (para programa.dat, otro paso): dos listas `u16` cantidad + (32 bytes id, dirección, `u64` visto). Al leer, tope de cantidad (256 / 64, si no, error) y cada nodo pasa otra vez por `anotar_nodo`; uno que no pasa se descarta sin error; con error queda vacía. `fallos` no se guarda.
+- **No hace:** refrescar cubetas, pedir nodos, saber quién es nodo (pasos 3 y 5).
+- **Pedidos:** p2p-2-A1 (cabecera), A2 (`libreta_nodos.cpp`: cubeta, red y anotar), A2b (`libreta_nodos_fallos.cpp`: fallos y más cercanos; casos `LibretaFallos*`), A3 (`libreta_nodos_bytes.cpp`, aparte para que cada .cpp quede corto). Pruebas: tests/prueba_cab_libreta_nodos.cpp, tests/prueba_libreta_nodos.cpp, tests/prueba_libreta_nodos_fallos.cpp, tests/prueba_libreta_nodos_bytes.cpp (hay que sumarlos a CMakeLists.txt).
+
+**Filtro de diseño:**
+
+| Situación | Qué pasa con la libreta | Falla / regla |
+|---|---|---|
+| Relay prendido | El servidor no es nodo, pero usa la libreta para preguntar; nunca se guarda a sí mismo | Que entre la dirección del relay como nodo → «La libreta guarda solo nodos públicos que contestaron directo» |
+| Relay apagado | El servidor es nodo y tiene libreta; se rechaza su propia huella | Cubierta por «Con el relay en uso el servidor nunca es nodo» |
+| UPnP | El módem borra el mapeo en <15 s: el nodo deja de contestar | Sale al 3.er fallo si hay reemplazo; si no, se queda sin daño |
+| Firewall | Quien no recibe conexiones nunca contesta directo, así que no entra | Ninguna nueva |
+| NAT / CGNAT | IP privada o 100.64/10 se rechaza; dos nodos tras el mismo módem cuentan como la misma red | Ninguna nueva (vecino no se descarta: el tope es por red, no por IP) |
+| Red local | Nodos de la casa no entran a la libreta (se usan aparte, nunca se pasan) | **Choque con la prueba del paso 3** (3 nodos en 127.0.0.1): esos nodos van como puertas fijas fuera de la libreta, no se afloja el filtro |
+| XP | Solo pregunta; sin hilos, ~25 KB, búsquedas lineales sobre ≤ 320 | Ninguna nueva |
+| Sin internet | Todos fallan | Sin reemplazo no sale nadie → «Un nodo viejo que contesta no se cambia por uno nuevo» |
+| Muchas IPs de un proveedor | Llenaría cubetas | «Una sola red no llena la libreta» |
+| programa.dat cambiado | Nodos privados o cantidades enormes | Tope de cantidad y `anotar_nodo` al leer |

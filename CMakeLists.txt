@@ -153,6 +153,9 @@ add_library(ventrik_comun STATIC
   src/common/protocol/lista_del_servidor.cpp
   src/common/protocol/directorio_fichas.cpp
   src/common/protocol/ficha_firmada.cpp
+  src/common/protocol/libreta_nodos.cpp
+  src/common/protocol/libreta_nodos_fallos.cpp
+  src/common/protocol/libreta_nodos_bytes.cpp
   src/common/protocol/directorio_reportes.cpp
   src/common/protocol/directorio_mensajes.cpp
   src/common/protocol/directorio_lista.cpp
@@ -436,6 +439,7 @@ add_executable(ventrik_pruebas
   tests/prueba_cab_anotaciones.cpp
   tests/prueba_cab_directorio_fichas.cpp
   tests/prueba_cab_ficha_firmada.cpp
+  tests/prueba_cab_libreta_nodos.cpp
   tests/prueba_cab_directorio_mensajes.cpp
   tests/prueba_cab_directorio_lista.cpp
   tests/prueba_cab_directorio_reportes.cpp
@@ -462,6 +466,9 @@ add_executable(ventrik_pruebas
   tests/prueba_lista_del_servidor.cpp
   tests/prueba_directorio_fichas.cpp
   tests/prueba_ficha_firmada.cpp
+  tests/prueba_libreta_nodos.cpp
+  tests/prueba_libreta_nodos_fallos.cpp
+  tests/prueba_libreta_nodos_bytes.cpp
   tests/prueba_directorio_reportes.cpp
   tests/prueba_directorio_mensajes.cpp
   tests/prueba_directorio_lista.cpp
